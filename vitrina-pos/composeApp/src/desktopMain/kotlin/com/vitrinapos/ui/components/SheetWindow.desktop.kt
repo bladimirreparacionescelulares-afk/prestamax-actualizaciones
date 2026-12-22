@@ -7,3 +7,6 @@ internal actual fun sheetDialogProperties(): DialogProperties = DialogProperties
 
 @Composable
 internal actual fun SheetWindowSetup() {}
+
+@androidx.compose.runtime.Composable
+internal actual fun activityNavBottom(): androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp(0f)

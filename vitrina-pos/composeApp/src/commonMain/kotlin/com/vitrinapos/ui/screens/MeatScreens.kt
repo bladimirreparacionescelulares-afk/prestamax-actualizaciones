@@ -384,8 +384,7 @@ fun MeatIntakeScreen() {
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextInput(date, { date = it.filter { c -> c.isDigit() || c == '/' }.take(10) }, "Fecha", Modifier.weight(1f),
-                    error = if (docDate == null) "Usa día/mes/año" else null, placeholder = "dd/mm/aaaa")
+                com.vitrinapos.ui.components.DatePickerField(date, { date = it }, "Fecha", Modifier.weight(1f), error = if (docDate == null) "Usa día/mes/año" else null)
                 TextInput(ncf, { ncf = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(13) }, "NCF (si te lo dan)", Modifier.weight(1f),
                     error = if (ncf.isNotBlank()) ncfError else null, placeholder = "B0100000123")
             }

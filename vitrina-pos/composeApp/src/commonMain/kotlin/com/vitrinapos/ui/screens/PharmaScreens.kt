@@ -203,8 +203,8 @@ private fun LotDialog(product: Product, lot: ProductLot?, onDismiss: () -> Unit,
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (lot == null) Text("Para la existencia que ya tienes de ${product.fullName}: no cambia cuántas hay, solo de qué lote son.", fontSize = 12.5.sp, color = AppTheme.extra.muted)
                 TextInput(code, { code = it.uppercase().take(30) }, "Lote")
-                TextInput(month, { month = it.filter { c -> c.isDigit() || c == '/' }.take(7) }, "Vence (mes/año)", placeholder = "03/2028",
-                    keyboard = androidx.compose.ui.text.input.KeyboardType.Number, error = if (month.isNotBlank() && exp == null) "Usa mes/año, por ejemplo 03/2028" else null)
+                com.vitrinapos.ui.components.DatePickerField(month, { month = it }, "Vence (mes/año)", placeholder = "03/2028", future = true, format = com.vitrinapos.data.DatePick.Format.MONTH,
+                    error = if (month.isNotBlank() && exp == null) "Usa mes/año, por ejemplo 03/2028" else null)
                 TextInput(qty, { qty = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(9) }, "Unidades", keyboard = androidx.compose.ui.text.input.KeyboardType.Decimal)
                 if (lot != null && lot.qty > 0) TextButton(onClick = { onRemove(lot) }) { Text("Sacar del inventario…", color = AppTheme.extra.danger) }
             }

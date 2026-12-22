@@ -126,7 +126,7 @@ fun AdaptiveSheet(
                     // La barra de gestos: el fondo de la hoja pasa por debajo, lo de adentro no (con el teclado abierto ya
                     // se descontó arriba, así que aquí no suma).
                     Modifier.then(if (phone) Modifier.windowInsetsPadding(insets.nav.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)) else Modifier)
-                        .padding(start = if (phone) 16.dp else 18.dp, end = if (phone) 16.dp else 18.dp, top = if (phone) 10.dp else 16.dp, bottom = 16.dp),
+                        .padding(start = if (phone) 16.dp else 18.dp, end = if (phone) 16.dp else 18.dp, top = if (phone) 10.dp else 16.dp, bottom = if (phone) SheetBottomGap else 16.dp),
                 ) {
                     if (phone) Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp).size(40.dp, 5.dp).clip(RoundedCornerShape(9.dp)).background(AppTheme.extra.line))
                     content(phone)
@@ -134,6 +134,24 @@ fun AdaptiveSheet(
             }
         }
         }
+    }
+}
+
+/**
+ * Los botones de abajo de una hoja: en el celular a todo lo ancho (dos iguales o el principal más ancho), con una rayita
+ * encima que los separa de lo que se desliza; en la computadora, a la derecha. [primary] recibe el modificador de su tamaño.
+ */
+@Composable
+fun SheetButtons(phone: Boolean, secondary: (@Composable (Modifier) -> Unit)? = null, modifier: Modifier = Modifier, primary: @Composable (Modifier) -> Unit) {
+    if (phone) Column(modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(AppTheme.extra.line))
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            secondary?.invoke(Modifier.weight(1f).height(50.dp))
+            primary(Modifier.weight(if (secondary != null) 1.35f else 1f).height(50.dp))
+        }
+    } else Row(modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+        secondary?.invoke(Modifier.height(46.dp))
+        primary(Modifier.height(46.dp).widthIn(min = 140.dp))
     }
 }
 

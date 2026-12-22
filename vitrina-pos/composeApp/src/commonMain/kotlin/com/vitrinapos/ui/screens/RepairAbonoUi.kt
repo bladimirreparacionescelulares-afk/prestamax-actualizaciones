@@ -174,10 +174,7 @@ fun DepositMethodPicker(method: String, onMethod: (String) -> Unit, leftOn: Stri
         }
         if (method == PaymentMethods.IN_DRAWER) {
             val error = RepairDeposits.leftOnError(leftOn, today)
-            TextInput(
-                leftOn, { onLeftOn(it.filter { c -> c.isDigit() || c == '/' }.take(10)) }, "¿Qué día lo dejó?",
-                keyboard = KeyboardType.Number, placeholder = "dd/mm/aaaa", error = error,
-            )
+            com.vitrinapos.ui.components.DatePickerField(leftOn, onLeftOn, "¿Qué día lo dejó?", error = error, max = today, tag = "dia-que-lo-dejo")
             val (fg, bg) = infoColors()
             Text(
                 buildAnnotatedString {

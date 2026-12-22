@@ -148,8 +148,7 @@ internal fun ControlledSheet(what: String, onDismiss: () -> Unit) {
         Label("RECETA")
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             TextInput(number, { number = it.take(30) }, "Número de receta", Modifier.weight(1f))
-            TextInput(date, { date = it.filter { c -> c.isDigit() || c == '/' }.take(10) }, "Fecha de la receta", Modifier.weight(1f),
-                keyboard = androidx.compose.ui.text.input.KeyboardType.Number, error = if (parsedDate == null) "dd/mm/aaaa" else null)
+            com.vitrinapos.ui.components.DatePickerField(date, { date = it }, "Fecha de la receta", Modifier.weight(1f), error = if (parsedDate == null) "dd/mm/aaaa" else null)
         }
         AppCard(onClick = { kept = !kept }, padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -38,7 +38,12 @@ internal fun Repository.saveDebtLocal(op: Op.SaveDebt, now: Long): Long {
         if (op.source == Debts.FROM_CASH && op.bank != null) throw RuleException("Elige de dónde sale: de la caja o del banco")
         if (op.source == Debts.FROM_CASH) cashOut(op.deviceId, op.principal, "Préstamo a $name", by, Debts.LOAN_CASH)
     } else if (op.bank != null) throw RuleException("Solo un préstamo del negocio sale de un banco")
-    val reason = if (op.kind == Debts.PERSONAL) op.reason.trim().take(60).ifBlank { Debts.reasons.first() } else ""
+    // El motivo (o lo escrito en "Otro"): en la personal y en la de antes; el préstamo del negocio no lleva.
+    val reason = when (op.kind) {
+        Debts.PERSONAL -> op.reason.trim().take(Debts.OTHER_MAX).ifBlank { Debts.reasons.first() }
+        Debts.OLD -> op.reason.trim().take(Debts.OTHER_MAX)
+        else -> ""
+    }
     val created = when (op.kind) {
         Debts.LOAN -> "Préstamo de ${Money.format(op.principal, sym)} " + if (op.source == Debts.FROM_CASH) "(salió de la caja)" else "(salió del banco)"
         Debts.OLD -> "Deuda de antes de ${Money.format(op.principal, sym)}"

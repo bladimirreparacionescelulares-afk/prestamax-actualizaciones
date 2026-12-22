@@ -325,6 +325,7 @@ fun RepairReceiveScreen(editId: Long?, reentryOf: Long? = null, returnKind: Stri
     // "Ya está en la caja": el día en que el cliente dejó el abono (hoy, si no se cambia).
     var leftOnText by remember { mutableStateOf(RepairReceivePreview.leftOn?.takeIf { preview != null } ?: Time.date(Time.now())) }
     var etaDays by remember { mutableStateOf<Int?>(2) }
+    var etaCalendar by remember { mutableStateOf(false) }
     var printLabel by remember { mutableStateOf(true) }
     var printReceipt by remember { mutableStateOf(s.printerId.isNotBlank()) }
     var pickClient by remember { mutableStateOf(false) }
@@ -719,9 +720,20 @@ fun RepairReceiveScreen(editId: Long?, reentryOf: Long? = null, returnKind: Stri
                   } else money()
                     SectionTitle("Entrega estimada")
                     Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(0 to "Hoy", 1 to "Mañana", 2 to "2 días", 3 to "3 días", 7 to "1 semana", 15 to "15 días").forEach { (n, t) ->
+                        val presets = listOf(0 to "Hoy", 1 to "Mañana", 2 to "2 días", 3 to "3 días", 7 to "1 semana", 15 to "15 días")
+                        presets.forEach { (n, t) ->
                             com.vitrinapos.ui.components.FlatFilterChip(selected = etaDays == n, onClick = { etaDays = n }, label = { Text(t) }, shape = RoundedCornerShape(10.dp))
                         }
+                        // Otro día: el calendario.
+                        val other = etaDays?.takeIf { n -> presets.none { it.first == n } }
+                        com.vitrinapos.ui.components.FlatFilterChip(selected = other != null, onClick = { etaCalendar = true }, shape = RoundedCornerShape(10.dp),
+                            label = { Text(other?.let { "📅 " + com.vitrinapos.data.DatePick.dayShort(Time.local(Time.addDays(Time.startOfDay(), it)).date) } ?: "📅 Otro día") },
+                            modifier = Modifier.testTag("calendario-entrega"))
+                    }
+                    if (etaCalendar) {
+                        val today = Time.local(Time.now()).date
+                        com.vitrinapos.ui.components.DatePickerDialog("Entrega estimada", etaDays?.let { Time.local(Time.addDays(Time.startOfDay(), it)).date } ?: d.estimatedAt?.let { Time.local(it).date },
+                            { etaCalendar = false }, future = true, min = today) { day -> etaDays = (day.toEpochDays() - today.toEpochDays()).toInt(); etaCalendar = false }
                     }
                     val eta = etaDays?.let { Time.addDays(Time.startOfDay(), it) } ?: d.estimatedAt
                     eta?.let { Text("${Time.weekday(it).replaceFirstChar { c -> c.uppercase() }} ${Time.longDate(it)}", fontSize = 13.sp, color = AppTheme.extra.muted) }

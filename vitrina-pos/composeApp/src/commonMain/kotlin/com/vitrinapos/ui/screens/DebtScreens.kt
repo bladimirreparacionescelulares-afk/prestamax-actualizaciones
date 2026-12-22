@@ -4,6 +4,7 @@ package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +12,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,7 +42,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -61,6 +65,7 @@ import com.vitrinapos.LocalAppState
 import com.vitrinapos.Screen
 import com.vitrinapos.data.Banks
 import com.vitrinapos.data.CreditStatus
+import com.vitrinapos.data.DatePick
 import com.vitrinapos.data.Debts
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.PayFrom
@@ -81,10 +86,14 @@ import com.vitrinapos.db.Client
 import com.vitrinapos.db.Sale
 import com.vitrinapos.platform.PdfCanvas
 import com.vitrinapos.ui.components.AdaptiveSheet
+import com.vitrinapos.ui.components.DatePickerField
+import com.vitrinapos.ui.components.SheetButtons
+import com.vitrinapos.ui.typingField
 import com.vitrinapos.ui.components.AppAlertDialog
 import com.vitrinapos.ui.components.EnterButton
 import com.vitrinapos.ui.components.EnterTextButton
 import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 import com.vitrinapos.ui.components.AppCard
 import com.vitrinapos.ui.components.Divider
 import com.vitrinapos.ui.components.DropdownField
@@ -100,6 +109,7 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 // ================= Deudas sin venta (69): Por cobrar, agregar deuda, su ficha, abonos y la caja =================
 
@@ -116,6 +126,8 @@ object DebtPreview {
         val amount: Long, val since: String, val reason: String = Debts.reasons.first(), val rate: Double = 0.0, val mode: String = Debts.MONTH,
         val plan: String = Debts.FREE, val count: Int = 1, val freq: String = Debts.MONTHLY, val first: String = "", val guarantee: String = "", val note: String = "",
         val source: String = Debts.FROM_CASH, val bankId: Long? = null,
+        /** Lo escrito en "Otro" y el paso del celular (1: quién, cuánto y por qué; 2: cómo te va a pagar). */
+        val other: String = "", val step: Int = 1,
     )
 
     fun reset() { addOpen = false; addChoice = null; tab = null; payOpen = false; payMethod = null; form = null }
@@ -156,29 +168,77 @@ private fun Line(label: String, value: String, bold: Boolean = false, color: Col
     if (!last) Divider()
 }
 
-/** Las pestañas como pastillas: "Del negocio · 12", "Personales · 3 🔒", "Vencidos · 2". */
+private fun dmy(d: LocalDate) = RepairDeposits.dmy(d)
+
+/** Lo que sale en el formulario de cada motivo: el dibujito y el texto. */
+private fun reasonChip(r: String) = Debts.reasonIcon(r) + " " + r
+
+/** Las iniciales y sus colores para una persona de la lista (rojo si va atrasada, azul el préstamo, morado lo personal). */
 @Composable
-private fun TabPill(text: String, on: Boolean, tag: String, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick, shape = RoundedCornerShape(999.dp), modifier = Modifier.testTag(tag),
-        color = if (on) AppTheme.extra.okSoft else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(if (on) 1.5.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else AppTheme.extra.line),
-    ) {
-        Text(text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp,
-            color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, maxLines = 1)
+private fun DebtAvatar(name: String, fg: Color, bg: Color, size: androidx.compose.ui.unit.Dp = 42.dp) {
+    Box(Modifier.size(size).clip(RoundedCornerShape(13.dp)).background(bg), contentAlignment = Alignment.Center) {
+        Text(com.vitrinapos.ui.components.initials(name), color = fg, fontWeight = FontWeight.Black, fontSize = (size.value * 0.36f).sp)
     }
 }
 
-private fun dmy(d: LocalDate) = RepairDeposits.dmy(d)
-private fun sinceText(iso: String) = runCatching { LocalDate.parse(iso) }.getOrNull()?.let { d ->
-    listOf("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")[d.monthNumber - 1] + ". ${d.year}"
-} ?: iso
+/** Una pastilla redonda (la del motivo: "Fiado de antes", "Préstamo", "Le arreglé la pantalla…"). */
+@Composable
+private fun RoundPill(text: String, fg: Color, bg: Color, modifier: Modifier = Modifier) = Text(
+    text, modifier.clip(RoundedCornerShape(99.dp)).background(bg).padding(horizontal = 9.dp, vertical = 3.dp),
+    color = fg, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+)
+
+/** Los colores del motivo: ámbar lo de antes, azul el préstamo, morado lo personal, verde la venta a crédito. */
+@Composable
+private fun reasonColors(kind: String?): Pair<Color, Color> = when (kind) {
+    Debts.OLD -> AppTheme.extra.warn to AppTheme.extra.warnSoft
+    Debts.LOAN -> blueInk() to blueSoft()
+    Debts.PERSONAL -> personalInk() to personalSoft()
+    else -> MaterialTheme.colorScheme.primary to AppTheme.extra.okSoft
+}
+
+/** Un botón chiquito redondo de la tarjeta ("💵 Abono", "💬 Recordar"). */
+@Composable
+private fun CardChip(text: String, tag: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Surface(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(99.dp), color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, AppTheme.extra.line), modifier = Modifier.heightIn(min = 36.dp).testTag(tag)) {
+        Box(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
+            Text(text, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, maxLines = 1, color = if (enabled) MaterialTheme.colorScheme.onSurface else AppTheme.extra.muted)
+        }
+    }
+}
+
+/** El control de opciones del diseño nuevo (fondo gris y la elegida en blanco): "No / Sí", "Cuando pueda / En cuotas / En una fecha". */
+@Composable
+private fun SegPills(options: List<Pair<String, String>>, selected: String, tagPrefix: String, tags: List<String>? = null, onSelect: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        options.forEachIndexed { i, (k, l) ->
+            val on = selected == k
+            Surface(onClick = { onSelect(k) }, shape = RoundedCornerShape(11.dp), color = if (on) MaterialTheme.colorScheme.surface else Color.Transparent,
+                shadowElevation = if (on) 2.dp else 0.dp, modifier = Modifier.weight(1f).heightIn(min = 42.dp).testTag(tags?.getOrNull(i) ?: "$tagPrefix-$k")) {
+                Box(Modifier.padding(horizontal = 6.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                    Text(l, fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, lineHeight = 16.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        color = if (on) MaterialTheme.colorScheme.onSurface else AppTheme.extra.muted)
+                }
+            }
+        }
+    }
+}
 
 // ================= Por cobrar =================
 
-private class ReceivablesData(val sales: List<Sale>, val debts: List<Debts.Row>, val credits: List<com.vitrinapos.db.CreditPayment>)
+private class ReceivablesData(val sales: List<Sale>, val debts: List<Debts.Row>, val credits: List<com.vitrinapos.db.CreditPayment>, val clients: Map<Long, Client>)
 
-/** Por cobrar: las ventas a crédito y las deudas sin venta del negocio, las personales (solo el dueño) y las vencidas. */
+/** Una tarjeta de la lista: una deuda sin venta, o las ventas a crédito de un cliente. */
+private class OweItem(
+    val name: String, val kind: String?, val pill: String, val balance: Long, val total: Long, val lateDays: Long,
+    /** La próxima fecha que le toca (para "Esta semana"). */
+    val due: LocalDate?, val dueAmount: Long, val free: Boolean, val row: Debts.Row? = null, val clientId: Long? = null, val phone: String = "", val sales: Int = 0,
+)
+
+private enum class OweFilter(val label: String) { ALL("Todas"), LATE("Vencidas"), WEEK("Esta semana"), OK("Al día") }
+
+/** Por cobrar: arriba cuánto te deben (con lo vencido y lo cobrado), las pestañas del negocio y personales, y cada deuda en su tarjeta. */
 @Composable
 fun ReceivablesScreen() {
     val app = LocalAppState.current
@@ -186,232 +246,337 @@ fun ReceivablesScreen() {
     val recent by app.repo.recentSales.collectAsState()
     val payments by app.repo.recentCreditPayments.collectAsState()
     val version by app.repo.debtsVersion.collectAsState()
+    val allClients by app.repo.clients.collectAsState()
     val canPersonal = app.can(Permission.PERSONAL_DEBTS)
     val canBusiness = app.can(Permission.SELL_CREDIT)
-    val data by produceState<ReceivablesData?>(null, recent, payments, version, canPersonal) {
+    val data by produceState<ReceivablesData?>(null, recent, payments, version, canPersonal, allClients) {
         value = ReceivablesData(app.repo.receivables(), app.repo.debtRows(if (canPersonal) null else false),
-            app.repo.creditPaymentsBetween(Time.startOfMonth(), Long.MAX_VALUE))
+            app.repo.creditPaymentsBetween(Time.startOfMonth(), Long.MAX_VALUE), allClients.associateBy { it.id })
     }
     val loaded = data
     var tab by remember { mutableIntStateOf(DebtPreview.tab ?: 0) }
+    var filter by remember { mutableStateOf(OweFilter.ALL) }
+    var query by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(DebtPreview.addOpen) }
+    var paying by remember { mutableStateOf<Debts.Row?>(null) }
+    var creditPay by remember { mutableStateOf<OweItem?>(null) }
     if (adding) AddDebtSheet(onDismiss = { adding = false; DebtPreview.addOpen = false }) { kind -> adding = false; DebtPreview.addOpen = false; app.open(Screen.DebtForm(kind)) }
+    paying?.let { r -> DebtPayDialog(r) { paying = null } }
+    creditPay?.let { it -> CreditPaymentDialog(it.clientId, it.name, null, it.balance) { n -> creditPay = null; if (n != null) app.open(Screen.CreditReceipt(n)) } }
+    val today = Time.local(Time.now()).date
+    val canAdd = canBusiness || canPersonal
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
         Column(Modifier.fillMaxSize()) {
             ScreenHeader("Por cobrar", subtitle = "Lo que te deben", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
-                if (canBusiness || canPersonal) Button(onClick = { adding = true }, shape = RoundedCornerShape(12.dp), modifier = Modifier.testTag("agregar-deuda"),
-                    contentPadding = PaddingValues(horizontal = if (wide) 18.dp else 12.dp, vertical = 8.dp)) {
-                    Text(if (wide) "+ Agregar deuda" else "+ Deuda", fontWeight = FontWeight.ExtraBold)
-                }
+                if (wide && canAdd) Button(onClick = { adding = true }, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(48.dp).testTag("agregar-deuda"),
+                    contentPadding = PaddingValues(horizontal = 20.dp)) { Text("+ Agregar deuda", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp) }
             }
             val d = loaded ?: return@Column
-            val byClient = d.sales.groupBy { it.clientId to it.clientName }.map { (k, list) -> Triple(k, list, list.maxOf { overdueDays(it) }) }
-            val biz = d.debts.filter { !it.personal && it.open }
-            val mine = d.debts.filter { it.personal && it.open }
-            val lateClients = byClient.filter { it.third > 0 }
-            val lateDebts = biz.filter { it.lateDays > 0 }
-            val tabs = buildList {
-                add(Triple(0, "Del negocio · ${byClient.size + biz.size}", "tab-negocio"))
-                if (canPersonal) add(Triple(1, "Personales · ${mine.size} 🔒", "tab-personales"))
-                if (wide || !canPersonal) add(Triple(2, "Vencidos · ${lateClients.size + lateDebts.size}", "tab-vencidos"))
+            if (!canPersonal) tab = 0
+            val salesItems = d.sales.groupBy { it.clientId to it.clientName }.map { (k, list) ->
+                val late = list.maxOf { overdueDays(it) }
+                val nextSale = list.filter { it.dueAt != null }.minByOrNull { it.dueAt!! }
+                OweItem(k.second, null, if (list.size == 1) "Venta a crédito" else "${list.size} ventas a crédito", list.sumOf { it.balance }, list.sumOf { it.total }, late,
+                    nextSale?.dueAt?.let { Time.local(it).date }, nextSale?.balance ?: 0, nextSale == null, clientId = k.first,
+                    phone = k.first?.let { d.clients[it]?.phone }.orEmpty(), sales = list.size)
             }
-            if (tabs.none { it.first == tab }) tab = 0
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                tabs.forEach { (i, t, tag) -> TabPill(t, tab == i, tag) { tab = i } }
+            fun item(r: Debts.Row) = OweItem(r.d.clientName, r.d.kind, Debts.reasonLabel(r.d.kind, r.d.reason), r.d.balance, r.d.total, r.lateDays,
+                r.next?.c?.due, r.next?.left ?: 0, r.d.plan == Debts.FREE, row = r)
+            val biz = salesItems + d.debts.filter { !it.personal && it.open }.map(::item)
+            val mine = d.debts.filter { it.personal && it.open }.map(::item)
+            val items = if (tab == 1) mine else biz
+            val weekEnd = today.plus(kotlinx.datetime.DatePeriod(days = 7))
+            fun pass(i: OweItem, f: OweFilter) = when (f) {
+                OweFilter.ALL -> true
+                OweFilter.LATE -> i.lateDays > 0
+                OweFilter.WEEK -> i.lateDays == 0L && i.due != null && i.due <= weekEnd
+                OweFilter.OK -> i.lateDays == 0L
             }
-            val list: @Composable (Modifier) -> Unit = { m ->
-                when (tab) {
-                    1 -> PersonalList(mine, sym, m)
-                    else -> BusinessList(if (tab == 2) lateClients else byClient, if (tab == 2) lateDebts else biz, sym, tab == 2, m)
+            val q = query.trim().lowercase()
+            val shown = items.filter { pass(it, filter) && (q.isEmpty() || it.name.lowercase().contains(q)) }
+                .sortedWith(compareByDescending<OweItem> { it.lateDays }.thenBy { it.due ?: LocalDate(9999, 1, 1) }.thenByDescending { it.balance })
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (wide) 16.dp else 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OweHero(d, tab == 1, sym, wide)
+                    val tabs: @Composable (Modifier) -> Unit = { m ->
+                        if (canPersonal) Box(m) {
+                            SegPills(listOf("0" to "🏪 Del negocio · ${biz.size}", "1" to "🔒 Personales · ${mine.size}"), tab.toString(), "tab",
+                                listOf("tab-negocio", "tab-personales")) { tab = it.toInt(); filter = OweFilter.ALL }
+                        }
+                    }
+                    val chips: @Composable (Modifier) -> Unit = { m ->
+                        Row(m.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OweFilter.entries.forEach { f ->
+                                val n = items.count { pass(it, f) }
+                                val label = when (f) { OweFilter.LATE -> "🔴 ${f.label} · $n"; else -> f.label }
+                                val on = filter == f
+                                Surface(onClick = { filter = f }, shape = RoundedCornerShape(99.dp), color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, if (on) MaterialTheme.colorScheme.primary else AppTheme.extra.line), modifier = Modifier.testTag("filtro-${f.name.lowercase()}")) {
+                                    Text(label, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, maxLines = 1,
+                                        color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+                                }
+                            }
+                        }
+                    }
+                    if (wide) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        tabs(Modifier.width(500.dp)); Spacer(Modifier.weight(1f)); chips(Modifier)
+                        com.vitrinapos.ui.components.SearchBox(query, { query = it }, "Buscar cliente", Modifier.width(300.dp))
+                    } else { tabs(Modifier.fillMaxWidth()); chips(Modifier.fillMaxWidth()) }
+                    if (shown.isEmpty()) OweEmpty(tab == 1, filter, items.isEmpty(), canAdd) { adding = true }
+                    else {
+                        val cols = if (wide) 2 else 1
+                        shown.chunked(cols).forEach { pair ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                pair.forEach { i -> OweCard(i, sym, today, wide, Modifier.weight(1f), onPay = {
+                                    if (i.row != null) paying = i.row else creditPay = i
+                                }) }
+                                if (pair.size < cols) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    if (tab == 1) LockNote()
+                    else ColorNote("Entra en el balance del negocio. Lo que te pagan entra a la caja o al banco como abono: no es una venta, no lleva ITBIS ni comprobante." +
+                        if (canPersonal) " Lo que te deben a ti de tu dinero va en Personales." else "", MaterialTheme.colorScheme.primary, AppTheme.extra.okSoft)
+                }
+                if (!wide && canAdd) Button(onClick = { adding = true }, shape = RoundedCornerShape(16.dp), elevation = ButtonDefaults.buttonElevation(defaultElevation = 6.dp),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 18.dp).height(54.dp).testTag("agregar-deuda"),
+                    contentPadding = PaddingValues(horizontal = 20.dp)) { Text("+ Agregar deuda", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp) }
+            }
+        }
+    }
+}
+
+/** Arriba: cuánto te deben en grande (verde lo del negocio, morado lo personal) con lo vencido, lo cobrado este mes y los intereses. */
+@Composable
+private fun OweHero(d: ReceivablesData, personal: Boolean, sym: String, wide: Boolean) {
+    val owed: Long; val late: Long; val collected: Long; val interest: Long
+    if (personal) {
+        val s = debtSummary(d.debts.filter { it.personal })
+        owed = s.owed; late = s.lateAmount; collected = s.collectedMonth; interest = s.interestYear
+    } else {
+        val ds = debtSummary(d.debts.filter { !it.personal })
+        owed = d.sales.sumOf { it.balance } + ds.owed
+        late = d.sales.filter { overdueDays(it) > 0 }.sumOf { it.balance } + ds.lateAmount
+        collected = d.credits.filter { it.status == CreditStatus.OK }.sumOf { it.amount } + ds.collectedMonth
+        interest = ds.interestYear
+    }
+    val brush = androidx.compose.ui.graphics.Brush.linearGradient(
+        if (personal) listOf(Color(0xFF4B3FA6), Color(0xFF6E5BD6)) else listOf(Color(0xFF0E7C6B), Color(0xFF14A08A)))
+    val title = if (personal) "Te deben a ti (tu dinero)" else "Te deben en total (del negocio)"
+    val stats = listOf(Triple("Vencido", late, true), Triple(if (wide) "Cobrado este mes" else "Cobrado (mes)", collected, false), Triple(if (wide) "Intereses del año" else "Intereses (año)", interest, false))
+    val tag = if (personal) "resumen-personales" else "resumen-negocio"
+    if (wide) Row(Modifier.fillMaxWidth().height(116.dp).testTag(tag), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.weight(1.2f).fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(brush).padding(horizontal = 22.dp, vertical = 18.dp)) {
+            Text(title, color = Color.White.copy(alpha = 0.92f), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            com.vitrinapos.ui.components.FitText(Money.whole(owed, sym), 40.sp, fontWeight = FontWeight.Black, color = Color.White, minSize = 24.sp)
+        }
+        stats.forEach { (l, v, red) ->
+            AppCard(Modifier.weight(1f).fillMaxHeight(), padding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)) {
+                Text(l, fontSize = 13.5.sp, color = AppTheme.extra.muted, fontWeight = FontWeight.SemiBold)
+                com.vitrinapos.ui.components.FitText(Money.whole(v, sym), 26.sp, fontWeight = FontWeight.Black, minSize = 16.sp,
+                    color = when { red && v > 0 -> AppTheme.extra.danger; l.startsWith("Cobrado") && v > 0 -> MaterialTheme.colorScheme.primary; else -> MaterialTheme.colorScheme.onSurface })
+            }
+        }
+    } else Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(brush).padding(16.dp).testTag(tag)) {
+        Text(title, color = Color.White.copy(alpha = 0.92f), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        com.vitrinapos.ui.components.FitText(Money.whole(owed, sym), 32.sp, fontWeight = FontWeight.Black, color = Color.White, minSize = 20.sp)
+        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            stats.forEach { (l, v, red) ->
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.13f)).padding(horizontal = 8.dp, vertical = 7.dp)) {
+                    Text(l, fontSize = 11.sp, color = Color.White.copy(alpha = 0.85f), maxLines = 1)
+                    com.vitrinapos.ui.components.FitText(Money.whole(v, sym), 15.sp, fontWeight = FontWeight.Black, minSize = 11.sp,
+                        color = if (red && v > 0) Color(0xFFFFD2CD) else Color.White)
                 }
             }
-            val summary: @Composable (Modifier) -> Unit = { m ->
-                if (tab == 1) PersonalSummary(d.debts.filter { it.personal }, sym, m)
-                else BusinessSummary(d, sym, m)
-            }
-            Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (wide) Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) { list(Modifier.weight(1.45f)); summary(Modifier.weight(1f)) }
-                else { list(Modifier.fillMaxWidth()); summary(Modifier.fillMaxWidth()) }
-            }
         }
     }
 }
 
-/** Una fila de la lista: nombre con su etiqueta y debajo de qué es; a la derecha cuánto y desde cuándo (o vencida). */
+/** Una deuda en su tarjeta: quién, por qué, cuánto debe de cuánto, la barra de lo pagado, cómo va y los botones de abono y recordar. */
 @Composable
-private fun DebtListRow(name: String, personal: Boolean, sub: String, amount: String, amountSub: String, late: Long, onClick: (() -> Unit)?) {
-    Row(Modifier.fillMaxWidth().let { m -> onClick?.let { m.clickable(onClick = it) } ?: m }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
-                Text(name, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                DebtTag(personal)
-            }
-            Text(sub, fontSize = 12.5.sp, color = AppTheme.extra.muted, maxLines = 2)
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(horizontalAlignment = Alignment.End) {
-            Text(amount, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = if (late > 0) AppTheme.extra.danger else Color.Unspecified)
-            if (late > 0) Pill(if (late == 1L) "Vencida 1 día" else "Vencida $late días", AppTheme.extra.danger, AppTheme.extra.dangerSoft)
-            else Text(amountSub, fontSize = 12.5.sp, color = AppTheme.extra.muted)
-        }
-    }
-}
-
-@Composable
-private fun BusinessList(clients: List<Triple<Pair<Long?, String>, List<Sale>, Long>>, debts: List<Debts.Row>, sym: String, onlyLate: Boolean, modifier: Modifier) {
+private fun OweCard(i: OweItem, sym: String, today: LocalDate, wide: Boolean, modifier: Modifier, onPay: () -> Unit) {
     val app = LocalAppState.current
-    AppCard(modifier) {
-        Text(if (onlyLate) "Lo vencido (del negocio)" else "Lo que te deben (del negocio)", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-        Spacer(Modifier.height(4.dp))
-        if (clients.isEmpty() && debts.isEmpty()) {
-            EmptyState(Icons.Rounded.AccountBalanceWallet, if (onlyLate) "Nada vencido" else "Nadie te debe",
-                if (onlyLate) "Todas las cuentas están al día." else "Las ventas a crédito y las deudas del negocio salen aquí. Toca «+ Agregar deuda» para anotar un fiado de antes o un préstamo.")
-            return@AppCard
+    val r = i.row
+    val personal = i.kind == Debts.PERSONAL
+    val (pfg, pbg) = reasonColors(i.kind)
+    val (afg, abg) = when {
+        i.lateDays > 0 -> AppTheme.extra.danger to AppTheme.extra.dangerSoft
+        i.kind == Debts.LOAN -> blueInk() to blueSoft()
+        personal -> personalInk() to personalSoft()
+        else -> MaterialTheme.colorScheme.primary to AppTheme.extra.okSoft
+    }
+    val open: (() -> Unit)? = when {
+        r != null -> ({ app.open(Screen.DebtDetail(r.d.id)) })
+        i.clientId != null -> ({ app.open(Screen.ClientDetail(i.clientId)) })
+        else -> null
+    }
+    val canPay = app.can(if (personal) Permission.PERSONAL_DEBTS else Permission.COLLECT) && (r != null || i.clientId != null)
+    AppCard(modifier.testTag("deuda-${i.name}"), onClick = open) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            DebtAvatar(i.name, afg, abg)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(i.name, fontWeight = FontWeight.ExtraBold, fontSize = 15.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    RoundPill(i.pill, pfg, pbg, Modifier.widthIn(max = if (wide) 280.dp else 128.dp).testTag("motivo"))
+                }
+                Text(androidx.compose.ui.text.buildAnnotatedString {
+                    append("Debe ")
+                    pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)); append(Money.whole(i.balance, sym)); pop()
+                    append(" de ${Money.whole(i.total, sym)}")
+                }, fontSize = 13.sp, color = AppTheme.extra.muted, maxLines = 1)
+            }
         }
-        val rows = clients.map { Triple(it.third, it.second.sumOf { s -> s.balance }, it as Any) } + debts.map { Triple(it.lateDays, it.d.balance, it as Any) }
-        rows.sortedWith(compareByDescending<Triple<Long, Long, Any>> { it.first }.thenByDescending { it.second }).forEachIndexed { i, (_, _, item) ->
-            if (i > 0) Divider()
-            if (item is Debts.Row) DebtListRow(item.d.clientName, false, Debts.summaryLine(item), Money.whole(item.d.balance, sym),
-                "de " + Money.whole(item.d.total, ""), item.lateDays) { app.open(Screen.DebtDetail(item.d.id)) }
-            else {
-                @Suppress("UNCHECKED_CAST") val t = item as Triple<Pair<Long?, String>, List<Sale>, Long>
-                val sales = t.second
-                DebtListRow(t.first.second, false, (if (sales.size == 1) "1 venta a crédito" else "${sales.size} ventas a crédito") + " · desde ${Time.date(sales.minOf { it.createdAt })}",
-                    Money.whole(sales.sumOf { it.balance }, sym), sales.minBy { it.dueAt ?: Long.MAX_VALUE }.dueAt?.let { "vence ${Time.shortDate(it)}" } ?: "", t.third,
-                    t.first.first?.let { id -> { app.open(Screen.ClientDetail(id)) } })
+        val paid = if (i.total <= 0) 0f else (1f - i.balance.toFloat() / i.total).coerceIn(0f, 1f)
+        Box(Modifier.padding(top = 12.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+            if (paid > 0f) Box(Modifier.fillMaxWidth(paid).height(6.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.primary))
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            val (status, color) = when {
+                i.lateDays > 0 -> "⚠️ Vencida hace ${i.lateDays} ${if (i.lateDays == 1L) "día" else "días"}" to AppTheme.extra.danger
+                i.due != null && (r == null || r.d.plan != Debts.FREE) -> (if (r?.d?.plan == Debts.ON_DATE) "Paga todo: " else if (r == null) "Vence: " else "Próxima cuota: ") +
+                    (if (i.due == today) "hoy" else DatePick.dayShort(i.due)) + " · " + Money.whole(i.dueAmount, sym) to MaterialTheme.colorScheme.primary
+                else -> (if (r == null) "Sin fecha de pago" else "Cuando pueda") to AppTheme.extra.muted
+            }
+            Text(status, Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = color, maxLines = 2, lineHeight = 16.sp)
+            Spacer(Modifier.width(8.dp))
+            CardChip("💵 Abono", "abono-${i.name}", canPay, onPay)
+            Spacer(Modifier.width(6.dp))
+            CardChip(if (wide) "💬 Recordar" else "💬", "recordar-${i.name}") {
+                if (r != null) remind(app, r) else remindText(app, i.name, i.phone, Debts.reminderText(i.name, app.settingsNow.businessName, i.balance, null, sym, false))
             }
         }
     }
 }
 
+/** Sin nada que mostrar: nadie te debe (o nada con ese filtro). */
 @Composable
-private fun PersonalList(rows: List<Debts.Row>, sym: String, modifier: Modifier) {
-    val app = LocalAppState.current
-    AppCard(modifier.testTag("lista-personales")) {
-        Text("Lo que te deben a ti (tu dinero)", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-        Spacer(Modifier.height(4.dp))
-        if (rows.isEmpty()) {
-            EmptyState(Icons.Rounded.AccountBalanceWallet, "Nadie te debe a ti",
-                "Anota aquí lo que te deben de tu dinero: un préstamo tuyo, algo tuyo que vendiste o una deuda vieja. No se mezcla con el negocio.")
-            return@AppCard
+private fun OweEmpty(personal: Boolean, filter: OweFilter, none: Boolean, canAdd: Boolean, onAdd: () -> Unit) {
+    AppCard(Modifier.fillMaxWidth().testTag(if (personal) "lista-personales" else "lista-negocio"), padding = PaddingValues(horizontal = 20.dp, vertical = 28.dp)) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(64.dp).clip(RoundedCornerShape(20.dp)).background(if (personal) personalSoft() else AppTheme.extra.okSoft), contentAlignment = Alignment.Center) {
+                Text(if (personal) "🔒" else if (none) "💼" else "✅", fontSize = 28.sp)
+            }
+            val (t, m) = when {
+                !none -> when (filter) {
+                    OweFilter.LATE -> "Nada vencido" to "Todas las cuentas están al día."
+                    OweFilter.WEEK -> "Nada para esta semana" to "Ninguna cuota vence en los próximos 7 días."
+                    else -> "No hay ninguna así" to "Prueba con otro filtro o borra la búsqueda."
+                }
+                personal -> "Nadie te debe a ti" to "Anota aquí lo que te deben de tu dinero: un préstamo tuyo, algo tuyo que vendiste o una deuda vieja. No se mezcla con el negocio."
+                else -> "Nadie te debe" to "Las ventas a crédito y las deudas del negocio salen aquí. Toca «+ Agregar deuda» para anotar un fiado de antes o un préstamo."
+            }
+            Text(t, fontWeight = FontWeight.Black, fontSize = 18.sp)
+            Text(m, fontSize = 13.5.sp, color = AppTheme.extra.muted, lineHeight = 19.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.widthIn(max = 420.dp))
+            if (none && canAdd) OutlinedButton(onClick = onAdd, shape = RoundedCornerShape(14.dp), modifier = Modifier.padding(top = 4.dp).height(46.dp)) {
+                Text("+ Agregar deuda", fontWeight = FontWeight.ExtraBold)
+            }
         }
-        rows.sortedWith(compareByDescending<Debts.Row> { it.lateDays }.thenByDescending { it.d.createdAt }).forEachIndexed { i, r ->
-            if (i > 0) Divider()
-            val sub = if (r.d.plan == Debts.FREE) "desde ${sinceText(r.d.sinceOn)}" else "de " + Money.whole(r.d.total, "")
-            DebtListRow(r.d.clientName, true, Debts.summaryLine(r), Money.whole(r.d.balance, sym), sub, r.lateDays) { app.open(Screen.DebtDetail(r.d.id)) }
-        }
-    }
-}
-
-@Composable
-private fun PersonalSummary(rows: List<Debts.Row>, sym: String, modifier: Modifier) {
-    val s = debtSummary(rows)
-    AppCard(modifier.testTag("resumen-personales")) {
-        Text("Tus cuentas personales", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-        Spacer(Modifier.height(4.dp))
-        Line("Te deben en total", Money.whole(s.owed, sym), bold = true)
-        Line("Cobrado este mes", Money.whole(s.collectedMonth, sym))
-        Line("Intereses cobrados (año)", Money.whole(s.interestYear, sym))
-        Line("Vencidas", s.late.toString(), color = if (s.late > 0) AppTheme.extra.danger else Color.Unspecified, last = true)
-        Spacer(Modifier.height(8.dp))
-        LockNote()
-    }
-}
-
-@Composable
-private fun BusinessSummary(d: ReceivablesData, sym: String, modifier: Modifier) {
-    val app = LocalAppState.current
-    val sales = d.sales
-    val debts = d.debts.filter { !it.personal }
-    val credits = d.credits.filter { it.status == CreditStatus.OK }
-    val ds = debtSummary(debts)
-    val owed = sales.sumOf { it.balance } + ds.owed
-    val late = sales.filter { overdueDays(it) > 0 }.sumOf { it.balance } + ds.lateAmount
-    AppCard(modifier.testTag("resumen-negocio")) {
-        Text("Cuentas del negocio", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-        Spacer(Modifier.height(4.dp))
-        Line("Te deben en total", Money.whole(owed, sym), bold = true)
-        Line("Vencido", Money.whole(late, sym), color = if (late > 0) AppTheme.extra.danger else Color.Unspecified)
-        Line("Cobrado este mes", Money.whole(credits.sumOf { it.amount } + ds.collectedMonth, sym))
-        Line("Intereses cobrados (año)", Money.whole(ds.interestYear, sym), last = true)
-        Spacer(Modifier.height(8.dp))
-        ColorNote("Entra en el balance del negocio. Lo que te pagan entra a la caja o al banco como abono: no es una venta, no lleva ITBIS ni comprobante." +
-            if (app.can(Permission.PERSONAL_DEBTS)) " Lo que te deben a ti de tu dinero va en Personales." else "", MaterialTheme.colorScheme.primary, AppTheme.extra.okSoft)
     }
 }
 
 // ================= Agregar deuda: ¿de dónde viene? =================
 
+/** "Agregar deuda": las tres opciones son tarjetas que llevan directo al formulario (sin botones abajo). Se cierra con ✕, Esc o tocando fuera. */
 @Composable
 fun AddDebtSheet(onDismiss: () -> Unit, onNext: (String) -> Unit) {
     val app = LocalAppState.current
     val options = buildList {
         if (app.can(Permission.SELL_CREDIT)) {
-            add(Triple(Debts.OLD, "🏪", "Me debía de antes" to "Un fiado o una venta de antes de usar Vitrina. No sale dinero de la caja hoy. Entra en Por cobrar y en el balance del negocio."))
-            add(Triple(Debts.LOAN, "💵", "Le presté dinero del negocio" to "El dinero sale hoy de la caja o del banco. Lo que te pague vuelve al negocio y el interés cuenta como ganancia."))
+            add(Triple(Debts.OLD, "🏪", "Me debía de antes" to "Un fiado o venta de antes de usar Vitrina. No sale dinero de la caja hoy."))
+            add(Triple(Debts.LOAN, "💵", "Le presté dinero del negocio" to "Sale hoy de la caja o del banco. Lo que te pague vuelve al negocio y el interés es ganancia."))
         }
-        if (app.can(Permission.PERSONAL_DEBTS)) add(Triple(Debts.PERSONAL, "👤", "Es personal, de mi dinero" to "Un préstamo tuyo, algo tuyo que vendiste o una deuda vieja contigo. No toca la caja, ni Ventas, ni los reportes, ni al contador."))
+        if (app.can(Permission.PERSONAL_DEBTS)) add(Triple(Debts.PERSONAL, "👤", "Es personal, de mi dinero" to "Un préstamo tuyo o algo tuyo que vendiste. No toca la caja, ni Ventas, ni los reportes, ni al contador."))
     }
-    var choice by remember { mutableStateOf(DebtPreview.addChoice ?: options.firstOrNull()?.first) }
-    AdaptiveSheet(onDismiss = onDismiss, width = 600.dp, maxHeight = 640.dp, tag = "de-donde-viene") { _ ->
-        SheetTitle("Agregar deuda", onDismiss)
-        Text("¿De dónde viene esta deuda? Así Vitrina sabe si es dinero del negocio o tuyo.", fontSize = 13.sp, color = AppTheme.extra.muted)
-        Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Spacer(Modifier.height(2.dp))
+    AdaptiveSheet(onDismiss = onDismiss, width = 560.dp, maxHeight = 640.dp, tag = "de-donde-viene") { _ ->
+        SheetTitle("Agregar deuda", onDismiss, "¿De dónde viene? Toca una opción.")
+        Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState()).padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             options.forEach { (kind, icon, texts) ->
-                val on = choice == kind
+                val personal = kind == Debts.PERSONAL
                 Surface(
-                    onClick = { choice = kind }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().testTag("origen-$kind"),
-                    color = if (on) AppTheme.extra.okSoft.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(if (on) 2.dp else 1.5.dp, if (on) MaterialTheme.colorScheme.primary else AppTheme.extra.line),
+                    onClick = { onNext(kind) }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().testTag("origen-$kind"),
+                    color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.5.dp, if (DebtPreview.addChoice == kind) MaterialTheme.colorScheme.primary else AppTheme.extra.line),
                 ) {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { Text(icon, fontSize = 18.sp) }
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { Text(icon, fontSize = 21.sp) }
                         Column(Modifier.weight(1f)) {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(texts.first, fontWeight = FontWeight.ExtraBold, fontSize = 14.5.sp)
-                                DebtTag(kind == Debts.PERSONAL)
-                            }
-                            Text(texts.second, fontSize = 12.5.sp, color = AppTheme.extra.muted, lineHeight = 17.sp, modifier = Modifier.padding(top = 3.dp))
+                            Text(texts.first, fontWeight = FontWeight.ExtraBold, fontSize = 15.5.sp)
+                            Text(texts.second, fontSize = 13.sp, color = AppTheme.extra.muted, lineHeight = 17.sp, modifier = Modifier.padding(top = 2.dp))
+                            RoundPill(if (personal) "🔒 Solo tú" else "Del negocio", if (personal) personalInk() else MaterialTheme.colorScheme.primary,
+                                if (personal) personalSoft() else AppTheme.extra.okSoft, Modifier.padding(top = 7.dp))
                         }
+                        Text("›", fontSize = 26.sp, color = AppTheme.extra.muted, fontWeight = FontWeight.Bold)
                     }
                 }
             }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
-            OutlinedButton(onClick = onDismiss, shape = RoundedCornerShape(12.dp)) { Text("Cancelar") }
-            EnterButton(onClick = { choice?.let(onNext) }, enabled = choice != null, shape = RoundedCornerShape(12.dp), modifier = Modifier.testTag("seguir")) { Text("Seguir ›", fontWeight = FontWeight.Bold) }
         }
     }
 }
 
 // ================= El formulario =================
 
-/** Un campo de fecha escrita (16/12/2026). */
 @Composable
-private fun DateInput(value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier.fillMaxWidth()) {
-    TextInput(value, { onChange(it.filter { c -> c.isDigit() || c == '/' }.take(10)) }, label, modifier, keyboard = androidx.compose.ui.text.input.KeyboardType.Number,
-        error = if (value.isNotBlank() && Payroll.parseDay(value) == null) "Escríbela así: ${dmy(Time.local(Time.now()).date)}" else null)
-}
+private fun Label(text: String) = Text(text, fontWeight = FontWeight.Black, fontSize = 14.5.sp, modifier = Modifier.padding(top = 6.dp))
 
+/** El monto en grande ("RD$ 3,000"), con las comas mientras se escribe. */
 @Composable
-private fun Seg(options: List<Pair<String, String>>, selected: String, tagPrefix: String, onSelect: (String) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        options.forEachIndexed { i, (k, l) ->
-            SegmentedButton(selected = selected == k, onClick = { onSelect(k) }, shape = SegmentedButtonDefaults.itemShape(i, options.size), icon = {},
-                modifier = Modifier.testTag("$tagPrefix-$k"),
-                colors = SegmentedButtonDefaults.colors(activeContainerColor = MaterialTheme.colorScheme.primary, activeContentColor = MaterialTheme.colorScheme.onPrimary)) {
-                Text(l, fontWeight = FontWeight.Bold, maxLines = 2, fontSize = 13.sp, lineHeight = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            }
+private fun BigAmount(cents: Long?, onChange: (Long?) -> Unit, label: String, sym: String, boxed: Boolean = true) {
+    var text by remember { mutableStateOf(cents?.let { Money.toInput(it) } ?: "") }
+    androidx.compose.runtime.LaunchedEffect(cents) { if (Money.parse(text) != cents) text = cents?.let { Money.toInput(it) } ?: "" }
+    Column(Modifier.fillMaxWidth().then(if (boxed) Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, AppTheme.extra.line, RoundedCornerShape(16.dp)) else Modifier).padding(horizontal = 16.dp, vertical = if (boxed) 14.dp else 2.dp)) {
+        Text(label, Modifier.fillMaxWidth(), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = AppTheme.extra.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            val style = androidx.compose.ui.text.TextStyle(fontSize = 36.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onSurface,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Start)
+            Text("$sym ", style = style)
+            androidx.compose.foundation.text.BasicTextField(
+                text, { t -> val clean = t.filter { it.isDigit() || it == '.' }.let { s -> val i = s.indexOf('.'); if (i < 0) s.take(11) else s.take(i + 3) }; text = clean; onChange(Money.parse(clean)) },
+                singleLine = true, textStyle = style, keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                visualTransformation = ThousandsTransformation, cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.width(IntrinsicSize.Min).widthIn(min = 28.dp).testTag("monto-deuda").typingField(),
+                decorationBox = { inner -> Box { if (text.isEmpty()) Text("0", style = style.copy(color = AppTheme.extra.muted.copy(alpha = 0.6f))); inner() } },
+            )
         }
     }
 }
 
-@Composable
-private fun Label(text: String) = Text(text, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+/** "3000.5" se ve "3,000.5" (las comas no se escriben: las pone esto). */
+private object ThousandsTransformation : androidx.compose.ui.text.input.VisualTransformation {
+    override fun filter(text: androidx.compose.ui.text.AnnotatedString): androidx.compose.ui.text.input.TransformedText {
+        val raw = text.text
+        val dot = raw.indexOf('.').let { if (it < 0) raw.length else it }
+        val out = StringBuilder()
+        val o2t = IntArray(raw.length + 1)
+        for (i in raw.indices) {
+            if (i in 1 until dot && (dot - i) % 3 == 0) out.append(',')
+            o2t[i] = out.length
+            out.append(raw[i])
+        }
+        o2t[raw.length] = out.length
+        val t2o = IntArray(out.length + 1)
+        var o = 0
+        for (t in 0..out.length) { while (o < raw.length && o2t[o + 1] <= t) o++; t2o[t] = o }
+        return androidx.compose.ui.text.input.TransformedText(androidx.compose.ui.text.AnnotatedString(out.toString()), object : androidx.compose.ui.text.input.OffsetMapping {
+            override fun originalToTransformed(offset: Int) = o2t[offset.coerceIn(0, raw.length)]
+            override fun transformedToOriginal(offset: Int) = t2o[offset.coerceIn(0, out.length)]
+        })
+    }
+}
 
-/** "Nueva deuda personal", "Deuda de antes" o "Préstamo del negocio": quién, cuánto, el interés, el plan y la garantía. */
+/** Un cuadrito de solo mirar, como un campo ("Son · RD$150/mes"). */
+@Composable
+private fun InfoBox(label: String, value: String, modifier: Modifier, color: Color = MaterialTheme.colorScheme.primary) {
+    Column(modifier.padding(top = 8.dp).heightIn(min = 56.dp).clip(RoundedCornerShape(14.dp)).border(1.dp, AppTheme.extra.line, RoundedCornerShape(14.dp))
+        .padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.Center) {
+        Text(label, fontSize = 11.5.sp, color = AppTheme.extra.muted, fontWeight = FontWeight.Bold)
+        Text(value, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = color, maxLines = 1)
+    }
+}
+
+/** "Nueva deuda", "Nueva deuda personal" o "Préstamo del negocio": en el celular en dos pasos (quién, cuánto y por qué; cómo te va a pagar), en la computadora en una pantalla de dos columnas. */
 @Composable
 fun DebtFormScreen(kind: String, clientId: Long? = null) {
     val app = LocalAppState.current
@@ -425,9 +590,13 @@ fun DebtFormScreen(kind: String, clientId: Long? = null) {
     if (!clientLoaded) { clients.firstOrNull { it.id == clientId }?.let { client = it; clientLoaded = true } }
     var picking by remember { mutableStateOf(false) }
     var newClient by remember { mutableStateOf(false) }
+    var step by remember { mutableIntStateOf(pre?.step ?: 1) }
     var amount by remember { mutableStateOf(pre?.amount) }
     var since by remember { mutableStateOf(pre?.since ?: dmy(today)) }
-    var reason by remember { mutableStateOf(pre?.reason ?: Debts.reasons.first()) }
+    val reasons = Debts.reasonsFor(kind)
+    val preReason = pre?.reason?.takeIf { it.isNotBlank() }
+    var reason by remember { mutableStateOf(preReason?.let { if (it in reasons) it else Debts.OTHER } ?: reasons.firstOrNull() ?: "") }
+    var otherText by remember { mutableStateOf(pre?.other?.ifBlank { null } ?: preReason?.takeIf { it !in reasons }.orEmpty()) }
     var withRate by remember { mutableStateOf((pre?.rate ?: 0.0) > 0) }
     var rateText by remember { mutableStateOf(pre?.rate?.takeIf { it > 0 }?.let { Debts.pct(it).removeSuffix(" %") } ?: "") }
     var mode by remember { mutableStateOf(pre?.mode ?: Debts.MONTH) }
@@ -456,16 +625,20 @@ fun DebtFormScreen(kind: String, clientId: Long? = null) {
     val effMode = if (!withRate) Debts.NONE else if (plan == Debts.FREE) Debts.ONCE else mode
     val calc = if (amount == null || sinceDate == null) null else Debts.calc(Debts.Terms(amount ?: 0, rate, effMode, plan, if (plan == Debts.CUOTAS) count else 1, freq, firstDate, installment, sinceDate))
     val personal = kind == Debts.PERSONAL
-    val title = when (kind) { Debts.PERSONAL -> "Nueva deuda personal"; Debts.LOAN -> "Préstamo del negocio"; else -> "Deuda de antes" }
+    val title = when (kind) { Debts.PERSONAL -> "Nueva deuda personal"; Debts.LOAN -> "Préstamo del negocio"; else -> "Nueva deuda" }
+    val origin = when (kind) { Debts.PERSONAL -> "Personal · solo tú"; Debts.LOAN -> "Le presté dinero · Del negocio"; else -> "Me debía de antes · Del negocio" }
     val bank = banks.firstOrNull { it.id == bankId }
-    val problem = when {
+    val savedReason = if (reasons.isEmpty()) "" else Debts.reasonToSave(reason, otherText)
+    val problem1 = when {
         client == null -> "Elige quién te debe"
         (amount ?: 0) <= 0 -> "Escribe cuánto"
         sinceDate == null -> "Revisa la fecha"
+        sinceDate > today.plus(kotlinx.datetime.DatePeriod(days = 1)) -> "La deuda no puede ser de después de hoy"
         kind == Debts.LOAN && source == Debts.FROM_BANK && bank == null -> "Elige el banco"
-        calc?.error != null -> calc.error
+        savedReason == null -> "Escribe el porqué"
         else -> null
     }
+    val problem = problem1 ?: calc?.error
 
     fun save(sign: Boolean) {
         val c = client ?: return
@@ -473,7 +646,7 @@ fun DebtFormScreen(kind: String, clientId: Long? = null) {
         busy = true
         scope.launch {
             runCatching {
-                app.repo.saveDebt(kind, c.id, c.name, amount ?: 0, sinceDate!!, c.phone, if (personal) reason else "", rate, effMode, plan,
+                app.repo.saveDebt(kind, c.id, c.name, amount ?: 0, sinceDate!!, c.phone, savedReason.orEmpty(), rate, effMode, plan,
                     if (plan == Debts.CUOTAS) count else 1, freq, if (plan == Debts.FREE) null else firstDate, installment, guarantee, photo, note,
                     if (kind == Debts.LOAN) source else "", if (kind == Debts.LOAN && source == Debts.FROM_BANK) bank?.let { PayFrom(it.id) } else null)
             }.onSuccess { id ->
@@ -499,134 +672,186 @@ fun DebtFormScreen(kind: String, clientId: Long? = null) {
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
-        Column(Modifier.fillMaxSize()) {
-            ScreenHeader(title, subtitle = "Paso 2 de 2", onBack = { app.back() })
-            val who: @Composable ColumnScope.() -> Unit = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (kind == Debts.LOAN) "Préstamo del negocio" else if (personal) "Deuda personal" else "Deuda de antes", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-                    Spacer(Modifier.width(8.dp)); DebtTag(personal)
+        // Paso 1: cuánto, quién, desde cuándo (o de dónde sale el dinero) y por qué.
+        val first1: @Composable ColumnScope.() -> Unit = {
+            BigAmount(amount, { amount = it }, if (kind == Debts.LOAN) "¿Cuánto le prestas?" else "¿Cuánto te debe?", sym, boxed = !wide)
+            Label(if (kind == Debts.LOAN) "¿A quién le prestas?" else "¿Quién te debe?")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(onClick = { picking = true }, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.5.dp, AppTheme.extra.line),
+                    modifier = Modifier.weight(1f).heightIn(min = 58.dp).testTag("quien-debe")) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val c = client
+                        if (c != null) {
+                            DebtAvatar(c.name, MaterialTheme.colorScheme.primary, AppTheme.extra.okSoft, 36.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(c.name, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (c.phone.isNotBlank()) Text(c.phone, fontSize = 12.5.sp, color = AppTheme.extra.muted, maxLines = 1)
+                            }
+                        } else Text("Elige o crea el cliente", Modifier.weight(1f).padding(start = 6.dp), color = AppTheme.extra.muted, fontSize = 15.sp)
+                        Icon(Icons.Rounded.ExpandMore, null, tint = AppTheme.extra.muted)
+                    }
                 }
-                SelectField(if (kind == Debts.LOAN) "¿A quién le prestas?" else "¿Quién te debe?",
-                    client?.let { "👤 " + listOf(it.name, it.phone).filter { s -> s.isNotBlank() }.joinToString(" · ") } ?: "Elige o crea el cliente",
-                    placeholder = client == null) { picking = true }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MoneyInput(amount, { amount = it }, if (kind == Debts.LOAN) "¿Cuánto?" else "¿Cuánto te debe?", Modifier.weight(1f))
-                    if (kind == Debts.LOAN) {
-                        DropdownField("¿De dónde sale el dinero?", if (source == Debts.FROM_CASH) null else bankId, banks.map { it.id }, { id -> "🏦 " + (banks.firstOrNull { it.id == id }?.let { Banks.short(it) } ?: "") },
-                            { id -> if (id == null) source = Debts.FROM_CASH else { source = Debts.FROM_BANK; bankId = id } }, Modifier.weight(1f), noneLabel = "💵 La caja")
-                    } else DateInput(since, { since = it }, "¿Desde cuándo?", Modifier.weight(1f))
-                }
-                if (personal) {
-                    Label("¿Por qué te debe?")
-                    val chips: @Composable (String) -> Unit = { r ->
-                        val on = reason == r
-                        Surface(onClick = { reason = r }, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("razon-$r"),
-                            color = if (on) AppTheme.extra.okSoft else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.5.dp, if (on) MaterialTheme.colorScheme.primary else AppTheme.extra.line)) {
-                            Box(Modifier.padding(8.dp), contentAlignment = Alignment.Center) {
-                                Text(r, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                OutlinedButton(onClick = { newClient = true }, shape = RoundedCornerShape(14.dp), modifier = Modifier.heightIn(min = 58.dp).testTag("cliente-nuevo"),
+                    contentPadding = PaddingValues(horizontal = 14.dp)) { Text("+ Nuevo", fontWeight = FontWeight.ExtraBold) }
+            }
+            if (kind == Debts.LOAN) {
+                Label("¿De dónde sale el dinero?")
+                DropdownField("Sale de", if (source == Debts.FROM_CASH) null else bankId, banks.map { it.id }, { id -> "🏦 " + (banks.firstOrNull { it.id == id }?.let { Banks.short(it) } ?: "") },
+                    { id -> if (id == null) source = Debts.FROM_CASH else { source = Debts.FROM_BANK; bankId = id } }, noneLabel = "💵 La caja")
+            } else {
+                Label("¿Desde cuándo?")
+                DatePickerField(since, { since = it }, "Día/mes/año", max = today.plus(kotlinx.datetime.DatePeriod(days = 1)), tag = "desde-cuando", title = "¿Desde cuándo?")
+            }
+            if (reasons.isNotEmpty()) {
+                Label("¿Por qué te debe?")
+                reasons.chunked(2).forEach { rowItems ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowItems.forEach { r ->
+                            val on = reason == r
+                            Surface(onClick = { reason = r }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("razon-$r"),
+                                color = if (on) AppTheme.extra.okSoft else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.5.dp, if (on) MaterialTheme.colorScheme.primary else AppTheme.extra.line)) {
+                                Box(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
+                                    Text(reasonChip(r), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, maxLines = 2,
+                                        color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                                }
                             }
                         }
                     }
-                    val perRow = if (wide) 4 else 2
-                    Debts.reasons.chunked(perRow).forEach { rowItems ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { rowItems.forEach { r -> Box(Modifier.weight(1f)) { chips(r) } } }
-                    }
                 }
-                Label("¿Cobra interés?")
-                Seg(listOf("no" to "No", "si" to "Sí"), if (withRate) "si" else "no", "interes") { withRate = it == "si" }
-                if (withRate) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TextInput(rateText, { rateText = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(5) }, "Interés (el que acuerden)", Modifier.weight(1f),
-                            keyboard = androidx.compose.ui.text.input.KeyboardType.Decimal, trailing = { Text("%", fontWeight = FontWeight.Bold) },
-                            accent = MaterialTheme.colorScheme.primary)
-                        val modes = if (plan == Debts.FREE) listOf(Debts.ONCE) else Debts.rateModes
-                        DropdownField("¿Cómo se cuenta?", effMode.takeIf { it in modes } ?: modes.first(), modes, { Debts.modeLabel(it) }, { m -> if (m != null) mode = m }, Modifier.weight(1f), noneLabel = null)
-                    }
-                    Text(if (plan == Debts.FREE) "Con «Cuando pueda» el interés va una sola vez sobre el total" else "Al mes · por cada cuota · o una sola vez sobre el total",
-                        fontSize = 12.5.sp, color = AppTheme.extra.muted)
-                }
-            }
-            val planFields: @Composable ColumnScope.() -> Unit = {
-                Text("¿Cómo te va a pagar?", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-                Seg(Debts.plans.map { it to Debts.planLabel(it) }, plan, "plan") { plan = it; installment = null }
-                if (plan == Debts.CUOTAS) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TextInput(countText, { countText = it.filter { c -> c.isDigit() }.take(3); installment = null }, "¿Cuántas cuotas?", Modifier.weight(1f),
-                            keyboard = androidx.compose.ui.text.input.KeyboardType.Number, accent = MaterialTheme.colorScheme.primary,
-                            error = if (countText.isNotBlank() && count !in 1..Debts.MAX_CUOTAS) "De 1 a ${Debts.MAX_CUOTAS}" else null)
-                        DropdownField("¿Cada cuánto?", freq, Debts.freqs, { Debts.freqLabel(it) }, { f -> if (f != null) { freq = f; installment = null } }, Modifier.weight(1f), noneLabel = null)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        DateInput(first.ifBlank { firstDate?.let(::dmy) ?: "" }, { first = it }, "Primera cuota", Modifier.weight(1f))
-                        MoneyInput(installment ?: calc?.each?.takeIf { calc.error == null && it > 0 }, { installment = it?.takeIf { v -> v > 0 } }, "Valor de cada cuota", Modifier.weight(1f),
-                            hint = if (installment == null) "Calculado · lo puedes cambiar" else "Escrito a mano · la última se ajusta")
-                    }
-                } else if (plan == Debts.ON_DATE) DateInput(first.ifBlank { firstDate?.let(::dmy) ?: "" }, { first = it }, "¿Qué día te paga todo?")
-                if (calc != null && calc.error == null) {
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 4.dp).testTag("resumen-plan")) {
-                        Line(if (kind == Debts.OLD) "Debía" else "Prestado", Money.format(amount ?: 0, sym))
-                        if (calc.interest > 0) Line(Debts.interestLabel(rate, effMode, calc.months, calc.cuotas.size), Money.format(calc.interest, sym))
-                        Line("Total a cobrar", Money.format(calc.total, sym), bold = true, last = calc.cuotas.isEmpty())
-                        if (calc.cuotas.isNotEmpty()) Text(Debts.cuotasText(calc.cuotas, freq, sym) +
-                            (if (calc.cuotas.size > 1) " · la última el ${dmy(calc.last!!)}" else "") + " · te avisa un día antes",
-                            fontSize = 12.5.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(vertical = 6.dp))
-                    }
-                } else calc?.error?.let { err -> Text(err, color = AppTheme.extra.danger, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
-            }
-            val extras: @Composable ColumnScope.() -> Unit = {
-                TextInput(guarantee, { guarantee = it.take(200) }, "Garantía (opcional)", placeholder = "Ej.: dejó un celular, una cadena…",
-                    trailing = { TextButton(onClick = { if (picker.canTakePhoto) picker.takePhoto() else picker.pickFromGallery() }) { Text(if (photo.isBlank()) "📷" else "📷 ✓") } })
-                if (photo.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
-                    com.vitrinapos.ui.components.ProductImage(photo, "Foto de la garantía", Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)), maxSide = 300)
-                    TextButton(onClick = { photo = "" }) { Text("Quitar foto") }
-                }
-                TextInput(note, { note = it.take(300) }, "Nota (opcional)")
-                when (kind) {
-                    Debts.PERSONAL -> LockNote()
-                    Debts.LOAN -> ColorNote("Sale hoy de " + (if (source == Debts.FROM_CASH) "la caja" else "${bank?.let { Banks.short(it) } ?: "el banco"}") +
-                        ". Lo que te pague vuelve al banco o a la caja; " + (if ((calc?.interest ?: 0) > 0) "los ${Money.whole(calc!!.interest, sym)} de interés cuentan como otros ingresos del negocio" else "si cobra interés, cuenta como otros ingresos del negocio") +
-                        ". Entra en Por cobrar y en el balance.", blueInk(), blueSoft(), "nota-prestamo")
-                    else -> ColorNote("No sale dinero hoy. Entra en Por cobrar y en el balance del negocio; lo que te pague entra a la caja o al banco como abono (no es una venta).",
-                        MaterialTheme.colorScheme.primary, AppTheme.extra.okSoft)
-                }
-                problem?.let { if (client != null || amount != null) Text(it, color = AppTheme.extra.danger, fontSize = 12.5.sp) }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = { save(false) }, enabled = problem == null && !busy, modifier = Modifier.weight(1f).height(50.dp).testTag("guardar-deuda"), shape = RoundedCornerShape(12.dp)) {
-                        Text("Guardar", fontWeight = FontWeight.Bold)
-                    }
-                    Button(onClick = { save(true) }, enabled = problem == null && !busy, modifier = Modifier.weight(1.4f).height(50.dp).testTag("guardar-y-firmar"), shape = RoundedCornerShape(12.dp)) {
-                        Text("Guardar y que firme ✍️", fontWeight = FontWeight.Bold, maxLines = 1)
-                    }
-                }
-            }
-            val preview: @Composable ColumnScope.() -> Unit = {
-                Text("Cuotas", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-                val cs = calc?.takeIf { it.error == null }?.cuotas.orEmpty()
-                if (cs.isEmpty()) Text(if (plan == Debts.FREE) "Cuando pueda: sin fechas fijas." else "Escribe el monto y el plan para ver las cuotas.", color = AppTheme.extra.muted, fontSize = 13.sp)
-                cs.take(24).forEach { c -> Line("${c.n} · ${dmy(c.due)}", Money.whole(c.amount, sym)) }
-                if (cs.size > 24) Text("… y ${cs.size - 24} más", color = AppTheme.extra.muted, fontSize = 12.5.sp)
-                if (calc != null && calc.error == null) Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                    Text("Total a cobrar", Modifier.weight(1f), fontWeight = FontWeight.ExtraBold); Text(Money.whole(calc.total, sym), fontWeight = FontWeight.ExtraBold)
-                }
-            }
-            Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).then(if (wide) Modifier else Modifier.widthIn(max = 680.dp)).align(Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                val card: @Composable (Modifier, @Composable ColumnScope.() -> Unit) -> Unit = { m, content ->
-                    AppCard(m) { Column(verticalArrangement = Arrangement.spacedBy(10.dp), content = content) }
-                }
-                if (kind == Debts.LOAN) {
-                    if (wide) Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
-                        card(Modifier.weight(1.45f)) { who(); planFields(); extras() }
-                        card(Modifier.weight(1f)) { preview() }
-                    } else card(Modifier.fillMaxWidth()) { who(); planFields(); extras() }
-                } else if (wide) Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
-                    card(Modifier.weight(1.45f)) { who() }
-                    card(Modifier.weight(1.2f)) { planFields(); extras() }
-                } else { card(Modifier.fillMaxWidth()) { who() }; card(Modifier.fillMaxWidth()) { planFields(); extras() } }
+                if (reason == Debts.OTHER) TextInput(otherText, { otherText = it.take(Debts.OTHER_MAX) }, "Escribe el porqué *", Modifier.fillMaxWidth().testTag("razon-otro-texto"),
+                    placeholder = "Ej.: le arreglé la pantalla y quedó en pagar", accent = MaterialTheme.colorScheme.primary,
+                    error = if (otherText.isBlank()) "Escribe por qué te debe" else null, hint = "${otherText.length}/${Debts.OTHER_MAX}",
+                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences)
             }
         }
+        // Paso 2: el interés, cómo te va a pagar, la garantía y la nota.
+        val second: @Composable ColumnScope.() -> Unit = {
+            Label("¿Cobra interés?")
+            SegPills(listOf("no" to "No", "si" to "Sí"), if (withRate) "si" else "no", "interes") { withRate = it == "si" }
+            if (withRate) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+                    TextInput(rateText, { rateText = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(5) }, "Interés", Modifier.weight(1f),
+                        keyboard = androidx.compose.ui.text.input.KeyboardType.Decimal, trailing = { Text("%", fontWeight = FontWeight.Bold) }, placeholder = "El que acuerden")
+                    val per = Math.round((amount ?: 0) * rate / 100.0)
+                    InfoBox("Son", Money.whole(per, sym) + when (effMode) { Debts.MONTH -> "/mes"; Debts.PER_CUOTA -> "/cuota"; else -> " una vez" }, Modifier.weight(1f))
+                }
+                if (plan != Debts.FREE) DropdownField("¿Cómo se cuenta?", effMode.takeIf { it in Debts.rateModes } ?: Debts.MONTH, Debts.rateModes, { Debts.modeLabel(it) }, { m -> if (m != null) mode = m }, noneLabel = null)
+                else Text("Con «Cuando pueda» el interés va una sola vez sobre el total", fontSize = 12.5.sp, color = AppTheme.extra.muted)
+            }
+            Label("Forma de pago")
+            SegPills(Debts.plans.map { it to if (it == Debts.ON_DATE) "En una fecha" else Debts.planLabel(it) }, plan, "plan") { plan = it; installment = null }
+            if (plan == Debts.CUOTAS) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TextInput(countText, { countText = it.filter { c -> c.isDigit() }.take(3); installment = null }, "¿Cuántas cuotas?", Modifier.weight(0.8f),
+                        keyboard = androidx.compose.ui.text.input.KeyboardType.Number,
+                        error = if (countText.isNotBlank() && count !in 1..Debts.MAX_CUOTAS) "De 1 a ${Debts.MAX_CUOTAS}" else null)
+                    DropdownField("¿Cada cuánto?", freq, Debts.freqs, { Debts.freqLabel(it) }, { f -> if (f != null) { freq = f; installment = null } }, Modifier.weight(1.2f), noneLabel = null)
+                }
+                DatePickerField(first.ifBlank { firstDate?.let(::dmy) ?: "" }, { first = it }, "Primera cuota", future = true, min = sinceDate, tag = "primera-cuota")
+                MoneyInput(installment ?: calc?.each?.takeIf { calc.error == null && it > 0 }, { installment = it?.takeIf { v -> v > 0 } }, "Valor de cada cuota",
+                    hint = if (installment == null) "Calculado · lo puedes cambiar" else "Escrito a mano · la última se ajusta")
+            } else if (plan == Debts.ON_DATE) DatePickerField(first.ifBlank { firstDate?.let(::dmy) ?: "" }, { first = it }, "¿Qué día te paga todo?", future = true, min = sinceDate, tag = "paga-todo")
+            if (calc != null && calc.error == null) PlanPreview(calc, kind, amount ?: 0, rate, effMode, freq, sym)
+            else calc?.error?.let { err -> Text(err, color = AppTheme.extra.danger, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextInput(guarantee, { guarantee = it.take(200) }, "Garantía (opcional)", Modifier.weight(1f), placeholder = "Ej.: dejó un celular, una cadena…")
+                Surface(onClick = { if (picker.canTakePhoto) picker.takePhoto() else picker.pickFromGallery() }, shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.padding(top = 8.dp).size(52.dp, 56.dp).testTag("foto-garantia")) {
+                    Box(contentAlignment = Alignment.Center) { Text(if (photo.isBlank()) "📷" else "📷✓", fontSize = 20.sp) }
+                }
+            }
+            if (photo.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+                com.vitrinapos.ui.components.ProductImage(photo, "Foto de la garantía", Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)), maxSide = 300)
+                TextButton(onClick = { photo = "" }) { Text("Quitar foto") }
+            }
+            TextInput(note, { note = it.take(300) }, "Nota (opcional)")
+            when (kind) {
+                Debts.PERSONAL -> LockNote()
+                Debts.LOAN -> ColorNote("Sale hoy de " + (if (source == Debts.FROM_CASH) "la caja" else "${bank?.let { Banks.short(it) } ?: "el banco"}") +
+                    ". Lo que te pague vuelve al banco o a la caja; " + (if ((calc?.interest ?: 0) > 0) "los ${Money.whole(calc!!.interest, sym)} de interés cuentan como otros ingresos del negocio" else "si cobra interés, cuenta como otros ingresos del negocio") +
+                    ". Entra en Por cobrar y en el balance.", blueInk(), blueSoft(), "nota-prestamo")
+                else -> ColorNote("No sale dinero hoy. Entra en Por cobrar y en el balance del negocio; lo que te pague entra a la caja o al banco como abono (no es una venta).",
+                    MaterialTheme.colorScheme.primary, AppTheme.extra.okSoft)
+            }
+        }
+        val saveButtons: @Composable (Modifier) -> Unit = { m ->
+            Row(m, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = { save(false) }, enabled = problem == null && !busy, modifier = Modifier.weight(1f).height(52.dp).testTag("guardar-deuda"), shape = RoundedCornerShape(14.dp)) {
+                    Text("Guardar", fontWeight = FontWeight.ExtraBold)
+                }
+                Button(onClick = { save(true) }, enabled = problem == null && !busy, modifier = Modifier.weight(1.4f).height(52.dp).testTag("guardar-y-firmar"), shape = RoundedCornerShape(14.dp)) {
+                    Text("Guardar y que firme ✍️", fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                }
+            }
+        }
+        val problemText: @Composable () -> Unit = { (if (step == 1 && !wide) problem1 else problem)?.let { if (client != null || amount != null) Text(it, color = AppTheme.extra.danger, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold) } }
+        Column(Modifier.fillMaxSize()) {
+            if (wide) {
+                ScreenHeader(title, subtitle = origin, onBack = { app.back() }) { RoundPill("Paso 2 de 2", MaterialTheme.colorScheme.primary, AppTheme.extra.okSoft) }
+                Row(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
+                    AppCard(Modifier.weight(1f), padding = PaddingValues(18.dp)) { Column(verticalArrangement = Arrangement.spacedBy(10.dp), content = first1) }
+                    AppCard(Modifier.weight(1f), padding = PaddingValues(18.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            second()
+                            problemText()
+                            saveButtons(Modifier.fillMaxWidth().padding(top = 4.dp))
+                        }
+                    }
+                }
+            } else {
+                val two = step == 2
+                ScreenHeader(if (two) "¿Cómo te va a pagar?" else title,
+                    subtitle = if (two) listOfNotNull(client?.name, amount?.let { Money.whole(it, sym) }).joinToString(" · ") else origin,
+                    onBack = { if (two) step = 1 else app.back() }) { RoundPill(if (two) "2 de 2" else "1 de 2", MaterialTheme.colorScheme.primary, AppTheme.extra.okSoft) }
+                Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp).widthIn(max = 680.dp).align(Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) { if (two) second() else first1() }
+                // Los botones quedan fijos abajo, sobre la barra del celular (la pantalla ya deja ese espacio).
+                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(AppTheme.extra.line))
+                    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        problemText()
+                        if (two) saveButtons(Modifier.fillMaxWidth())
+                        else Button(onClick = { step = 2 }, enabled = problem1 == null, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("seguir-paso-2"), shape = RoundedCornerShape(14.dp)) {
+                            Text("Seguir: cómo te va a pagar ›", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Cómo queda: "4 cuotas de RD$825 · Total RD$3,300", el interés, las fechas de cada cuota y cuándo es la última. */
+@Composable
+private fun PlanPreview(calc: Debts.Calc, kind: String, amount: Long, rate: Double, mode: String, freq: String, sym: String) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 14.dp, vertical = 12.dp).testTag("resumen-plan"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val cs = calc.cuotas
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(when {
+                cs.size > 1 -> "${cs.size} cuotas de ${Money.whole(cs.first().amount, sym)}"
+                cs.size == 1 -> "Un solo pago el ${dmy(cs.first().due)}"
+                else -> "Cuando pueda · sin fechas fijas"
+            }, Modifier.weight(1f), fontWeight = FontWeight.ExtraBold, fontSize = 14.5.sp)
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text("Total a cobrar", fontSize = 12.sp, color = AppTheme.extra.muted)
+                Text(Money.format(calc.total, sym), fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+        if (calc.interest > 0) Text("${if (kind == Debts.OLD) "Debía" else "Prestado"} ${Money.whole(amount, sym)} + ${Debts.interestLabel(rate, mode, calc.months, cs.size)} ${Money.whole(calc.interest, sym)}",
+            fontSize = 12.5.sp, color = AppTheme.extra.muted)
+        if (cs.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            cs.take(8).forEach { c ->
+                Text(DatePick.dayMonth(c.due), Modifier.clip(RoundedCornerShape(99.dp)).background(MaterialTheme.colorScheme.surface).border(1.dp, AppTheme.extra.line, RoundedCornerShape(99.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+            }
+            if (cs.size > 8) Text("+${cs.size - 8} más", Modifier.padding(horizontal = 4.dp, vertical = 4.dp), fontSize = 12.5.sp, color = AppTheme.extra.muted, fontWeight = FontWeight.Bold)
+        }
+        if (cs.isNotEmpty()) Text(Debts.cuotasText(cs, freq, sym) + (if (cs.size > 1) " · la última el ${dmy(calc.last!!)}" else "") + " · te avisa un día antes",
+            fontSize = 12.5.sp, color = AppTheme.extra.muted)
     }
 }
 
@@ -686,23 +911,42 @@ fun DebtDetailScreen(id: Long) {
             val d = r.d
             val canPay = r.open && app.can(if (personal) Permission.PERSONAL_DEBTS else Permission.COLLECT)
             val head: @Composable (Modifier) -> Unit = { m ->
-                AppCard(m.testTag("ficha-deuda")) {
+                AppCard(m.testTag("ficha-deuda"), padding = PaddingValues(16.dp)) {
+                    val (afg, abg) = when {
+                        r.lateDays > 0 -> AppTheme.extra.danger to AppTheme.extra.dangerSoft
+                        d.kind == Debts.LOAN -> blueInk() to blueSoft()
+                        personal -> personalInk() to personalSoft()
+                        else -> MaterialTheme.colorScheme.primary to AppTheme.extra.okSoft
+                    }
+                    val (pfg, pbg) = reasonColors(d.kind)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { Text("👤", fontSize = 22.sp) }
-                        Spacer(Modifier.width(10.dp))
+                        DebtAvatar(d.clientName, afg, abg, 50.dp)
+                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Text(d.clientName, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp); DebtTag(personal) }
-                            Text(listOf(if (personal) d.reason.ifBlank { "Personal" } else Debts.kindLabel(d.kind), "desde ${r.since?.let(::dmy) ?: d.sinceOn}",
-                                Debts.rateText(d.rate, d.rateMode)).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 13.sp, color = AppTheme.extra.muted)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(d.clientName, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp); DebtTag(personal)
+                            }
+                            Text(listOf("desde ${r.since?.let(::dmy) ?: d.sinceOn}", Debts.rateText(d.rate, d.rateMode)).filter { it.isNotBlank() }.joinToString(" · "),
+                                fontSize = 13.sp, color = AppTheme.extra.muted)
                         }
                     }
+                    // Por qué le debe: la opción elegida, o lo que se escribió en "Otro" (completo).
+                    Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(if (d.kind == Debts.LOAN) "💵" else Debts.reasonIcon(d.reason), fontSize = 15.sp)
+                        if (Debts.isWrittenReason(d.kind, d.reason)) Text("Por qué: ${d.reason}", Modifier.weight(1f).testTag("motivo-escrito"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        else RoundPill(Debts.reasonLabel(d.kind, d.reason), pfg, pbg, Modifier.testTag("motivo"))
+                    }
                     Spacer(Modifier.height(12.dp))
-                    Text(when (d.status) { Debts.PAID -> "Pagada completa"; Debts.FORGIVEN -> "Perdonada"; else -> "Te debe" }, fontSize = 13.sp, color = AppTheme.extra.muted)
-                    Text(Money.format(d.balance, sym), fontSize = 30.sp, fontWeight = FontWeight.Black, color = if (r.lateDays > 0) AppTheme.extra.danger else Color.Unspecified)
+                    Text(when (d.status) { Debts.PAID -> "Pagada completa"; Debts.FORGIVEN -> "Perdonada"; else -> "Te debe" }, fontSize = 13.sp, color = AppTheme.extra.muted, fontWeight = FontWeight.Bold)
+                    Text(Money.format(d.balance, sym), fontSize = 32.sp, fontWeight = FontWeight.Black, color = if (r.lateDays > 0) AppTheme.extra.danger else Color.Unspecified)
                     Text("de ${Money.whole(d.total, sym)} (" + (if (d.interest > 0) "${Money.whole(d.principal, "")} + ${Money.whole(d.interest, "")} de interés" else "sin interés") +
-                        ") · pagó ${Money.whole(r.paid, sym)}" + if (d.forgiven > 0) " · perdonó ${Money.whole(d.forgiven, sym)}" else "", fontSize = 13.sp, color = AppTheme.extra.muted)
-                    Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                        Box(Modifier.fillMaxWidth(r.progress).height(8.dp).background(MaterialTheme.colorScheme.primary))
+                        ")" + if (d.forgiven > 0) " · perdonó ${Money.whole(d.forgiven, sym)}" else "", fontSize = 13.sp, color = AppTheme.extra.muted)
+                    Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                        if (r.progress > 0f) Box(Modifier.fillMaxWidth(r.progress).height(8.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primary))
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                        Text("Pagó ${Money.whole(r.paid, sym)}", Modifier.weight(1f), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        Text("${Math.round(r.progress * 100)} %", fontSize = 12.5.sp, color = AppTheme.extra.muted, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -826,9 +1070,14 @@ private fun VoidPayButton(p: com.vitrinapos.db.DebtPayment, personal: Boolean, o
 /** "Recordarle": un WhatsApp con lo que debe y su próxima cuota. */
 private fun remind(app: AppState, r: Debts.Row) {
     val s = app.settingsNow
-    val text = Debts.reminderText(r.d.clientName, s.businessName, r.d.balance, r.next, s.currencySymbol, r.personal)
-    val number = whatsappNumber(r.d.clientPhone, s.whatsappCountry)
-    if (number == null) { app.platform.shareText(text, "Recordatorio"); app.toast("Este cliente no tiene teléfono: el mensaje se copió para pegarlo"); return }
+    remindText(app, r.d.clientName, r.d.clientPhone, Debts.reminderText(r.d.clientName, s.businessName, r.d.balance, r.next, s.currencySymbol, r.personal))
+}
+
+/** Manda [text] por WhatsApp al teléfono (o lo copia para pegarlo si no tiene). */
+private fun remindText(app: AppState, name: String, phone: String, text: String) {
+    val s = app.settingsNow
+    val number = whatsappNumber(phone, s.whatsappCountry)
+    if (number == null) { app.platform.shareText(text, "Recordatorio"); app.toast("${name.ifBlank { "Este cliente" }} no tiene teléfono: el mensaje se copió para pegarlo"); return }
     val url = "https://wa.me/$number?text=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
     if (!app.platform.openUrl(url)) { app.platform.shareText(text, "Recordatorio"); app.toast("No se pudo abrir WhatsApp: el mensaje se copió") }
 }
@@ -858,7 +1107,7 @@ fun DebtPayDialog(r: Debts.Row, onDone: () -> Unit) {
             dismissButton = { TextButton(onClick = { receipt = null; onDone() }) { Text("Listo") } })
         return
     }
-    AdaptiveSheet(onDismiss = { if (!busy) onDone() }, width = 560.dp, maxHeight = 700.dp, tag = "registrar-abono-ventana") { _ ->
+    AdaptiveSheet(onDismiss = { if (!busy) onDone() }, width = 560.dp, maxHeight = 700.dp, tag = "registrar-abono-ventana") { phone ->
         SheetTitle("Registrar abono · ${r.d.clientName}", { if (!busy) onDone() }, "Te debe ${Money.format(r.d.balance, sym)}" + if (personal) " (deuda personal)" else "")
         Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Spacer(Modifier.height(4.dp))
@@ -911,9 +1160,8 @@ fun DebtPayDialog(r: Debts.Row, onDone: () -> Unit) {
             if (a in 1..r.d.balance) Text("Queda debiendo ${Money.format(r.d.balance - a, sym)}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                 color = if (r.d.balance - a == 0L) AppTheme.extra.ok else AppTheme.extra.warn)
         }
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
-            OutlinedButton(onClick = { if (!busy) onDone() }, shape = RoundedCornerShape(12.dp)) { Text("Cancelar") }
-            EnterButton(enabled = !busy && a in 1..r.d.balance, shape = RoundedCornerShape(12.dp), modifier = Modifier.testTag("guardar-abono"), onClick = {
+        SheetButtons(phone, secondary = { m -> OutlinedButton(onClick = { if (!busy) onDone() }, shape = RoundedCornerShape(14.dp), modifier = m) { Text("Cancelar", fontWeight = FontWeight.Bold) } }) { m ->
+            EnterButton(enabled = !busy && a in 1..r.d.balance, shape = RoundedCornerShape(14.dp), modifier = m.testTag("guardar-abono"), onClick = {
                 busy = true
                 scope.launch {
                     runCatching { app.repo.payDebt(r.d.id, personal, a, method, if (method == PaymentMethods.TRANSFER) bankId else null, note) }
@@ -963,12 +1211,12 @@ private fun DebtMoreSheet(r: Debts.Row, onDismiss: () -> Unit, onChanged: () -> 
         Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState()).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when (step) {
                 "plan" -> {
-                    Seg(Debts.plans.map { it to Debts.planLabel(it) }, plan, "replan") { plan = it }
+                    SegPills(Debts.plans.map { it to if (it == Debts.ON_DATE) "En una fecha" else Debts.planLabel(it) }, plan, "replan") { plan = it }
                     if (plan == Debts.CUOTAS) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         TextInput(countText, { countText = it.filter { c -> c.isDigit() }.take(3) }, "¿Cuántas cuotas?", Modifier.weight(1f), keyboard = androidx.compose.ui.text.input.KeyboardType.Number)
                         DropdownField("¿Cada cuánto?", freq, Debts.freqs, { Debts.freqLabel(it) }, { f -> if (f != null) freq = f }, Modifier.weight(1f), noneLabel = null)
                     }
-                    if (plan != Debts.FREE) DateInput(first, { first = it }, if (plan == Debts.CUOTAS) "Primera cuota" else "¿Qué día te paga todo?")
+                    if (plan != Debts.FREE) DatePickerField(first, { first = it }, if (plan == Debts.CUOTAS) "Primera cuota" else "¿Qué día te paga todo?", future = true, min = today, tag = "reprogramar-fecha")
                     val count = countText.toIntOrNull() ?: 0
                     val fd = Payroll.parseDay(first)
                     if (plan == Debts.CUOTAS && fd != null && count in 1..Debts.MAX_CUOTAS) {
@@ -1041,7 +1289,7 @@ suspend fun AppState.debtAgreementPdf(r: Debts.Row): java.io.File {
             p.text(w / 2, y, lender, 10f, color = 0xFF55605C, align = PdfCanvas.TextAlign.Center); y += 28f
             para("Yo, ${d.clientName}" + (if (d.clientPhone.isNotBlank()) ", teléfono ${d.clientPhone}" else "") + ", reconozco que debo a $lender la suma de " +
                 "${Money.format(d.principal, sym)}" + (if (d.interest > 0) " más ${Money.format(d.interest, sym)} de interés (${Debts.rateText(d.rate, d.rateMode)}), para un total de ${Money.format(d.total, sym)}" else "") +
-                ", desde el ${r.since?.let(::dmy) ?: d.sinceOn}, y me comprometo a pagarla así:")
+                ", desde el ${r.since?.let(::dmy) ?: d.sinceOn}" + (if (d.reason.isNotBlank() && d.kind != Debts.LOAN) ", por: ${d.reason}" else "") + ", y me comprometo a pagarla así:")
             y += 6f
             if (r.cuotas.isEmpty()) para("Cuando pueda, abonando hasta saldar la deuda.")
             r.cuotas.take(40).forEach { c ->
@@ -1098,7 +1346,7 @@ fun ClientDebtBoxes(client: Client) {
             if (canPersonal) Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(personalSoft()).padding(horizontal = 14.dp, vertical = 12.dp)) {
                 Text("🔒 Te debe a ti", fontSize = 12.5.sp, color = personalInk())
                 com.vitrinapos.ui.components.FitText(Money.format(mineOwed, sym), 20.sp, fontWeight = FontWeight.Black, color = personalInk(), minSize = 14.sp)
-                Text((mine.firstOrNull()?.d?.reason?.ifBlank { null } ?: "Personal") + " · solo tú lo ves", fontSize = 12.sp, color = AppTheme.extra.muted)
+                Text((mine.firstOrNull()?.d?.let { Debts.reasonLabel(it.kind, it.reason) } ?: "Personal") + " · solo tú lo ves", fontSize = 12.sp, color = AppTheme.extra.muted)
             }
         }
         Spacer(Modifier.height(10.dp))

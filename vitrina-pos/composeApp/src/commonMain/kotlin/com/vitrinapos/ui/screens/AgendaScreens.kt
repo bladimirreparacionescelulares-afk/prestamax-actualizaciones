@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.testTag
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.Screen
 import com.vitrinapos.data.AppointmentStatus
@@ -144,6 +145,10 @@ fun AgendaScreen() {
             IconButton(onClick = { day = Time.addDays(day, if (week) -7 else -1) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, if (week) "Semana anterior" else "Día anterior") }
             com.vitrinapos.ui.components.FlatFilterChip(selected = today, onClick = { day = Time.startOfDay() }, label = { Text("Hoy") }, shape = RoundedCornerShape(10.dp))
             IconButton(onClick = { day = Time.addDays(day, if (week) 7 else 1) }) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, if (week) "Semana siguiente" else "Día siguiente") }
+            // Ir a un día en el calendario.
+            var jump by remember { mutableStateOf(false) }
+            IconButton(onClick = { jump = true }, modifier = Modifier.testTag("calendario-agenda")) { Text("📅", fontSize = 18.sp) }
+            if (jump) com.vitrinapos.ui.components.DatePickerDialog("Ir al día", Time.local(day).date, { jump = false }, future = true) { d -> day = Time.startOfDay(d); jump = false }
             Row(Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, AppTheme.extra.line, RoundedCornerShape(10.dp))) {
                 listOf(false to "Día", true to "Semana").forEach { (w, label) ->
                     Text(label, Modifier.clickable { week = w }.background(if (week == w) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).padding(horizontal = 12.dp, vertical = 7.dp),
@@ -403,6 +408,7 @@ fun AppointmentFormScreen(id: Long?, clientId: Long?, packageId: Long?, day: Lon
     val rooms = app.settings.spaRooms.split(',').map { it.trim() }.filter { it.isNotEmpty() }
     var room by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(day ?: Time.startOfDay()) }
+    var dateCal by remember { mutableStateOf(false) }
     var time by remember { mutableStateOf("10:00") }
     var minutes by remember { mutableStateOf(60) }
     var note by remember { mutableStateOf("") }
@@ -481,7 +487,13 @@ fun AppointmentFormScreen(id: Long?, clientId: Long?, packageId: Long?, day: Lon
                     val d = Time.addDays(Time.startOfDay(), i)
                     com.vitrinapos.ui.components.FlatFilterChip(selected = date == d, onClick = { date = d }, label = { Text(when (i) { 0 -> "Hoy"; 1 -> "Mañana"; else -> "${Time.weekday(d).take(3)} ${Time.shortDate(d)}" }) }, shape = RoundedCornerShape(10.dp))
                 }
+                // Otro día: el calendario.
+                val other = date.takeIf { d -> (0..6).none { Time.addDays(Time.startOfDay(), it) == d } }
+                com.vitrinapos.ui.components.FlatFilterChip(selected = other != null, onClick = { dateCal = true }, shape = RoundedCornerShape(10.dp), modifier = Modifier.testTag("calendario-cita"),
+                    label = { Text(other?.let { "📅 ${Time.weekday(it).take(3)} ${Time.shortDate(it)}" } ?: "📅 Otro día") })
             }
+            if (dateCal) com.vitrinapos.ui.components.DatePickerDialog("¿Qué día es la cita?", Time.local(date).date, { dateCal = false }, future = true,
+                min = Time.local(Time.now()).date) { d -> date = Time.startOfDay(d); dateCal = false }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextInput(time, { time = it }, "Hora (ej. 2:30 pm)", Modifier.weight(1f), error = if (parsed == null) "Escribe la hora como 10:00 o 2:30 pm" else null)
                 Row(Modifier.weight(1.4f).touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

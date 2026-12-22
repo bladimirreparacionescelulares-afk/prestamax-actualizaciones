@@ -127,8 +127,8 @@ internal fun PctField(text: String, onText: (String) -> Unit, modifier: Modifier
 internal fun UntilField(until: String, onUntil: (String) -> Unit, modifier: Modifier, tag: String, error: String? = null) {
     val muted = AppTheme.extra.muted
     val empty = remember(muted) { NoDateText(muted) }
-    TextInput(until, { t -> onUntil(t.filter { c -> c.isDigit() || c == '/' }.take(10)) }, "Hasta (opcional)", modifier.testTag(tag),
-        keyboard = KeyboardType.Number, error = error, visual = empty)
+    com.vitrinapos.ui.components.DatePickerField(until, onUntil, "Hasta (opcional)", modifier, future = true, error = error, tag = tag, visual = empty,
+        min = com.vitrinapos.data.Time.local(com.vitrinapos.data.Time.now()).date, title = "¿Hasta cuándo?", noneLabel = "Sin fecha")
 }
 
 /** Muestra "Sin fecha · siempre" en gris mientras el campo está vacío (lo escrito se ve tal cual). */

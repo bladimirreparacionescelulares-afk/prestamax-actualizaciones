@@ -64,6 +64,33 @@ object Debts {
 
     /** ¿Por qué te debe? (deuda personal). */
     val reasons = listOf("Le presté", "Me debía de antes", "Le vendí algo mío", "Otro")
+    /** ¿Por qué te debe? (deuda de antes del negocio). El préstamo del negocio no lo pregunta: es un préstamo. */
+    val businessReasons = listOf("Fiado de antes", "Le presté", "Le vendí algo", "Otro")
+    /** "Otro": se escribe el porqué ([OTHER_MAX] letras como mucho) y eso es lo que se guarda como el motivo. */
+    const val OTHER = "Otro"
+    const val OTHER_MAX = 60
+
+    /** Las opciones de "¿Por qué te debe?" según de dónde viene (vacío: no se pregunta). */
+    fun reasonsFor(kind: String): List<String> = when (kind) { PERSONAL -> reasons; OLD -> businessReasons; else -> emptyList() }
+
+    /** El dibujito de cada motivo (también el de "Otro" escrito a mano). */
+    fun reasonIcon(r: String): String = when (r) {
+        "Fiado de antes" -> "🛍️"; "Le presté" -> "💵"; "Le vendí algo", "Le vendí algo mío" -> "📦"; "Me debía de antes" -> "🗓️"; else -> "✏️"
+    }
+
+    /** El motivo que se guarda: el elegido, o lo escrito si eligió "Otro" (null si eligió "Otro" y no escribió nada). */
+    fun reasonToSave(chosen: String, other: String): String? =
+        if (chosen == OTHER) other.trim().replace(Regex("\\s+"), " ").take(OTHER_MAX).ifBlank { null } else chosen
+
+    /** Lo guardado es algo escrito a mano ("Otro"), no una de las opciones. */
+    fun isWrittenReason(kind: String, saved: String): Boolean = saved.isNotBlank() && saved !in reasonsFor(kind)
+
+    /** Lo que sale en la etiqueta de la lista y en la ficha: el motivo (o lo escrito en "Otro"), "Préstamo" o "Personal". */
+    fun reasonLabel(kind: String, saved: String): String = when (kind) {
+        LOAN -> "Préstamo"
+        OLD -> saved.ifBlank { "Fiado de antes" }
+        else -> saved.ifBlank { "Personal" }
+    }
 
     const val MAX_CUOTAS = 520
     /** La referencia del retiro "Ya lo saqué" en la caja: no es gasto, ni retiro del dueño, ni salida del negocio. */
@@ -387,7 +414,7 @@ object Debts {
     /** "Préstamo personal · 3 cuotas · próxima 02/01". */
     fun summaryLine(row: Row): String {
         val d = row.d
-        val what = if (d.kind == PERSONAL) d.reason.ifBlank { "Personal" } else kindLabel(d.kind)
+        val what = if (d.kind == LOAN) kindLabel(d.kind) else reasonLabel(d.kind, d.reason)
         val plan = when {
             d.status == PAID -> "pagada"
             d.status == FORGIVEN -> "perdonada"

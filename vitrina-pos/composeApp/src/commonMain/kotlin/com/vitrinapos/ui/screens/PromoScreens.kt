@@ -398,11 +398,10 @@ fun PromoFormSheet(edit: Promotions.Promo?, onDismiss: () -> Unit) {
             }
             error?.let { Text(it, color = AppTheme.extra.danger, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.testTag("promo-error")) }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
-            OutlinedButton(onClick = onDismiss, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(46.dp)) { Text("Cancelar", fontWeight = FontWeight.Bold) }
+        com.vitrinapos.ui.components.SheetButtons(phone, secondary = { m -> OutlinedButton(onClick = onDismiss, shape = RoundedCornerShape(14.dp), modifier = m) { Text("Cancelar", fontWeight = FontWeight.Bold) } }) { m ->
             // Formulario largo: Enter no guarda (Button, no EnterButton).
             Button(onClick = { if (preview?.belowCost == true && Promotions.problem(Promotions.clean(d)) == null) askCost = true else save() }, enabled = !saving,
-                shape = RoundedCornerShape(12.dp), modifier = Modifier.height(46.dp).testTag("guardar-promo")) { Text("Guardar promoción", fontWeight = FontWeight.ExtraBold) }
+                shape = RoundedCornerShape(14.dp), modifier = m.testTag("guardar-promo")) { Text("Guardar promoción", fontWeight = FontWeight.ExtraBold) }
         }
     }
     if (askCost) ConfirmDialog("¿Guardar debajo del costo?", "Con esta promoción vendes por debajo de lo que te cuesta. Puedes guardarla igual (por ejemplo, para salir de algo que se vence).",
@@ -425,12 +424,11 @@ private fun LimitField(label: String, value: String, modifier: Modifier, unit: S
     SelectField(label, value.ifBlank { "Sin límite" }, modifier, placeholder = value.isBlank()) { open = true }
     if (open) {
         var text by remember { mutableStateOf(value) }
-        AdaptiveSheet(onDismiss = { open = false }, width = 420.dp, maxHeight = 360.dp) { _ ->
+        AdaptiveSheet(onDismiss = { open = false }, width = 420.dp, maxHeight = 360.dp) { phone ->
             SheetTitle(label, { open = false })
             TextInput(text, { text = it.filter(Char::isDigit).take(5) }, "¿Cuántas $unit?", keyboard = KeyboardType.Number, placeholder = "Sin límite")
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
-                OutlinedButton(onClick = { onChange(""); open = false }, shape = RoundedCornerShape(12.dp)) { Text("Sin límite") }
-                EnterButton(onClick = { onChange(text.trimStart('0')); open = false }, shape = RoundedCornerShape(12.dp)) { Text("Listo", fontWeight = FontWeight.Bold) }
+            com.vitrinapos.ui.components.SheetButtons(phone, secondary = { m -> OutlinedButton(onClick = { onChange(""); open = false }, shape = RoundedCornerShape(14.dp), modifier = m) { Text("Sin límite", fontWeight = FontWeight.Bold) } }) { m ->
+                EnterButton(onClick = { onChange(text.trimStart('0')); open = false }, shape = RoundedCornerShape(14.dp), modifier = m) { Text("Listo", fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -542,37 +540,26 @@ private fun PickRow(text: String, on: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Elegir un día: atajos (Hoy, en 7 días, fin de mes, 31 dic, sin fecha) o escribirlo (31/12/2026). */
-@OptIn(ExperimentalLayoutApi::class)
+/** Elegir un día en el calendario, con los atajos de siempre (Hoy, En 7 días, Fin de mes, 31 dic) y, si se puede, "Sin fecha". */
 @Composable
 private fun DayPick(title: String, current: LocalDate?, allowNone: Boolean, onDismiss: () -> Unit, onPick: (LocalDate?) -> Unit) {
     val today = Promotions.today()
-    var text by remember { mutableStateOf(current?.let(Offers::input) ?: "") }
-    val parsed = Offers.parseInput(text)
-    AdaptiveSheet(onDismiss = onDismiss, width = 440.dp, maxHeight = 520.dp) { _ ->
-        SheetTitle(title, onDismiss)
-        val monthEnd = LocalDate(today.year, today.monthNumber, 1).plus(DatePeriod(months = 1)).plus(DatePeriod(days = -1))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!allowNone) SmallChoice("Hoy", current == null || current == today, "dia-hoy") { onPick(today) }
-            SmallChoice("En 7 días", false, "dia-7") { onPick(today.plus(DatePeriod(days = 7))) }
-            SmallChoice("Fin de mes", false, "dia-mes") { onPick(monthEnd) }
-            SmallChoice("31 dic", false, "dia-31dic") { onPick(LocalDate(if (today.monthNumber == 12 && today.dayOfMonth == 31) today.year + 1 else today.year, 12, 31)) }
-            if (allowNone) SmallChoice("Sin fecha", current == null, "dia-sin") { onPick(null) }
-        }
-        Spacer(Modifier.height(10.dp))
-        TextInput(text, { text = it.filter { c -> c.isDigit() || c == '/' }.take(10) }, "O escríbelo (día/mes/año)", keyboard = KeyboardType.Number, placeholder = Offers.input(today),
-            error = if (text.isNotBlank() && parsed == null) "Así: ${Offers.input(today)}" else null)
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
-            EnterButton(onClick = { onPick(parsed) }, enabled = parsed != null, shape = RoundedCornerShape(12.dp)) { Text("Listo", fontWeight = FontWeight.Bold) }
-        }
-    }
+    val monthEnd = LocalDate(today.year, today.monthNumber, 1).plus(DatePeriod(months = 1)).plus(DatePeriod(days = -1))
+    val chips = listOfNotNull(
+        if (!allowNone) "Hoy" to today else null,
+        "En 7 días" to today.plus(DatePeriod(days = 7)),
+        "Fin de mes" to monthEnd,
+        "31 dic" to LocalDate(if (today.monthNumber == 12 && today.dayOfMonth == 31) today.year + 1 else today.year, 12, 31),
+    )
+    com.vitrinapos.ui.components.DatePickerDialog(title, current, onDismiss, future = true, min = today, chips = chips,
+        noneLabel = if (allowNone) "Sin fecha" else null, onNone = { onPick(null) }) { onPick(it) }
 }
 
 /** Los días de la semana (L M X J V S D) o todos. */
 @Composable
 private fun DaysPick(current: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
     var days by remember { mutableStateOf(if (Promotions.allDays(current)) Promotions.ALL_DAYS else current) }
-    AdaptiveSheet(onDismiss = onDismiss, width = 480.dp, maxHeight = 420.dp) { _ ->
+    AdaptiveSheet(onDismiss = onDismiss, width = 480.dp, maxHeight = 420.dp) { phone ->
         SheetTitle("¿Qué días?", onDismiss, subtitle = Promotions.daysText(days))
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             (0..6).forEach { i ->
@@ -584,9 +571,8 @@ private fun DaysPick(current: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit)
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
-            OutlinedButton(onClick = { days = Promotions.ALL_DAYS }, shape = RoundedCornerShape(12.dp)) { Text("Todos") }
-            EnterButton(onClick = { onPick(if (days == Promotions.ALL_DAYS) 0 else days) }, enabled = days != 0, shape = RoundedCornerShape(12.dp), modifier = Modifier.testTag("dias-listo")) { Text("Listo", fontWeight = FontWeight.Bold) }
+        com.vitrinapos.ui.components.SheetButtons(phone, secondary = { m -> OutlinedButton(onClick = { days = Promotions.ALL_DAYS }, shape = RoundedCornerShape(14.dp), modifier = m) { Text("Todos", fontWeight = FontWeight.Bold) } }) { m ->
+            EnterButton(onClick = { onPick(if (days == Promotions.ALL_DAYS) 0 else days) }, enabled = days != 0, shape = RoundedCornerShape(14.dp), modifier = m.testTag("dias-listo")) { Text("Listo", fontWeight = FontWeight.Bold) }
         }
     }
 }

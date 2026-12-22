@@ -683,7 +683,7 @@ fun FiscalSequencesScreen() {
             TextInput(from, { from = it }, "Desde (número)", Modifier.weight(1f), keyboard = KeyboardType.Number)
             TextInput(to, { to = it }, "Hasta (número)", Modifier.weight(1f), keyboard = KeyboardType.Number)
         }
-        TextInput(expires, { expires = it }, "Vence (día/mes/año)", error = if (expires.isNotBlank() && expDate == null) "Escribe la fecha como 31/12/2027" else null)
+        com.vitrinapos.ui.components.DatePickerField(expires, { expires = it }, "Vence (día/mes/año)", future = true, error = if (expires.isNotBlank() && expDate == null) "Escribe la fecha como 31/12/2027" else null, tag = "rango-vence")
         if (fromN != null && toN != null && valid) Text("${Ecf.encf(type, fromN)} a ${Ecf.encf(type, toN)} · ${toN - fromN + 1} números", fontSize = 12.sp, color = AppTheme.extra.ok)
         Button(enabled = valid, onClick = {
             scope.launch {

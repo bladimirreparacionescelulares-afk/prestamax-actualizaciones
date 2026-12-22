@@ -582,7 +582,7 @@ private fun GovPayForm(d: com.vitrinapos.data.GovDue, onDone: (Boolean) -> Unit)
             com.vitrinapos.ui.components.MoneyInput(amount, { amount = it }, "Monto pagado")
             com.vitrinapos.ui.components.MoneyInput(surcharge, { surcharge = it }, "Recargos o multa (si pagaste tarde) · esto sí es gasto")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextInput(dateText, { dateText = it }, "Fecha (día/mes/año)", Modifier.weight(1f), error = if (day == null) "Ej.: 2/12/2026" else null)
+                com.vitrinapos.ui.components.DatePickerField(dateText, { dateText = it }, "Fecha (día/mes/año)", Modifier.weight(1f), error = if (day == null) "Ej.: 2/12/2026" else null, title = "Fecha del pago")
                 TextInput(ref, { ref = it }, "Número de factura o recibo", Modifier.weight(1f))
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { prior = !prior }) {

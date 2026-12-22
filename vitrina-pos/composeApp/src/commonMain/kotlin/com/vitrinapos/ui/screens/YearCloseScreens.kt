@@ -491,11 +491,12 @@ private fun AssetForm(row: AssetRow?, onDone: (Boolean) -> Unit) {
         Spacer(Modifier.height(6.dp))
         TextInput(name, { name = it.take(80) }, "Nombre", placeholder = "Computadora de la caja")
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextInput(date, { date = it.take(10) }, "Fecha de compra", Modifier.weight(1f), error = if (day == null) "Ej.: 10/12/2026" else null)
+            com.vitrinapos.ui.components.DatePickerField(date, { date = it }, "Fecha de compra", Modifier.weight(1f), error = if (day == null) "Ej.: 10/12/2026" else null)
             MoneyInput(cost, { cost = it }, "Costo (sin ITBIS)", Modifier.weight(1f))
         }
         DropdownField("Tipo", kind, YearEnd.kinds, { it.label }, { k -> if (k != null) kind = k }, noneLabel = null)
-        if (row != null) TextInput(gone, { gone = it.take(10) }, "Salió del negocio (vendido o botado) · opcional", error = if (gone.isNotBlank() && goneDay == null) "Ej.: 30/6/2026" else null)
+        if (row != null) com.vitrinapos.ui.components.DatePickerField(gone, { gone = it }, "Salió del negocio (vendido o botado) · opcional", error = if (gone.isNotBlank() && goneDay == null) "Ej.: 30/6/2026" else null,
+            title = "¿Cuándo salió del negocio?", noneLabel = "Sigue en el negocio")
         okNote(YearEnd.rateText(kind.category))
         TwoButtons("Cancelar", "✓ Guardar", rightEnabled = !busy && name.isNotBlank() && day != null && (cost ?: 0) > 0, rightTag = "equipo-guardar", onLeft = { onDone(false) }, onRight = {
             busy = true
@@ -636,7 +637,7 @@ private fun PayLoanSheet(l: LoanRow, onDone: (Boolean) -> Unit) {
                 MoneyInput(capital, { capital = it }, "Capital (baja la deuda)", Modifier.weight(1f))
             }
             if (l.l.rate <= 0) Text("Mira en el recibo del banco cuánto fue de interés y cuánto de capital.", fontSize = 12.sp, color = AppTheme.extra.muted)
-            TextInput(dateText, { dateText = it.take(10) }, "Fecha (día/mes/año)", error = if (day == null) "Ej.: 5/12/2026" else null)
+            com.vitrinapos.ui.components.DatePickerField(dateText, { dateText = it }, "Fecha (día/mes/año)", error = if (day == null) "Ej.: 5/12/2026" else null, title = "Fecha del pago")
             PayFromPicker(total, choice, { choice = it }, title = "¿De dónde salió el dinero?", otherLabel = "Por fuera de Vitrina")
         }
         TwoButtons("Cancelar", "Pagar ${YearEnd.pesos(total, sym)}", rightEnabled = !busy && day != null && total > 0 && (capital ?: 0) <= l.balance, rightTag = "cuota-ok",
@@ -674,7 +675,7 @@ private fun LoanSheet(row: LoanRow?, onDone: (Boolean) -> Unit) {
             TextInput(lender, { lender = it.take(80) }, "¿A quién le debes?", placeholder = "Banco · capital de trabajo")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MoneyInput(principal, { principal = it }, "Lo que debías", Modifier.weight(1f))
-                TextInput(start, { start = it.take(10) }, "Desde (día/mes/año)", Modifier.weight(1f), error = if (day == null) "Ej.: 5/1/2026" else null)
+                com.vitrinapos.ui.components.DatePickerField(start, { start = it }, "Desde (día/mes/año)", Modifier.weight(1f), error = if (day == null) "Ej.: 5/1/2026" else null, title = "¿Desde cuándo debes?")
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MoneyInput(installment, { installment = it }, "Cuota", Modifier.weight(1f))

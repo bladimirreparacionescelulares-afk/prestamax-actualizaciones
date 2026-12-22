@@ -316,9 +316,8 @@ private fun PurchaseLots(lots: List<LotDraft>, onChange: (List<LotDraft>) -> Uni
             val exp = com.vitrinapos.data.Lots.parseMonth(d.month)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextInput(d.lot, { v -> onChange(lots.toMutableList().also { it[i] = d.copy(lot = v.uppercase().take(30)) }) }, if (i == 0) "Lote" else "Otro lote", Modifier.weight(1f))
-                TextInput(d.month, { v -> onChange(lots.toMutableList().also { it[i] = d.copy(month = v.filter { c -> c.isDigit() || c == '/' }.take(7)) }) }, "Vence (mes/año)", Modifier.weight(1f),
-                    keyboard = androidx.compose.ui.text.input.KeyboardType.Number, placeholder = "03/2028",
-                    error = if (d.month.isNotBlank() && exp == null) "Ej. 03/2028" else null)
+                com.vitrinapos.ui.components.DatePickerField(d.month, { v -> onChange(lots.toMutableList().also { it[i] = d.copy(month = v) }) }, "Vence (mes/año)", Modifier.weight(1f),
+                    future = true, format = com.vitrinapos.data.DatePick.Format.MONTH, placeholder = "03/2028", error = if (d.month.isNotBlank() && exp == null) "Ej. 03/2028" else null, tag = "lote-vence-$i")
                 if (i > 0) QtyInput(d.qty, { v -> onChange(lots.toMutableList().also { it[i] = d.copy(qty = v) }) }, "Und", Modifier.width(90.dp))
             }
             if (exp != null) {
@@ -436,8 +435,7 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TextInput(date, { date = it.filter { c -> c.isDigit() || c == '/' }.take(10) }, "Fecha de la factura", Modifier.weight(1f),
-                        error = if (docDate == null) "Usa día/mes/año" else null, placeholder = "dd/mm/aaaa")
+                    com.vitrinapos.ui.components.DatePickerField(date, { date = it }, "Fecha de la factura", Modifier.weight(1f), error = if (docDate == null) "Usa día/mes/año" else null)
                     DropdownField("Pago", payment, listOf("Contado", "Crédito", "Transferencia", "Tarjeta"), { it }, { payment = it ?: "Contado" }, Modifier.weight(1f), noneLabel = null)
                 }
             }

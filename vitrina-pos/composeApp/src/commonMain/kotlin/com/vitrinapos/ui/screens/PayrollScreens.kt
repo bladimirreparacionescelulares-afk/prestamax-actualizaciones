@@ -511,8 +511,8 @@ fun VacationsScreen() {
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextInput(fromT, { fromT = it.filter { c -> c.isDigit() || c == '/' }.take(10) }, "Desde", Modifier.weight(1f), placeholder = "dd/mm/aaaa")
-                        TextInput(toT, { toT = it.filter { c -> c.isDigit() || c == '/' }.take(10) }, "Hasta", Modifier.weight(1f), placeholder = "dd/mm/aaaa")
+                        com.vitrinapos.ui.components.DatePickerField(fromT, { fromT = it }, "Desde", Modifier.weight(1f), future = true, title = "Vacaciones desde")
+                        com.vitrinapos.ui.components.DatePickerField(toT, { toT = it }, "Hasta", Modifier.weight(1f), future = true, min = Payroll.parseDay(fromT), title = "Vacaciones hasta")
                     }
                     val a = Payroll.parseDay(fromT); val b = Payroll.parseDay(toT)
                     val u = people.firstOrNull { it.id == who }

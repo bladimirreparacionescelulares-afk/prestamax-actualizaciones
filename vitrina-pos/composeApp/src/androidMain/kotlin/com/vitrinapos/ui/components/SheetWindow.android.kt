@@ -39,3 +39,18 @@ internal actual fun SheetWindowSetup() {
         }
     }
 }
+
+/** La barra de gestos de la ventana de la actividad (la de la hoja a veces la da en cero). */
+@Composable
+internal actual fun activityNavBottom(): androidx.compose.ui.unit.Dp {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val activity = androidx.compose.runtime.remember(ctx) {
+        generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull()
+    }
+    val px = activity?.window?.decorView?.rootWindowInsets?.let { wi ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) wi.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
+        else @Suppress("DEPRECATION") wi.systemWindowInsetBottom
+    } ?: 0
+    return with(density) { px.toDp() }
+}

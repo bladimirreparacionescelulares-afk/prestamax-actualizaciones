@@ -382,7 +382,7 @@ fun PayableFormScreen(id: Long?) {
                 MoneyInput(amount, { amount = it }, "Monto *", Modifier.weight(1f))
                 TextInput(doc, { doc = it.uppercase().take(19) }, "NCF o factura", Modifier.weight(1f))
             }
-            TextInput(due, { due = it.filter { c -> c.isDigit() || c == '/' }.take(10) }, "Vence (día/mes/año)", error = if (due.isNotBlank() && dueAt == null) "Usa día/mes/año" else null)
+            com.vitrinapos.ui.components.DatePickerField(due, { due = it }, "Vence (día/mes/año)", future = true, error = if (due.isNotBlank() && dueAt == null) "Usa día/mes/año" else null, title = "¿Cuándo vence?")
             if (kind == Payables.EXPENSE && !auto) Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Se repite cada mes", fontWeight = FontWeight.SemiBold)

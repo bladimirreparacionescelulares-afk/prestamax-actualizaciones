@@ -53,7 +53,18 @@ class SheetInsets(val top: WindowInsets, val nav: WindowInsets, val ime: WindowI
 val LocalSheetInsets = staticCompositionLocalOf<SheetInsets?> { null }
 
 @Composable
-internal fun sheetInsets(): SheetInsets = LocalSheetInsets.current ?: SheetInsets(WindowInsets.statusBars, WindowInsets.navigationBars, WindowInsets.ime)
+internal fun sheetInsets(): SheetInsets = LocalSheetInsets.current
+    ?: SheetInsets(WindowInsets.statusBars, WindowInsets.navigationBars.union(WindowInsets(bottom = activityNavBottom())), WindowInsets.ime)
+
+/**
+ * La barra de gestos (o de botones) medida en la ventana de la app, no en la de la hoja: en algunos celulares la ventana de
+ * la hoja la da en cero y los botones quedaban debajo de la barra. En la computadora, cero.
+ */
+@Composable
+internal expect fun activityNavBottom(): Dp
+
+/** Lo mínimo que queda debajo del último botón de una hoja (aparte de la barra de gestos). */
+val SheetBottomGap = 20.dp
 
 /**
  * Cómo se abre la ventana de [AdaptiveSheet]. En Android la ventana va de borde a borde (detrás de las barras del

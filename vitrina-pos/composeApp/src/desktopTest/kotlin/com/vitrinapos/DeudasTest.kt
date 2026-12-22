@@ -3,7 +3,14 @@ package com.vitrinapos
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.SkikoComposeUiTest
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -15,6 +22,7 @@ import androidx.compose.ui.unit.Density
 import com.vitrinapos.data.AppGraph
 import com.vitrinapos.data.BusinessType
 import com.vitrinapos.data.Debts
+import com.vitrinapos.data.RepairDeposits
 import com.vitrinapos.data.Roles
 import com.vitrinapos.data.Time
 import com.vitrinapos.data.debtRows
@@ -55,28 +63,30 @@ class DeudasTest {
     fun agregarUnaDeudaPersonalConInteresYCuotas() {
         val g = graph()
         val juan = runBlocking { g.repo.clients.value.ifEmpty { g.repo.db.clientQueries.selectAll().executeAsList() }.first() }
+        // "Agregar deuda": las opciones llevan directo al formulario (sin "Seguir" abajo).
         for (phone in listOf(false, true)) app(g, phone, { it.selectTab(Screen.More); it.open(Screen.Receivables) }) {
             waitFor { has("Por cobrar") }
             onNode(hasTestTag("agregar-deuda")).tap(); settle()
-            onNodeWithText("¿De dónde viene esta deuda?", substring = true).assertExists()
+            onNodeWithText("¿De dónde viene?", substring = true).assertExists()
             onNodeWithText("Me debía de antes").assertExists()
             onNodeWithText("Le presté dinero del negocio").assertExists()
+            assertTrue(onAllNodes(hasTestTag("seguir")).fetchSemanticsNodes().isEmpty(), "sin botón Seguir abajo")
             onNode(hasTestTag("origen-${Debts.PERSONAL}")).tap(); settle()
-            onNode(hasTestTag("seguir")).tap(); settle()
             waitFor { has("Nueva deuda personal") }
         }
+        // En la computadora: todo en una pantalla de dos columnas.
         app(g, false, { it.selectTab(Screen.More); it.open(Screen.DebtForm(Debts.PERSONAL, juan.id)) }) {
             waitFor { has("Juan Pérez", substring = true) }
-            field("¿Cuánto te debe?").performTextReplacement("15000"); settle()
+            onNode(hasTestTag("monto-deuda")).performTextReplacement("15000"); settle()
             onNode(hasTestTag("interes-si")).tap(); settle()
-            field("Interés (el que acuerden)").performTextReplacement("10"); settle()
+            field("Interés").performTextReplacement("10"); settle()
             onNode(hasTestTag("plan-${Debts.CUOTAS}")).tap(); settle()
             field("¿Cuántas cuotas?").performTextReplacement("13"); settle()
-            // Cada cuánto: semanales.
             onNode(hasTestTag("lista-¿Cada cuánto?")).tap(); settle()
             onAllNodesWithText("Semanales").onLast().tap(); settle()
-            waitFor { has("Interés (10 % al mes · 3 meses)") }
+            waitFor { has("Interés (10 % al mes · 3 meses)", substring = true) }
             onNodeWithText("RD$19,500.00").assertExists()
+            onNodeWithText("13 cuotas de RD$1,500").assertExists()
             onNodeWithText("13 cuotas semanales de RD$1,500", substring = true).assertExists()
             onNode(hasTestTag("nota-personal")).assertExists()
             onNode(hasTestTag("guardar-deuda")).tap()
@@ -84,6 +94,99 @@ class DeudasTest {
         }
         val row = runBlocking { g.repo.debtRows(true) }.single()
         assertEquals(1_950_000, row.d.total); assertEquals(13, row.cuotas.size); assertEquals("Le presté", row.d.reason)
+        g.repo.close()
+    }
+
+    /** "Otro" pide escribir el porqué (sin eso no sigue ni guarda), se guarda y sale en la lista y en la ficha. En el celular, en dos pasos. */
+    @Test
+    fun otroPideElPorqueYSeGuarda() {
+        val g = graph()
+        val juan = runBlocking { g.repo.db.clientQueries.selectAll().executeAsList().first() }
+        val why = "Le arreglé la pantalla y quedó en pagar"
+        app(g, true, { it.selectTab(Screen.More); it.open(Screen.DebtForm(Debts.OLD, juan.id)) }) {
+            waitFor { has("Nueva deuda") && has("Juan Pérez", substring = true) }
+            onNode(hasTestTag("monto-deuda")).performTextReplacement("3000"); settle()
+            onNode(hasTestTag("razon-Fiado de antes")).assertExists()
+            onNode(hasTestTag("razon-${Debts.OTHER}")).tap(); settle()
+            onNode(hasTestTag("razon-otro-texto")).assertExists()
+            onNode(hasTestTag("seguir-paso-2")).assertIsNotEnabled()
+            onNodeWithText("Escribe el porqué").assertExists()
+            onNode(hasTestTag("razon-otro-texto")).performTextReplacement(why); settle()
+            onNode(hasTestTag("seguir-paso-2")).assertIsEnabled().tap(); settle()
+            waitFor { has("¿Cómo te va a pagar?") }
+            onNode(hasTestTag("guardar-deuda")).assertIsEnabled().tap()
+            waitFor { has("Deuda de Juan Pérez") }
+            onNode(hasTestTag("motivo-escrito")).assertExists()
+            onNodeWithText("Por qué: $why").assertExists()
+        }
+        val row = runBlocking { g.repo.debtRows(false) }.single()
+        assertEquals(why, row.d.reason); assertEquals(300_000, row.d.total)
+        // La lista: el porqué en la etiqueta de la tarjeta.
+        app(g, true, { it.selectTab(Screen.More); it.open(Screen.Receivables) }) {
+            waitFor { has("Juan Pérez") }
+            onNodeWithText(why).assertExists()
+            onNodeWithText("Te deben en total (del negocio)").assertExists()
+        }
+        // En la computadora, sin escribir el porqué no se puede guardar.
+        app(g, false, { it.selectTab(Screen.More); it.open(Screen.DebtForm(Debts.OLD, juan.id)) }) {
+            waitFor { has("Nueva deuda") }
+            onNode(hasTestTag("monto-deuda")).performTextReplacement("500"); settle()
+            onNode(hasTestTag("razon-${Debts.OTHER}")).tap(); settle()
+            onNode(hasTestTag("guardar-deuda")).assertIsNotEnabled()
+            onNode(hasTestTag("razon-otro-texto")).performTextReplacement("Una reparación"); settle()
+            onNode(hasTestTag("guardar-deuda")).assertIsEnabled()
+        }
+        g.repo.close()
+    }
+
+    /** El calendario del 📅: atajos, elegir un día, Esc cancela, Enter = Listo; y se sigue pudiendo escribir la fecha. */
+    @Test
+    fun elCalendarioDeLaFecha() {
+        val g = graph()
+        val juan = runBlocking { g.repo.db.clientQueries.selectAll().executeAsList().first() }
+        val today = Time.local(Time.now()).date
+        val yesterday = today.minus(DatePeriod(days = 1))
+        for (phone in listOf(false, true)) app(g, phone, { it.selectTab(Screen.More); it.open(Screen.DebtForm(Debts.OLD, juan.id)) }) {
+            waitFor { has("Nueva deuda") }
+            val date = onNode(hasTestTag("desde-cuando"))
+            date.assertTextContains(RepairDeposits.dmy(today))
+            // Atajo "Ayer" y Listo.
+            onNode(hasTestTag("calendario-desde-cuando")).tap(); settle()
+            onNode(hasTestTag("calendario")).assertExists()
+            onNode(hasText("¿Desde cuándo?") and hasAnyAncestor(hasTestTag("calendario"))).assertExists()
+            onNode(hasTestTag("calendario-atajo-Ayer")).tap(); settle()
+            onNode(hasTestTag("calendario-fecha")).assertTextContains("${yesterday.dayOfMonth} ", substring = true)
+            onNode(hasTestTag("calendario-listo")).tap(); settle()
+            assertTrue(onAllNodes(hasTestTag("calendario")).fetchSemanticsNodes().isEmpty())
+            date.assertTextContains(RepairDeposits.dmy(yesterday))
+            // Esc cancela: no cambia.
+            onNode(hasTestTag("calendario-desde-cuando")).tap(); settle()
+            onNode(hasTestTag("calendario-atajo-Hace 1 semana")).tap(); settle()
+            onNode(hasTestTag("calendario")).performKeyInput { pressKey(Key.Escape) }; settle()
+            assertTrue(onAllNodes(hasTestTag("calendario")).fetchSemanticsNodes().isEmpty(), "Esc cierra")
+            date.assertTextContains(RepairDeposits.dmy(yesterday))
+            // Un día del mes y Enter = Listo.
+            onNode(hasTestTag("calendario-desde-cuando")).tap(); settle()
+            onNode(hasTestTag("calendario-dia-1")).tap(); settle()
+            onNode(hasTestTag("calendario")).performKeyInput { pressKey(Key.Enter) }; settle()
+            date.assertTextContains(RepairDeposits.dmy(kotlinx.datetime.LocalDate(today.year, today.monthNumber, 1)))
+            // El mes de antes con ‹.
+            onNode(hasTestTag("calendario-desde-cuando")).tap(); settle()
+            onNode(hasTestTag("calendario-antes")).tap(); settle()
+            val (py, pm) = com.vitrinapos.data.DatePick.shiftMonth(today.year, today.monthNumber, -1)
+            onNode(hasTestTag("calendario-mes")).assertTextContains(com.vitrinapos.data.DatePick.monthTitle(py, pm), substring = true)
+            // Tocar el mes: se elige el año y el mes (un año atrás, enero).
+            onNode(hasTestTag("calendario-mes")).tap(); settle()
+            onNode(hasTestTag("calendario-antes")).tap(); settle()
+            onNode(hasTestTag("calendario-mes-1")).tap(); settle()
+            onNode(hasTestTag("calendario-mes")).assertTextContains(com.vitrinapos.data.DatePick.monthTitle(py - 1, 1), substring = true)
+            onNode(hasTestTag("calendario-cancelar")).tap(); settle()
+            // Escribirla a mano: se revisa.
+            date.performTextReplacement("31/02/2026"); settle()
+            onNodeWithText("Escríbela así", substring = true).assertExists()
+            date.performTextReplacement("05/12/2026"); settle()
+            assertTrue(!has("Escríbela así", substring = true))
+        }
         g.repo.close()
     }
 

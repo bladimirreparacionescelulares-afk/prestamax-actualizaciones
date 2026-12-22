@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -250,6 +251,18 @@ private fun dayText(d: LocalDate?) = d?.let { "${it.dayOfMonth.toString().padSta
 private fun dayOf(ms: Long) = if (ms > 0) dayText(Time.local(ms).date) else ""
 private fun parseDate(t: String) = Payroll.parseDay(t)
 private fun dateInput(t: String) = t.filter { it.isDigit() || it == '/' }.take(10)
+
+/** Un campo de fecha de estas pantallas (se escribe o se elige en el calendario con el botón 📅 de al lado). */
+@Composable
+private fun DateField(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, future: Boolean = false, min: LocalDate? = null, title: String = label) {
+    var open by remember { mutableStateOf(com.vitrinapos.ui.components.DatePickerPreview.open == label) }
+    Row(modifier, verticalAlignment = Alignment.Bottom) {
+        Field(label, value, { onChange(dateInput(it)) }, Modifier.weight(1f), "dd/mm/aaaa", KeyboardType.Number)
+        Spacer(Modifier.width(6.dp))
+        com.vitrinapos.ui.components.CalendarButton(Modifier.size(42.dp, 40.dp).testTag("calendario-$label")) { open = true }
+    }
+    if (open) com.vitrinapos.ui.components.DatePickerDialog(title, parseDate(value), { open = false }, future = future, min = min) { d -> onChange(dayText(d)); open = false }
+}
 private fun today() = Time.local(Time.now()).date
 
 // ---------- Quién puede qué ----------
@@ -457,8 +470,8 @@ fun EmployeeFormScreen(id: Long?) {
                 }
                 Spacer(Modifier.height(8.dp))
                 if (pay) Two({ m -> Field("Cédula", cedula, { cedula = it.filter { c -> c.isDigit() || c == '-' }.take(13) }, m, "001-1234567-8", KeyboardType.Number) },
-                    { m -> Field("Nacimiento", birth, { birth = dateInput(it) }, m, "dd/mm/aaaa", KeyboardType.Number) })
-                else Two({ m -> Field("Nacimiento", birth, { birth = dateInput(it) }, m, "dd/mm/aaaa", KeyboardType.Number) }, { m -> Spacer(m) })
+                    { m -> DateField("Nacimiento", birth, { birth = it }, m, title = "Fecha de nacimiento") })
+                else Two({ m -> DateField("Nacimiento", birth, { birth = it }, m, title = "Fecha de nacimiento") }, { m -> Spacer(m) })
                 Two({ m -> Field("Teléfono", phone, { phone = it.filter { c -> c.isDigit() || c in "+-() " }.take(20) }, m, "809-555-0101", KeyboardType.Phone) },
                     { m -> Field("Correo (opcional)", email, { email = it.trim().take(80) }, m, "—", KeyboardType.Email) })
                 SectionHead("TRABAJO")
@@ -466,7 +479,7 @@ fun EmployeeFormScreen(id: Long?) {
                 Two({ m -> Field("Cargo", job, { job = it.take(40) }, m, "Cajera, delivery…") },
                     { m -> if (activeAreas.isNotEmpty()) SelectField("Área", activeAreas.firstOrNull { it.id == area }?.name ?: "Todas", listOf("Todas") + activeAreas.map { it.name }, m) { n -> area = activeAreas.firstOrNull { it.name == n }?.id }
                         else SelectField("Contrato", Hr.contractLabel(contract), Hr.contracts.map(Hr::contractLabel), m) { l -> contract = Hr.contracts.first { Hr.contractLabel(it) == l } } })
-                Two({ m -> Field("Entró el", hired, { hired = dateInput(it) }, m, "dd/mm/aaaa", KeyboardType.Number) },
+                Two({ m -> DateField("Entró el", hired, { hired = it }, m, title = "¿Cuándo entró a trabajar?") },
                     { m -> if (activeAreas.isNotEmpty()) SelectField("Contrato", Hr.contractLabel(contract), Hr.contracts.map(Hr::contractLabel), m) { l -> contract = Hr.contracts.first { Hr.contractLabel(it) == l } } else Spacer(m) })
                 if (pay) {
                     SectionHead("PAGO")
@@ -974,8 +987,8 @@ fun LeaveDialog(fixedUser: Long?, request: Boolean, onDone: () -> Unit) {
                 if (fixedUser == null && !request) SelectField("Empleado", u?.name.orEmpty(), people.map { it.name }, Modifier.fillMaxWidth()) { n -> who = people.firstOrNull { it.name == n }?.id }
                 else u?.let { Text(it.name, fontWeight = FontWeight.Bold) }
                 Seg(listOf(Hr.VACATION to "Vacaciones", Hr.SICK to "Licencia", Hr.PERSONAL to "Personal"), kind) { kind = it; if (it != Hr.PERSONAL) half = false }
-                Two({ m -> Field("Desde", fromT, { fromT = dateInput(it); if (parseDate(toT)?.let { t -> parseDate(fromT)?.let { f -> t < f } } == true) toT = fromT }, m, "dd/mm/aaaa", KeyboardType.Number) },
-                    { m -> Field("Hasta", toT, { toT = dateInput(it) }, m, "dd/mm/aaaa", KeyboardType.Number) })
+                Two({ m -> DateField("Desde", fromT, { fromT = it; if (parseDate(toT)?.let { t -> parseDate(fromT)?.let { f -> t < f } } == true) toT = fromT }, m, future = true) },
+                    { m -> DateField("Hasta", toT, { toT = it }, m, future = true, min = parseDate(fromT)) })
                 if (kind == Hr.PERSONAL && a != null && a == b) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Medio día", Modifier.weight(1f)); Switch(half, { half = it })
                 }
@@ -1232,7 +1245,7 @@ private fun RaiseDialog(u: AppUser, onDone: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Salario de ahora: ${Money.format(u.salary, sym)} al mes", color = AppTheme.extra.muted, fontSize = 13.sp)
                 Two({ m -> Field("Salario nuevo (mensual)", amount, { amount = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(12) }, m, "0.00", KeyboardType.Decimal, bold = true, prefix = sym) },
-                    { m -> Field("Desde el", day, { day = dateInput(it) }, m, "dd/mm/aaaa", KeyboardType.Number) })
+                    { m -> DateField("Desde el", day, { day = it }, m, future = true, title = "¿Desde cuándo el aumento?") })
                 if (v > 0 && u.salary > 0) Text((if (v >= u.salary) "+" else "") + "${Money.format(v - u.salary, sym)} (${Math.round((v - u.salary) * 1000.0 / u.salary) / 10.0} %)",
                     fontWeight = FontWeight.Bold, color = if (v >= u.salary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                 Field("Nota (opcional)", note, { note = it.take(120) }, Modifier.fillMaxWidth(), "Por su buen trabajo")
@@ -1269,7 +1282,7 @@ private fun OvertimeDialog(u: AppUser, list: List<com.vitrinapos.db.HrOvertime>,
             Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Las del ponchado se cuentan solas. Aquí anotas las que no salen ahí.", fontSize = 12.5.sp, color = AppTheme.extra.muted)
                 if (app.hrStaff()) {
-                    Two({ m -> Field("Día", day, { day = dateInput(it) }, m, "dd/mm/aaaa", KeyboardType.Number) },
+                    Two({ m -> DateField("Día", day, { day = it }, m, title = "¿Qué día?") },
                         { m -> Field("Horas", hours, { hours = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(5) }, m, "2", KeyboardType.Decimal) })
                     Field("Nota (opcional)", note, { note = it.take(80) }, Modifier.fillMaxWidth(), "Inventario")
                     if (min > 0 && u.salary > 0 && app.hrPay()) Text("Se le pagan ${Money.format(Hr.overtimePay(u.salary, min, r), sym)} (su hora con ${r.overtime.toString().removeSuffix(".0")} % de recargo)",

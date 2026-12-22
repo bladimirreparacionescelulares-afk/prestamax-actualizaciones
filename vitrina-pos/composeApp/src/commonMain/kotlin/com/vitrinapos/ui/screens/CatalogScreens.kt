@@ -1424,8 +1424,7 @@ private fun ProductOfferCard(
                 MoneyInput(offerPrice, onOffer, "Precio de oferta", m.testTag("oferta-precio"), error = error, accent = if ((offerPrice ?: 0) > 0 && error == null) ex.cta else null)
             }
             val dateField: @Composable (Modifier) -> Unit = { m ->
-                TextInput(until, { t -> onUntil(t.filter { c -> c.isDigit() || c == '/' }.take(10)) }, "Oferta hasta (opcional)", m.testTag("oferta-hasta"),
-                    keyboard = KeyboardType.Number, placeholder = "dd/mm/aaaa", error = dateError)
+                com.vitrinapos.ui.components.DatePickerField(until, onUntil, "Oferta hasta (opcional)", m, future = true, error = dateError, tag = "oferta-hasta", title = "¿Hasta cuándo la oferta?")
             }
             if (narrow) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { offerField(Modifier.fillMaxWidth()); dateField(Modifier.fillMaxWidth()) }
             else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { offerField(Modifier.weight(1f)); dateField(Modifier.weight(1f)) }

@@ -157,7 +157,7 @@ fun SeveranceScreen(userId: Long) {
                             Text(Severances.help(reason), fontSize = 12.sp, color = AppTheme.extra.muted)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextInput(dayText, { dayText = it }, "Último día de trabajo", Modifier.weight(1f), error = if (day == null) "Ej.: 20/11/2026" else null)
+                            com.vitrinapos.ui.components.DatePickerField(dayText, { dayText = it }, "Último día de trabajo", Modifier.weight(1f), error = if (day == null) "Ej.: 20/11/2026" else null)
                             Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).border(1.dp, AppTheme.extra.line, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 8.dp)) {
                                 Text("Tiempo trabajado", fontSize = 12.sp, color = AppTheme.extra.muted)
                                 Text(sv?.let { service(it) } ?: "—", fontWeight = FontWeight.SemiBold, maxLines = 1)

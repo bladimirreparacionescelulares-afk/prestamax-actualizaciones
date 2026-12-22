@@ -929,6 +929,8 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             if (p.status != com.vitrinapos.data.Banks.OK) t.center("*** ANULADO ***", Style.Bold)
             t.pair("Recibo #${p.number.toString().padStart(4, '0')}", Time.dateTime(p.createdAt))
             t.left("Cliente: ${d.clientName}")
+            // Por qué le debe (la deuda de antes o la personal; lo escrito en "Otro" sale tal cual).
+            if (d.reason.isNotBlank() && d.kind != com.vitrinapos.data.Debts.LOAN) t.left("Por: ${d.reason}")
             if (p.userName.isNotBlank()) t.left("Recibió: ${p.userName}")
             t.rule()
             t.pair("ABONADO", Money.plain(p.amount), Style.Bold)

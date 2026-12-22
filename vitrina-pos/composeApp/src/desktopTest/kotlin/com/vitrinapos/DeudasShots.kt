@@ -1,8 +1,11 @@
 package com.vitrinapos
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import com.vitrinapos.data.AppGraph
 import com.vitrinapos.data.Banks
@@ -16,6 +19,9 @@ import com.vitrinapos.data.RepairDeposits
 import com.vitrinapos.data.Roles
 import com.vitrinapos.data.Time
 import com.vitrinapos.platform.DesktopPlatform
+import com.vitrinapos.ui.components.DatePickerPreview
+import com.vitrinapos.ui.components.LocalSheetInsets
+import com.vitrinapos.ui.components.SheetInsets
 import com.vitrinapos.ui.screens.DebtPreview
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.DatePeriod
@@ -28,15 +34,16 @@ import java.nio.file.Files
 import kotlin.test.Test
 
 /**
- * Deudas sin venta (la maqueta aprobada), en la computadora (1440×900) y el celular (412×892): Por cobrar con las personales,
- * ¿de dónde viene esta deuda?, la deuda personal con interés y cuotas a gusto, su ficha, el abono cobrado en la caja, el
- * cierre de la caja con el dinero del dueño, la ficha del cliente y el préstamo del negocio. Una en modo oscuro.
- *   ./gradlew :composeApp:desktopTest --tests '*DeudasShots*' -Dscreenshots=CARPETA [-Dguia=.../guia/capturas]
+ * Deudas (el rediseño aprobado), en la computadora (1440×900) y el celular (412×892), claro y oscuro: Por cobrar con el total
+ * arriba y cada deuda en su tarjeta, "Agregar deuda" (las opciones llevan directo al formulario), el formulario en dos pasos
+ * (con "Otro" y el porqué escrito; las cuotas con sus fechas), el calendario, la ficha, el abono, la caja, la ficha del cliente
+ * y el préstamo del negocio. En el celular las hojas de abajo dejan el espacio de la barra de gestos (simulada: 20 dp).
+ *   ./gradlew :composeApp:desktopTest --tests '*DeudasShots*' -Dscreenshots=CARPETA [-Dguia=.../guia/capturas] [-Dsolo=1-]
  */
 class DeudasShots {
     private val today = Time.local(Time.now()).date
 
-    private class Data(val g: AppGraph, val juan: Long, val pedro: Long, val juanDebt: Long)
+    private class Data(val g: AppGraph, val juan: Long, val pedro: Long, val maria: Long, val juanDebt: Long, val luisDebt: Long)
 
     private fun setup(): Data {
         System.setProperty("vitrina.dataDir", Files.createTempDirectory("deudas-shots").toString())
@@ -51,16 +58,27 @@ class DeudasShots {
             val bank = r.saveBankAccount(null, Banks.BANK, "Banco Popular", Banks.CHECKING, "4521", 15_000_000, true, true)
             val juan = r.saveClient(null, "Juan Pérez", "8095550101", "juanperez@correo.com", "", "", "")
             val ramon = r.saveClient(null, "Ramón (mi primo)", "8095550102", "", "", "", "")
-            val carlos = r.saveClient(null, "Carlos Díaz", "8095550103", "", "", "", "")
+            val maria = r.saveClient(null, "María Rodríguez", "8095550182", "", "", "", "")
+            val jose = r.saveClient(null, "José Pérez", "8095550133", "", "", "", "")
+            val ana = r.saveClient(null, "Ana López", "8095550144", "", "", "", "")
+            val luis = r.saveClient(null, "Luis Gómez", "8095550155", "", "", "", "")
             val pedro = r.saveClient(null, "Pedro Ruiz", "8095550104", "", "", "", "")
             val p = r.productById(r.saveProduct(ProductDraft(null, "Cover iPhone 15", "", null, null, 40_000, 115_000, 50.0, 1.0, "und", true, true, null, "")))!!
-            // Ventas de hoy y dos ventas a crédito de Juan.
             r.recordSale(listOf(CartLine.of(p, 8.0)), null, 0, PaymentMethods.CASH, 920_000, null)
             val jc = r.clientById(juan)!!
             r.setCreditLimit(jc, 2_000_000)
-            r.recordSale(listOf(CartLine.of(p, 1.0)), jc, 0, PaymentMethods.CREDIT, 0, null)
             r.recordSale(listOf(CartLine.of(p, 2.0)), jc, 0, PaymentMethods.CREDIT, 0, null)
-            // Las personales: el préstamo a Juan (10 % al mes, 13 semanales), lo de Ramón y la moto de Carlos (vencida).
+            // Del negocio: el fiado de María (vencido hace 5 días), el préstamo a José, lo de Ana cuando pueda y lo de Luis (escrito en "Otro").
+            r.saveDebt(Debts.OLD, maria, "María Rodríguez", 300_000, today.minus(DatePeriod(days = 40)), "8095550182", "Fiado de antes", plan = Debts.ON_DATE,
+                first = today.minus(DatePeriod(days = 5)))
+            val joseDebt = r.saveDebt(Debts.LOAN, jose, "José Pérez", 1_000_000, today, "8095550133", rate = 5.0, rateMode = Debts.ONCE, plan = Debts.CUOTAS, count = 4,
+                freq = Debts.BIWEEKLY, first = today.plus(DatePeriod(days = 5)), source = Debts.FROM_CASH)
+            r.payDebt(joseDebt, false, 250_000, PaymentMethods.CASH)
+            val anaDebt = r.saveDebt(Debts.OLD, ana, "Ana López", 1_500_000, today.minus(DatePeriod(days = 90)), "8095550144", "Le vendí algo")
+            r.payDebt(anaDebt, false, 150_000, PaymentMethods.CASH)
+            val luisDebt = r.saveDebt(Debts.OLD, luis, "Luis Gómez", 250_000, today.minus(DatePeriod(days = 10)), "8095550155", "Le arreglé la pantalla y quedó en pagar",
+                plan = Debts.CUOTAS, count = 2, freq = Debts.BIWEEKLY, first = today.plus(DatePeriod(days = 6)))
+            // Las personales: el préstamo a Juan (10 % al mes, 13 semanales) y lo de Ramón.
             val since = today.minus(DatePeriod(days = 21))
             val juanDebt = r.saveDebt(Debts.PERSONAL, juan, "Juan Pérez", 1_500_000, since, "8095550101", "Le presté", 10.0, Debts.MONTH, Debts.CUOTAS, 13,
                 Debts.WEEKLY, since.plus(DatePeriod(days = 7)), guarantee = "Samsung A54 · IMEI 35…9876", note = "Para la inscripción del colegio de la niña.")
@@ -68,23 +86,21 @@ class DeudasShots {
             r.payDebt(juanDebt, true, 300_000, Debts.HAND)
             r.payDebt(juanDebt, true, 150_000, Debts.DRAWER)
             r.saveDebt(Debts.PERSONAL, ramon, "Ramón (mi primo)", 650_000, kotlinx.datetime.LocalDate(2025, 3, 10), reason = "Me debía de antes")
-            r.saveDebt(Debts.PERSONAL, carlos, "Carlos Díaz", 1_800_000, today.minus(DatePeriod(days = 60)), reason = "Le vendí algo mío", plan = Debts.ON_DATE,
-                first = today.minus(DatePeriod(days = 4)))
-            // Del negocio: un préstamo a Pedro desde el banco y un fiado de antes.
-            r.saveDebt(Debts.LOAN, pedro, "Pedro Ruiz", 2_000_000, today, rate = 3.0, rateMode = Debts.MONTH, plan = Debts.CUOTAS, count = 4, freq = Debts.MONTHLY,
-                first = today.plus(DatePeriod(months = 1)), source = Debts.FROM_BANK, bank = PayFrom(bank))
-            r.saveDebt(Debts.OLD, carlos, "Carlos Díaz", 345_000, kotlinx.datetime.LocalDate(2026, 6, 1))
-            Data(g, juan, pedro, juanDebt)
+            Data(g, juan, pedro, maria, juanDebt, luisDebt)
         }
     }
 
     @OptIn(ExperimentalComposeUiApi::class)
     private fun shot(g: AppGraph, w: Int, h: Int, density: Float, tab: Screen, screen: Screen, out: (Image) -> Unit) {
+        val phone = w < 600
         ImageComposeScene((w * density).toInt(), (h * density).toInt(), Density(density)) {
-            App(g) { app ->
-                app.repo.currentUser.value = app.repo.db.appUserQueries.selectAll().executeAsList().first()
-                app.selectTab(tab)
-                if (screen != tab) app.open(screen)
+            val insets = if (phone) SheetInsets(WindowInsets(top = 24.dp), WindowInsets(bottom = 20.dp), WindowInsets(0, 0, 0, 0)) else null
+            CompositionLocalProvider(LocalSheetInsets provides insets) {
+                App(g) { app ->
+                    app.repo.currentUser.value = app.repo.db.appUserQueries.selectAll().executeAsList().first()
+                    app.selectTab(tab)
+                    if (screen != tab) app.open(screen)
+                }
             }
         }.use { sc ->
             var t = 0L
@@ -93,6 +109,8 @@ class DeudasShots {
         }
     }
 
+    private fun theme(g: AppGraph, mode: String) = runBlocking { g.repo.updateSettings { it.copy(themeMode = mode) } }
+
     @Test
     fun capturas() {
         val dir = System.getProperty("screenshots")?.let(::File)?.also { it.mkdirs() }
@@ -100,49 +118,65 @@ class DeudasShots {
         if (dir == null && guia == null) return
         val d = setup()
         val g = d.g
-        val first = RepairDeposits.dmy(today.plus(DatePeriod(days = 7)))
-        val list = listOf<Triple<String, Pair<Screen, Screen>, () -> Unit>>(
-            Triple("1-por-cobrar", Screen.More to Screen.Receivables) { DebtPreview.tab = 1 },
-            Triple("2-de-donde-viene", Screen.More to Screen.Receivables) { DebtPreview.tab = 1; DebtPreview.addOpen = true; DebtPreview.addChoice = Debts.PERSONAL },
-            Triple("3-deuda-personal", Screen.More to Screen.DebtForm(Debts.PERSONAL, d.juan)) {
-                DebtPreview.form = DebtPreview.Form(1_500_000, RepairDeposits.dmy(today), "Le presté", 10.0, Debts.MONTH, Debts.CUOTAS, 13, Debts.WEEKLY, first,
-                    "Dejó un Samsung A54 · IMEI 35…9876", "Para la inscripción del colegio de la niña.")
-            },
-            Triple("4-ficha-deuda", Screen.More to Screen.DebtDetail(d.juanDebt)) { },
-            Triple("5-abono-personal", Screen.More to Screen.DebtDetail(d.juanDebt)) { DebtPreview.payOpen = true; DebtPreview.payMethod = Debts.DRAWER },
-            Triple("6-cierre-caja", Screen.More to Screen.Cash) { },
-            Triple("7-ficha-cliente", Screen.More to Screen.ClientDetail(d.juan)) { },
-            Triple("8-prestamo-negocio", Screen.More to Screen.DebtForm(Debts.LOAN, d.pedro)) {
+        val first = RepairDeposits.dmy(today.plus(DatePeriod(days = 15)))
+        val otro = DebtPreview.Form(300_000, RepairDeposits.dmy(today), Debts.OTHER, other = "Le arreglé la pantalla y quedó en pagar")
+        val cuotas = DebtPreview.Form(300_000, RepairDeposits.dmy(today), "Fiado de antes", 5.0, Debts.ONCE, Debts.CUOTAS, 4, Debts.BIWEEKLY, first, step = 2)
+        // nombre, (pestaña, pantalla), preparar, tamaños ("pc", "cel"), tema
+        data class S(val name: String, val screens: Pair<Screen, Screen>, val sizes: List<String>, val dark: Boolean = false, val pre: () -> Unit)
+        val list = listOf(
+            S("1-por-cobrar", Screen.More to Screen.Receivables, listOf("pc", "cel")) { },
+            S("1-por-cobrar", Screen.More to Screen.Receivables, listOf("cel"), dark = true) { },
+            S("1b-personales", Screen.More to Screen.Receivables, listOf("pc", "cel")) { DebtPreview.tab = 1 },
+            S("2-agregar-deuda", Screen.More to Screen.Receivables, listOf("pc", "cel")) { DebtPreview.addOpen = true },
+            S("2-agregar-deuda", Screen.More to Screen.Receivables, listOf("cel"), dark = true) { DebtPreview.addOpen = true },
+            S("3-formulario-otro", Screen.More to Screen.DebtForm(Debts.OLD, d.maria), listOf("pc", "cel")) { DebtPreview.form = otro },
+            S("3-formulario-otro", Screen.More to Screen.DebtForm(Debts.OLD, d.maria), listOf("cel"), dark = true) { DebtPreview.form = otro },
+            S("4-formulario-cuotas", Screen.More to Screen.DebtForm(Debts.OLD, d.maria), listOf("pc", "cel")) { DebtPreview.form = cuotas },
+            S("4-formulario-cuotas", Screen.More to Screen.DebtForm(Debts.OLD, d.maria), listOf("cel"), dark = true) { DebtPreview.form = cuotas },
+            S("5-calendario", Screen.More to Screen.DebtForm(Debts.OLD, d.maria), listOf("pc", "cel")) { DebtPreview.form = otro; DatePickerPreview.open = "desde-cuando" },
+            S("5-calendario", Screen.More to Screen.DebtForm(Debts.OLD, d.maria), listOf("cel"), dark = true) { DebtPreview.form = otro; DatePickerPreview.open = "desde-cuando" },
+            S("6-ficha-otro", Screen.More to Screen.DebtDetail(d.luisDebt), listOf("pc", "cel")) { },
+            S("6-ficha-personal", Screen.More to Screen.DebtDetail(d.juanDebt), listOf("pc")) { },
+            S("7-abono-personal", Screen.More to Screen.DebtDetail(d.juanDebt), listOf("cel", "pc")) { DebtPreview.payOpen = true; DebtPreview.payMethod = Debts.DRAWER },
+            S("7-abono-personal", Screen.More to Screen.DebtDetail(d.juanDebt), listOf("cel"), dark = true) { DebtPreview.payOpen = true; DebtPreview.payMethod = Debts.DRAWER },
+            S("8-cierre-caja", Screen.More to Screen.Cash, listOf("cel")) { },
+            S("9-ficha-cliente", Screen.More to Screen.ClientDetail(d.juan), listOf("cel")) { },
+            S("10-prestamo-negocio", Screen.More to Screen.DebtForm(Debts.LOAN, d.pedro), listOf("pc", "cel")) {
                 DebtPreview.form = DebtPreview.Form(2_000_000, RepairDeposits.dmy(today), rate = 3.0, mode = Debts.MONTH, plan = Debts.CUOTAS, count = 4, freq = Debts.MONTHLY,
                     first = RepairDeposits.dmy(today.plus(DatePeriod(months = 1))), source = Debts.FROM_BANK, bankId = runBlocking { g.repo.bankAccounts.value.first { it.kind == Banks.BANK }.id })
             },
+            S("11-personal-paso1", Screen.More to Screen.DebtForm(Debts.PERSONAL, d.juan), listOf("cel")) {
+                DebtPreview.form = DebtPreview.Form(1_500_000, RepairDeposits.dmy(today), "Le presté")
+            },
         )
+        // Las de la guía (en 1×, webp).
         val guideNames = mapOf(
-            "1-por-cobrar-pc" to "deudas-por-cobrar-pc", "2-de-donde-viene-cel" to "deudas-de-donde-celular", "3-deuda-personal-pc" to "deudas-nueva-personal-pc",
-            "4-ficha-deuda-pc" to "deudas-ficha-pc", "5-abono-personal-cel" to "deudas-abono-celular", "6-cierre-caja-cel" to "deudas-caja-celular",
-            "7-ficha-cliente-cel" to "deudas-cliente-celular", "8-prestamo-negocio-pc" to "deudas-prestamo-pc",
+            "1-por-cobrar-pc" to "deudas-por-cobrar-pc", "1-por-cobrar-cel" to "deudas-por-cobrar-celular", "2-agregar-deuda-cel" to "deudas-de-donde-celular",
+            "3-formulario-otro-cel" to "deudas-formulario-1-celular", "4-formulario-cuotas-cel" to "deudas-formulario-2-celular",
+            "4-formulario-cuotas-pc" to "deudas-nueva-personal-pc", "5-calendario-cel" to "calendario-celular",
+            "6-ficha-personal-pc" to "deudas-ficha-pc", "7-abono-personal-cel" to "deudas-abono-celular", "8-cierre-caja-cel" to "deudas-caja-celular",
+            "9-ficha-cliente-cel" to "deudas-cliente-celular", "10-prestamo-negocio-pc" to "deudas-prestamo-pc",
         )
         val only = System.getProperty("solo")
         try {
-            for ((name, screens, pre) in list.filter { only == null || it.first.startsWith(only) }) for ((suffix, size) in listOf("pc" to (1440 to 900), "cel" to (412 to 892))) {
-                DebtPreview.reset(); pre()
-                if (dir != null) shot(g, size.first, size.second, if (suffix == "pc") 1.4f else 2f, screens.first, screens.second) { img ->
-                    File(dir, "$name-$suffix.png").writeBytes(img.encodeToData(EncodedImageFormat.PNG)!!.bytes)
+            for (s in list.filter { only == null || it.name.startsWith(only) }) {
+                theme(g, if (s.dark) "DARK" else "LIGHT")
+                for (suffix in s.sizes) {
+                    val (w, h) = if (suffix == "pc") 1440 to 900 else 412 to 892
+                    val file = "${s.name}-$suffix" + if (s.dark) "-oscuro" else ""
+                    DebtPreview.reset(); DatePickerPreview.open = null; s.pre()
+                    if (dir != null) shot(g, w, h, if (suffix == "pc") 1.4f else 2f, s.screens.first, s.screens.second) { img ->
+                        File(dir, "$file.png").writeBytes(img.encodeToData(EncodedImageFormat.PNG)!!.bytes)
+                    }
+                    val gn = guideNames[file]
+                    if (guia != null && gn != null) {
+                        DebtPreview.reset(); DatePickerPreview.open = null; s.pre()
+                        shot(g, w, h, 1f, s.screens.first, s.screens.second) { img -> img.encodeToData(EncodedImageFormat.WEBP, 85)?.let { File(guia, "$gn.webp").writeBytes(it.bytes) } }
+                    }
                 }
-                val gn = guideNames["$name-$suffix"]
-                if (guia != null && gn != null) { DebtPreview.reset(); pre(); shot(g, size.first, size.second, 1f, screens.first, screens.second) { img ->
-                    img.encodeToData(EncodedImageFormat.WEBP, 85)?.let { File(guia, "$gn.webp").writeBytes(it.bytes) }
-                } }
-            }
-            if (dir != null) {
-                DebtPreview.reset(); DebtPreview.tab = 1
-                runBlocking { g.repo.updateSettings { it.copy(themeMode = "DARK") } }
-                shot(g, 412, 892, 2f, Screen.More, Screen.Receivables) { img -> File(dir, "1-por-cobrar-cel-oscuro.png").writeBytes(img.encodeToData(EncodedImageFormat.PNG)!!.bytes) }
-                DebtPreview.reset()
-                shot(g, 1440, 900, 1.4f, Screen.More, Screen.DebtDetail(d.juanDebt)) { img -> File(dir, "4-ficha-deuda-pc-oscuro.png").writeBytes(img.encodeToData(EncodedImageFormat.PNG)!!.bytes) }
             }
         } finally {
-            DebtPreview.reset()
+            DebtPreview.reset(); DatePickerPreview.open = null
             g.repo.close()
         }
     }

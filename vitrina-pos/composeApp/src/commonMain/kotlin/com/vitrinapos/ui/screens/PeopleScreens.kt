@@ -201,8 +201,8 @@ fun ClientFormScreen(id: Long?) {
         TextInput(address, { address = it }, "Dirección")
         TextInput(notes, { notes = it }, "Notas", singleLine = false, minLines = 2)
         if (app.settings.modSpa) {
-            TextInput(birthday, { birthday = it }, "Cumpleaños (día/mes)", placeholder = "4/12",
-                error = if (com.vitrinapos.data.Birthday.normalize(birthday) == null) "Escríbelo como día/mes: 4/12" else null)
+            com.vitrinapos.ui.components.DatePickerField(birthday, { birthday = it }, "Cumpleaños (día/mes)", placeholder = "4/12", format = com.vitrinapos.data.DatePick.Format.DAY_MONTH,
+                error = if (com.vitrinapos.data.Birthday.normalize(birthday) == null) "Escríbelo como día/mes: 4/12" else null, title = "Cumpleaños", noneLabel = "Sin cumpleaños")
             TextInput(health, { health = it }, "Notas de salud y preferencias", singleLine = false, minLines = 2,
                 placeholder = "Alergias, lesiones, embarazo, presión preferida…")
             Text("Se muestran al terapeuta antes de cada sesión.", fontSize = 12.sp, color = AppTheme.extra.muted)

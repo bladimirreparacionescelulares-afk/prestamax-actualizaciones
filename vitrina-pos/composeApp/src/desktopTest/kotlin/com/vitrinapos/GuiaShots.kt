@@ -153,6 +153,14 @@ class GuiaShots {
             "rrhh" -> rrhh()
             "ponchador" -> ponchador()
             "parte4" -> parte4()
+            // Solo las capturas con campos de fecha (ahora con el botón 📅 del calendario): la ficha nueva del empleado (8.1).
+            "fechas" -> {
+                val keep = dir
+                dir = Files.createTempDirectory("guia-fechas").toFile()
+                rrhh()
+                listOf("rrhh-nuevo-celular").forEach { n -> File(dir, "$n.webp").copyTo(File(keep, "$n.webp"), overwrite = true) }
+                dir = keep
+            }
             // Solo la captura de Importar (4.4): la parte 4 se pinta aparte y se copia esa sola.
             "importar" -> {
                 val keep = dir

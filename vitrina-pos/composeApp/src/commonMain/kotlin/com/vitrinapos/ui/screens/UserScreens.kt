@@ -380,7 +380,7 @@ private fun ProfileCard(app: AppState, u: AppUser, wide: Boolean) {
             Label("Como empleado")
             TwoFields(
                 { m -> TextInput(job, { job = it.take(40) }, "Puesto", m, placeholder = "Cajera, lavador…") },
-                { m -> TextInput(hired, { hired = it.filter { c -> c.isDigit() || c == '/' }.take(10) }, "Entró el", m, keyboard = KeyboardType.Number, placeholder = "dd/mm/aaaa") },
+                { m -> com.vitrinapos.ui.components.DatePickerField(hired, { hired = it }, "Entró el", m, title = "¿Cuándo entró a trabajar?") },
             )
             TextInput(address, { address = it.take(120) }, "Dirección")
             Label("En emergencia avisar a")

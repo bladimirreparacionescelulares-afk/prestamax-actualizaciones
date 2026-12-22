@@ -116,7 +116,7 @@ fun ReentryDialog(r: RepairOrder, onDismiss: () -> Unit, onPick: (String) -> Uni
     val until = r.warrantyUntil
     val active = RepairReturns.warrantyActive(r)
     var kind by remember { mutableStateOf(RepairReturns.NEW) }
-    AdaptiveSheet(onDismiss, width = 620.dp, maxHeight = 680.dp, tag = "reingresar-ventana") { _ ->
+    AdaptiveSheet(onDismiss, width = 620.dp, maxHeight = 680.dp, tag = "reingresar-ventana") { phone ->
         Text("Reingresar el ${r.deviceName}", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text("¿Por qué vuelve? Los datos del cliente y del equipo ya quedan puestos.", fontSize = 14.sp, color = AppTheme.extra.muted)
         Spacer(Modifier.height(12.dp))
@@ -146,12 +146,10 @@ fun ReentryDialog(r: RepairOrder, onDismiss: () -> Unit, onPick: (String) -> Uni
                 tag = "motivo-revision",
             ) { kind = RepairReturns.CHECK }
         }
-        Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = onDismiss, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(46.dp)) { Text("Cancelar", fontWeight = FontWeight.Bold) }
+        com.vitrinapos.ui.components.SheetButtons(phone, secondary = { m -> OutlinedButton(onClick = onDismiss, shape = RoundedCornerShape(14.dp), modifier = m) { Text("Cancelar", fontWeight = FontWeight.Bold) } }) { m ->
             EnterButton(
                 onClick = { onPick(kind) }, enabled = kind != RepairReturns.WARRANTY || active,
-                shape = RoundedCornerShape(12.dp), modifier = Modifier.height(46.dp).testTag("reingresar-seguir"),
+                shape = RoundedCornerShape(14.dp), modifier = m.testTag("reingresar-seguir"),
             ) { Text("Seguir ›", fontWeight = FontWeight.Bold) }
         }
     }

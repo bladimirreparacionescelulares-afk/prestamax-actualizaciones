@@ -395,7 +395,7 @@ suspend fun Repository.accountantSheets(year: Int, month: Int, which: Set<String
                 // Deudas sin venta del negocio (las personales no van al contador).
                 db.debtQueries.listOpen().executeAsList().filter { !Debts.isPersonal(it.kind) }.map { d ->
                     val next = Debts.Row(d, db.debtQueries.paysOf(d.id).executeAsList(), Time.local(Time.now()).date).next
-                    listOf(Debts.kindLabel(d.kind), runCatching { RepairDeposits.dmy(LocalDate.parse(d.sinceOn)) }.getOrDefault(d.sinceOn), d.clientName, n(d.total), n(d.balance),
+                    listOf(Debts.kindLabel(d.kind) + (d.reason.takeIf { d.kind == Debts.OLD && it.isNotBlank() }?.let { " · $it" } ?: ""), runCatching { RepairDeposits.dmy(LocalDate.parse(d.sinceOn)) }.getOrDefault(d.sinceOn), d.clientName, n(d.total), n(d.balance),
                         next?.let { RepairDeposits.dmy(it.c.due) } ?: "")
                 }
             sheets += "Por pagar" to listOf(listOf("Fecha", "Suplidor", "Concepto", "Documento", "Monto", "Debe", "Vence")) +
