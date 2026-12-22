@@ -10,6 +10,8 @@
 // carrito con "Si algo se acabó", confirmar con pasos y tarjetas, el seguimiento con la hora de llegada y Mi cuenta con los puntos.
 // Temporadas: en las fechas que programa el dueño de Vitrina POS (Navidad, Día de las Madres…) se visten Inicio, la página del
 // negocio con "Ver carrito", el carrito y el seguimiento; se quitan solas al terminar (ver "Temporadas" más abajo).
+// Atrás y quedar donde estabas: las pestañas no se apilan, atrás vuelve un paso, salir pide pulsar atrás dos veces y al volver
+// cada lista queda donde estaba (ver "Atrás y quedar donde estabas" más abajo).
 (function () {
   'use strict';
   // Todo vive dentro de /pedidos (Inicio y /pedidos/t/<enlace>): así la app instalada no se queda con las otras páginas del
@@ -26,8 +28,9 @@
   var nav = document.getElementById('nav');
   var shop = null, quote = null, quoteKey = '', status = null, pollTimer = null, featTimer = null, busy = false, lastErr = '';
   var tab = 'ALL', search = '';
+  var viewSaved = null; // lo que tenía la pantalla al volver a ella (ver "Atrás y quedar donde estabas")
   var mineInfo = null; // fase 3: la cuenta en este negocio (vinculada, puntos, fiao)
-  var dirState = { cat: '', open: false };
+  var dirState = sget('dir') || { cat: '', open: false }; // el filtro del directorio (se queda en esta pestaña)
   var sheet = null; // la hoja del producto abierta: { id, q, other }
   var KEY = 'vp.' + slug;
   function load(k, d) { try { var v = localStorage.getItem(KEY + '.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
@@ -55,7 +58,7 @@
   function whole(c) { return Math.round(c) % 100 === 0 ? (c < 0 ? '−' : '') + sym() + group(Math.abs(Math.round(c / 100))) : money(c); }
   function plain(c) { return group(Math.floor(Math.round(c) / 100)) + (Math.round(c) % 100 ? '.' + String(Math.round(c) % 100).padStart(2, '0') : ''); }
   function qtyText(q) { return (Math.round(q * 1000) / 1000).toString(); }
-  function toast(t) { var d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(function () { d.remove(); }, 2800); }
+  function toast(t, ms) { var d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(function () { d.remove(); }, ms || 2800); }
   function when(ms) { try { return new Date(ms).toLocaleString('es-DO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } }
   function day(ms) { try { return new Date(ms).toLocaleDateString('es-DO', { day: 'numeric', month: 'short' }).replace('.', ''); } catch (e) { return ''; } }
   /** "hace 2 días", "ayer", "hace 3 horas". */
@@ -147,9 +150,200 @@
   function barMode() { nav.hidden = true; document.body.classList.remove('has-nav'); document.body.classList.add('has-bar'); }
   nav.addEventListener('click', function (e) {
     var a = e.target.closest('a'); if (!a) return;
-    // Dentro de /pedidos solo cambia la vista (sin volver a cargar la página).
-    if (inApp && a.getAttribute('href').indexOf('/pedidos') === 0) { e.preventDefault(); var h = a.getAttribute('href').replace('/pedidos', '') || '#'; if (location.hash === h || (h === '#' && !location.hash)) route(); else location.hash = h; window.scrollTo(0, 0); }
+    // Las pestañas no se apilan: cambian la de ahora (dentro de /pedidos, sin volver a cargar la página).
+    e.preventDefault(); goTab(a.getAttribute('href').replace('/pedidos', ''));
   });
+
+  // ---------- Atrás y quedar donde estabas ----------
+  // Cada pantalla es un paso del historial con su estado { vp, id, d: cuántos pasos hay debajo, prev: de dónde vino, g: el guardia }.
+  // - Las pestañas de abajo (Inicio, Buscar, Mis pedidos, Cuenta) son iguales entre sí: cambiar de una a otra no suma pasos, así
+  //   que atrás desde una pestaña no pasa por las otras: es "salir".
+  // - Lo que se abre adentro (una dirección, el carrito, un negocio desde el directorio, la hoja de un producto) suma un paso:
+  //   atrás vuelve uno solo. Las flechas ← vuelven al paso de antes si de ahí vino (no apilan otro).
+  // - Debajo de la primera pantalla queda un paso "guardia" con la misma dirección: el primer atrás ahí solo avisa "Pulsa atrás
+  //   otra vez para salir" y el segundo (antes de 2 segundos) sale de verdad: en Chrome, en la app instalada y en la app de
+  //   Android (que muestra esta página y cierra al no quedar pasos). Si no se pulsa otra vez, todo sigue como estaba.
+  // - Al volver a una pantalla queda donde estaba: lo bajado, las filas de categorías corridas, la categoría y lo buscado.
+  //   Se guarda por paso en esta pestaña (sessionStorage) y se pone otra vez cuando la lista termina de llegar.
+  var TOPS = ['', '#buscar', '#pedidos', '#cuenta'];
+  var st = null, rendered = '', renderedHref = '', guardTimer = null, fwdFn = null;
+  function hashOf(h) { return h === '#' ? '' : (h || ''); }
+  function cleanPath(p) { return (p || '/').replace(/\/+$/, '') || '/'; }
+  function keyNow() { return cleanPath(location.pathname) + hashOf(location.hash); }
+  /** La dirección completa de [t] ("" = esta misma sin el #…). */
+  function abs(t) { return t === '' || t === '#' ? location.origin + location.pathname + location.search : new URL(t, location.href).href; }
+  function keyOf(t) { var u = new URL(abs(t)); return cleanPath(u.pathname) + hashOf(u.hash); }
+  function isTopUrl(t) { var u = new URL(abs(t)); return u.origin === location.origin && cleanPath(u.pathname) === '/pedidos' && TOPS.indexOf(hashOf(u.hash)) >= 0; }
+  function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function setState(s, url, push) { try { history[push ? 'pushState' : 'replaceState'](s, '', url == null ? location.href : url); } catch (e) { } st = s; }
+  function navInit() {
+    try { history.scrollRestoration = 'manual'; } catch (e) { }
+    var s = history.state, mk = sget('nav'); sset('nav', null);
+    if (s && s.vp) { st = s; if (s.g) setState({ vp: 1, id: newId(), d: 1, b: s.b, f: 1 }, null, true); return; }
+    var here = cleanPath(location.pathname).toLowerCase();
+    // Abierta desde adentro de la app (un negocio del directorio, el seguimiento…): un paso más encima del de antes.
+    if (mk && !mk.g && mk.to === here && Date.now() - mk.at < 30000) { setState({ vp: 1, id: newId(), d: mk.d, prev: mk.prev, b: mk.b, f: mk.d }); return; }
+    // La primera pantalla (el ícono, un enlace de WhatsApp, un QR): el guardia debajo y esta encima.
+    setState({ vp: 1, id: newId(), d: 0, g: 1, b: here });
+    setState({ vp: 1, id: newId(), d: 1, b: here, f: 1 }, null, true);
+  }
+  /** La profundidad de la página principal del negocio (para volver a ella después de pedir). */
+  function mainD() { return !inApp && !parts[2] && !hashOf(location.hash) ? st.d : st.m; }
+  /** Va a [url]: "push" suma un paso; "replace" cambia el de ahora. */
+  function goUrl(url, mode) {
+    var u = new URL(abs(url));
+    if (u.origin !== location.origin || !st) { location.href = u.href; return; }
+    if (st.g) { fwdFn = function () { goUrl(url, mode); }; history.forward(); setTimeout(fixFwd, 400); return; }
+    var key = cleanPath(u.pathname) + hashOf(u.hash);
+    savePos();
+    if (cleanPath(u.pathname) === cleanPath(location.pathname) && u.search === location.search) {
+      if (mode === 'push' && key === rendered && !st.sheet) { route(); return; } // sin pasos repetidos
+      var fromSheet = mode === 'push' && st.sheet; // desde la hoja de abajo: la cambia (atrás no la vuelve a abrir)
+      if (fromSheet) closeSheet();
+      setState(mode === 'push' ? { vp: 1, id: newId(), d: fromSheet ? st.d : st.d + 1, prev: rendered, b: st.b, f: st.f, m: mainD() }
+        : { vp: 1, id: st.id, d: st.d, prev: st.prev, b: st.b, f: st.f, m: st.m }, u.href, mode === 'push' && !fromSheet);
+      route();
+      return;
+    }
+    var to = cleanPath(u.pathname).toLowerCase();
+    if (mode === 'push') { sset('nav', { to: to, d: st.sheet ? st.d : st.d + 1, prev: rendered, b: st.b, at: Date.now() }); location.href = u.href; return; }
+    // Cambiar la primera pantalla por otra página: se cambia también el guardia (sigue habiendo uno solo debajo).
+    if (st.d <= 1) { travel(0, { url: u.href, mode: 'guard' }); return; }
+    sset('nav', { to: to, d: st.d, prev: st.prev, b: st.b, at: Date.now() }); location.replace(u.href);
+  }
+  function goHash(h, mode) { goUrl(location.pathname + location.search + (h ? (h.charAt(0) === '#' ? h : '#' + h) : ''), mode); }
+  /** Retrocede hasta el paso [d] y ahí hace [then] (aunque sea otra página: se recuerda en esta pestaña). */
+  function travel(d, then) {
+    var n = st.d - d;
+    if (n <= 0) return runPend(then);
+    sset('pend', { d: d, url: then.url, mode: then.mode, at: Date.now() });
+    history.go(-n);
+  }
+  function runPend(p) {
+    if (p.mode !== 'guard') return goUrl(p.url, p.mode);
+    sset('nav', { to: cleanPath(new URL(p.url, location.href).pathname).toLowerCase(), g: 1, at: Date.now() });
+    location.replace(p.url);
+  }
+  function pending() {
+    var p = sget('pend'); if (!p) return false;
+    sset('pend', null);
+    if (!st || st.d !== p.d || Date.now() - p.at > 30000) return false;
+    runPend(p); return true;
+  }
+  /** Una pestaña de abajo: vuelve a la primera pantalla y la cambia (tocar la que ya está abierta la sube al principio). */
+  function goTab(h) {
+    var url = '/pedidos' + hashOf(h);
+    if (!st) { location.href = url; return; }
+    if (inApp && st.d === 1 && !st.g && keyOf(url) === rendered) { delete pos[posKey()]; window.scrollTo(0, 0); route(); return; }
+    savePos();
+    travel(1, { url: url, mode: 'replace' });
+  }
+  /** La flecha ←: vuelve al paso de antes si de ahí vino ([loose]: si vino de cualquier pantalla de la app); si no, va a [target]. */
+  function up(target, loose) {
+    if (st && !st.g && st.prev && (st.prev === keyOf(target) || loose)) { history.back(); return; }
+    if (isTopUrl(target)) return goTab(hashOf(new URL(abs(target)).hash));
+    goUrl(target, 'replace');
+  }
+  /** Si el paso de encima ya no está (se tocó algo mientras salía el aviso), se vuelve a poner. */
+  function fixFwd() {
+    if (!st || !st.g) return;
+    setState({ vp: 1, id: newId(), d: 1, b: st.b, f: 1 }, null, true);
+    if (fwdFn) { var f = fwdFn; fwdFn = null; f(); }
+  }
+  function atGuard() {
+    if (renderedHref) setState(st, renderedHref);
+    closeSheet();
+    toast('Pulsa atrás otra vez para salir', 2000);
+    clearTimeout(guardTimer);
+    guardTimer = setTimeout(function () { if (st && st.g) { history.forward(); setTimeout(fixFwd, 400); } }, 2000);
+  }
+  window.addEventListener('popstate', function (e) {
+    var s = e.state;
+    if (!s || !s.vp) { s = { vp: 1, id: newId(), d: st ? st.d + 1 : 1, prev: rendered, b: st ? st.b : cleanPath(location.pathname), f: st ? st.f : 1 }; setState(s); }
+    st = s;
+    if (pending()) return;
+    if (fwdFn && !s.g) { var f = fwdFn; fwdFn = null; f(); return; }
+    if (s.g) return atGuard();
+    clearTimeout(guardTimer);
+    var ov = document.getElementById('ov');
+    if (ov && !s.sheet) closeSheet();
+    else if (s.sheet && !ov) { history.back(); return; } // adelante a una hoja que ya se cerró: se salta
+    if (keyNow() !== rendered) route();
+  });
+  window.addEventListener('hashchange', function () {
+    if (keyNow() === rendered) return;
+    if (!history.state || !history.state.vp) setState({ vp: 1, id: newId(), d: st ? st.d + 1 : 1, prev: rendered, b: st ? st.b : cleanPath(location.pathname), f: st ? st.f : 1 });
+    route();
+  });
+  window.addEventListener('pageshow', function (e) {
+    if (!e.persisted) return;
+    // Vuelve guardada en el navegador: si entró o salió de la cuenta mientras, se carga de nuevo; si iba de camino a otra pantalla, sigue.
+    st = history.state && history.state.vp ? history.state : st;
+    if (gload('ses', '') !== token) { location.reload(); return; }
+    pending();
+  });
+  /** La hoja de abajo (un producto, "Entregar en") es un paso: atrás la cierra. */
+  function sheetStep() { if (st && !st.sheet && !st.g) setState({ vp: 1, id: st.id, d: st.d + 1, prev: st.prev, b: st.b, f: st.f, m: st.m, sheet: 1 }, null, true); }
+  function dismissSheet() { closeSheet(); if (st && st.sheet) history.back(); }
+
+  // Los enlaces de la app: las pestañas cambian la de ahora; lo demás suma un paso (aunque sea otra página de la app).
+  document.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var a = e.target.closest('a[href]'); if (!a || a.target || a.hasAttribute('download')) return;
+    var u = new URL(a.getAttribute('href'), location.href);
+    if (u.origin !== location.origin || cleanPath(u.pathname).indexOf('/pedidos') !== 0) return;
+    e.preventDefault();
+    if (a.hasAttribute('data-up')) return up(u.href, a.getAttribute('data-up') === 'any');
+    if (isTopUrl(u.href)) return goTab(hashOf(u.hash));
+    goUrl(u.href, 'push');
+  });
+
+  // Dónde estaba cada pantalla: { y, x: las filas corridas, tab y search (el negocio), q (Buscar) }.
+  var pos = sget('pos') || {}, restoring = null, posTimer = null;
+  var ROWS = '.hscroll,.tabs,.minis,.ptsrow';
+  function posKey() { return (st ? st.id : '') + '|' + keyNow(); }
+  function rowsX() { var o = {}; Array.prototype.forEach.call(app.querySelectorAll(ROWS), function (r, i) { if (r.scrollLeft > 0) o[i] = r.scrollLeft; }); return o; }
+  function setRowsX(o) {
+    var rows = app.querySelectorAll(ROWS), ok = true;
+    Object.keys(o || {}).forEach(function (i) { var r = rows[i]; if (!r) { ok = false; return; } r.scrollLeft = o[i]; if (Math.abs(r.scrollLeft - o[i]) > 2) ok = false; });
+    return ok;
+  }
+  function viewExtra() {
+    if (!inApp && !parts[2] && !hashOf(location.hash)) return { tab: tab, search: search };
+    if (inApp && location.hash === '#buscar') { var b = document.getElementById('bq'); return { q: b ? b.value : '' }; }
+    return {};
+  }
+  function savePos() {
+    if (restoring || !rendered || rendered !== keyNow() || !st || st.g) return;
+    var k = posKey();
+    delete pos[k]; pos[k] = Object.assign({ y: Math.round(window.scrollY), x: rowsX() }, viewExtra());
+    var ks = Object.keys(pos); if (ks.length > 80) ks.slice(0, ks.length - 80).forEach(function (x) { delete pos[x]; });
+    clearTimeout(posTimer); posTimer = setTimeout(flushPos, 300);
+  }
+  function flushPos() { clearTimeout(posTimer); sset('pos', pos); }
+  document.addEventListener('scroll', savePos, { capture: true, passive: true });
+  window.addEventListener('pagehide', function () { savePos(); flushPos(); });
+  // Volver a ponerla donde estaba: la lista puede llegar después (del servidor), así que se intenta hasta que se pueda.
+  var posObs = window.MutationObserver ? new MutationObserver(function () { tryRestore(); }) : null;
+  function startRestore(p) {
+    stopRestore();
+    if (!p) { window.scrollTo(0, 0); return; }
+    restoring = { y: p.y || 0, x: p.x || {}, until: Date.now() + 6000 };
+    if (posObs) posObs.observe(app, { childList: true, subtree: true });
+    restoring.timer = setInterval(tryRestore, 120);
+    tryRestore();
+  }
+  function tryRestore() {
+    var r = restoring; if (!r) return;
+    var okX = setRowsX(r.x);
+    window.scrollTo(0, r.y);
+    if ((okX && Math.abs(window.scrollY - r.y) < 2) || Date.now() > r.until) stopRestore();
+  }
+  function stopRestore() { if (!restoring) return; clearInterval(restoring.timer); restoring = null; if (posObs) posObs.disconnect(); }
+  // Si la persona toca o mueve la pantalla, manda ella.
+  ['touchstart', 'wheel', 'mousedown', 'keydown'].forEach(function (t) { window.addEventListener(t, stopRestore, { capture: true, passive: true }); });
+  /** Dibuja otra vez la misma pantalla sin moverla (ni lo bajado ni las filas de categorías). */
+  function keepPlace(fn) { var y = window.scrollY, xs = rowsX(); fn(); setRowsX(xs); if (!restoring) window.scrollTo(0, y); }
 
   // ---------- Temporadas (Navidad, Día de las Madres…) ----------
   // El dueño de Vitrina POS las programa en su panel con fecha de inicio y de fin; aquí solo se ven si la temporada
@@ -330,6 +524,11 @@
     closeSheet();
     lastErr = '';
     curView = ''; undecorate(); loadSeasons();
+    // La pantalla que se dibuja; si ya se estuvo en ella (atrás, o la misma pestaña), con lo que tenía y donde estaba.
+    rendered = keyNow(); renderedHref = location.href;
+    var p = pos[posKey()] || null; viewSaved = p;
+    if (!inApp && p && p.tab != null && !parts[2] && !hashOf(location.hash)) { tab = p.tab; search = p.search || ''; }
+    startRestore(p);
     if (inApp) return appRoute();
     var view = parts[2] || '';
     if (view === 'p') return showStatus(parts[3] || '');
@@ -380,7 +579,7 @@
     var chips = ['⏱ ' + s.eta, '🛵 ' + (s.zones.length > 1 ? 'desde ' : '') + whole(s.fee), s.minimum > 0 ? 'Mín. ' + whole(s.minimum) : '', s.freeFrom > 0 ? 'Envío gratis desde ' + whole(s.freeFrom) : '']
       .filter(Boolean).map(function (t) { return '<span class="chip">' + esc(t) + '</span>'; }).join('');
     var mine = load('orders', []);
-    return '<div class="shead"><div class="bar"><a class="cbtn" href="/pedidos" aria-label="Vitrina Pedidos">←</a><span class="sp"></span>' +
+    return '<div class="shead"><div class="bar"><a class="cbtn" href="/pedidos" data-up="any" aria-label="Vitrina Pedidos">←</a><span class="sp"></span>' +
       (s.whatsapp ? '<button class="cbtn" data-a="wa" aria-label="WhatsApp">💬</button>' : '') +
       '<button data-a="fav" class="cbtn fav' + (fav ? ' on' : '') + '" aria-label="' + (fav ? 'Quitar de favoritos' : 'Guardar en favoritos') + '">' + (fav ? '♥' : '♡') + '</button>' +
       '<button class="cbtn" data-a="share" aria-label="Compartir">🔗</button></div><div class="em">' + c.e + '</div></div>' +
@@ -439,6 +638,17 @@
     renderGrid(); renderBar(); dress('shop');
     document.getElementById('q').addEventListener('input', function (e) { search = e.target.value; renderGrid(); });
   }
+  /** Tocar una categoría: la fila no se corre y la pantalla no salta. Si la fila ya iba pegada arriba, queda pegada arriba con los
+   *  primeros productos de esa categoría debajo (aunque sean pocos). */
+  function pickTab(t) {
+    var row = app.querySelector('.tabs'), box = app.querySelector('label.search');
+    var stuck = row && box && window.scrollY > 0 && row.getBoundingClientRect().top <= 1;
+    var top = stuck ? box.getBoundingClientRect().bottom + window.scrollY + 12 : 0;
+    tab = t; search = '';
+    keepPlace(showShop);
+    if (stuck) { var g = document.getElementById('grid'); if (g) g.style.minHeight = window.innerHeight + 'px'; window.scrollTo(0, top); }
+    savePos();
+  }
   function renderGrid() {
     var list = visible();
     var g = document.getElementById('grid'); if (!g) return;
@@ -455,8 +665,10 @@
     return '<div class="foot"><a href="' + base + 'ayuda">Ayuda</a>·<a href="' + base + 'privacidad">Privacidad</a>·<a href="' + base + 'terminos">Términos</a><br><span>Hecho con Vitrina POS</span></div>';
   }
 
+  /** La cabecera con la flecha ←: vuelve a la pantalla de antes (en el carrito y al confirmar, siempre al paso anterior de la compra). */
   function header(title, sub, back, right) {
-    return '<div class="hd">' + (back != null ? '<button class="back" data-a="go" data-h="' + esc(back) + '" aria-label="Atrás">←</button>' : '') +
+    var strict = back === '' || back === '#carrito';
+    return '<div class="hd">' + (back != null ? '<button class="back" data-a="up" data-h="' + esc(back) + '"' + (strict ? ' data-s="1"' : '') + ' aria-label="Atrás">←</button>' : '') +
       '<div style="min-width:0"><h1>' + esc(title) + '</h1>' + (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') + '</div>' + (right ? '<span class="sp"></span>' + right : '') + '</div>';
   }
 
@@ -469,7 +681,7 @@
     var p = product(id); if (!p) return;
     var q = cart[id] || (p.weighed ? Math.min(2, p.max) : 1);
     sheet = { id: p.id, q: q, other: sheetChips(p).indexOf(q) < 0 };
-    renderSheet();
+    renderSheet(); sheetStep();
   }
   function closeSheet() { sheet = null; var o = document.getElementById('ov'); if (o) o.remove(); }
   function renderSheet() {
@@ -499,7 +711,7 @@
 
   // ---------- El carrito ----------
   function showCart() {
-    if (!items().length) { location.hash = ''; return; }
+    if (!items().length) { up(''); return; }
     barMode();
     // Con la cuenta: el sector de la dirección elegida en "Entregar en" (para el envío).
     var ca = me && curAddress();
@@ -558,7 +770,7 @@
 
   // ---------- Confirmar ----------
   function showCheckout() {
-    if (!items().length) { location.hash = ''; return; }
+    if (!items().length) { up(''); return; }
     barMode();
     if (!extra.pay) extra.pay = shop.methods[0] || '';
     // Con cuenta: su nombre y teléfono, y la dirección elegida en "Entregar en".
@@ -713,10 +925,16 @@
       mine.unshift({ code: r.code, number: r.number, at: Date.now() }); save('orders', mine.slice(0, 5));
       cart = {}; save('cart', cart); quote = null; sset('repetir.' + slug, null);
       if (!form.remember || me) save('form', { remember: form.remember, zone: form.zone });
-      var go = function () { busy = false; location.href = r.path; };
+      var go = function () { busy = false; toTrack(r.path); };
       if (newAddr) cli('POST', '/direcciones', { label: extra.saveLabel, address: form.address, reference: form.reference, zone: form.zone || '', lat: extra.lat, lng: extra.lng })
         .then(setMe, function () { }).then(go); else go();
     }, function (e) { busy = false; lastErr = e.message; renderCheckout(quote); });
+  }
+
+  /** Después de pedir: el seguimiento encima de la página del negocio (atrás no vuelve al carrito ni a confirmar, que ya se vaciaron). */
+  function toTrack(path) {
+    var m = st && mainD();
+    if (m != null) travel(m, { url: path, mode: 'push' }); else if (st) travel(st.f || st.d, { url: path, mode: 'replace' }); else location.href = path;
   }
 
   // ---------- Seguimiento ----------
@@ -724,7 +942,7 @@
     showNav(token ? 'pedidos' : 'inicio');
     var fetchIt = function () {
       return req('GET', '/p/' + encodeURIComponent(code)).then(function (s) { status = s; renderStatus(); if (s.done) clearInterval(pollTimer); },
-        function (e) { if (!status) app.innerHTML = '<div class="empty"><div style="font-size:44px">🧾</div><h2>' + esc(e.message) + '</h2><a class="btnl" href="' + T + esc(slug) + '">Ir a la tienda</a></div>'; });
+        function (e) { if (!status) app.innerHTML = '<div class="empty"><div style="font-size:44px">🧾</div><h2>' + esc(e.message) + '</h2><a class="btnl" href="' + T + esc(slug) + '" data-up="1">Ir a la tienda</a></div>'; });
     };
     app.innerHTML = '<div class="loading">Buscando tu pedido…</div>';
     fetchIt();
@@ -760,7 +978,7 @@
     app.innerHTML = header('Pedido #' + s.number, s.business, token ? '/pedidos#pedidos' : T + slug, s.done ? '' : '<span class="pill live">● En vivo</span>') +
       hero + courier + actsHtml + summary +
       (!s.done ? '<div class="mut sm center" style="margin-top:12px">Esta pantalla se actualiza sola.' + (token ? ' La encuentras en <a href="/pedidos#pedidos"><b>Mis pedidos</b></a>.' : ' Guárdala para ver cómo va.') + '</div>'
-        : '<a class="btn" href="' + T + esc(slug) + '">Hacer otro pedido</a>') + footer();
+        : '<a class="btn" href="' + T + esc(slug) + '" data-up="1">Hacer otro pedido</a>') + footer();
     dress('track');
   }
 
@@ -789,7 +1007,7 @@
       '<div class="card bigc payres ' + cls + '"><div class="ring">' + icon + '</div><b>' + esc(p.title) + '</b><div class="mut" style="font-size:14.5px;margin-top:4px">' + esc(p.message) + '</div></div>' +
       (ok ? '<a class="btn" href="' + esc(p.path) + '">Ver mi pedido</a>' : '') +
       (p.canRetry ? '<a class="btn" href="' + esc(p.retry) + '">💳 Intentar otra vez</a><a class="btnl" style="margin-top:10px" href="' + T + esc(slug) + '#pagar">Elegir otra forma de pago</a>' : '') +
-      (bad ? '<a class="btn" href="' + T + esc(slug) + '">Volver a la tienda</a>' : '') +
+      (bad ? '<a class="btn" href="' + T + esc(slug) + '" data-up="1">Volver a la tienda</a>' : '') +
       '<div class="mut sm center" style="margin-top:14px">🔒 Tu tarjeta la recibe el banco del negocio. Vitrina Pedidos y el negocio nunca ven sus números.</div>' + footer();
   }
 
@@ -812,6 +1030,7 @@
         '<h2>¿Para qué me sirve una cuenta?</h2><p>Con tu cuenta (correo y contraseña) guardas tus direcciones (Casa, Trabajo…), tus negocios favoritos (el ♡ arriba en la tienda), ves tus puntos y todos tus pedidos en <b>Mis pedidos</b>, con <b>🔁 Repetir</b>. Algunos negocios solo reciben pedidos de clientes con cuenta.</p>' +
         '<h2>¿Cómo sé cómo va?</h2><p>Después de pedir ves la hora en que llega (por ejemplo “Llega entre 4:50 – 5:05 p. m.”) y una barra con los pasos: Recibido, Preparando, En camino y Entregado. La pantalla se actualiza sola. También está en <b>Mis pedidos</b>.</p>' +
         '<h2>¿La instalo en mi celular?</h2><p>Sí, sin Play Store: en Android abre el menú ⋮ del navegador y toca <b>Instalar app</b> (o <b>Agregar a la pantalla principal</b>). En iPhone toca <b>Compartir</b> y después <b>Agregar a inicio</b>. Queda como una app con el ícono de Vitrina Pedidos.</p>' +
+        '<h2>¿Cómo salgo de la app?</h2><p>Pulsa <b>atrás</b> dos veces seguidas en Inicio, Buscar, Mis pedidos o Cuenta: la primera vez sale el aviso <b>Pulsa atrás otra vez para salir</b>. Dentro de la app, atrás te devuelve a la pantalla de antes y quedas donde estabas en la lista.</p>' +
         '<h2>Olvidé mi contraseña</h2><p>En <b>Cuenta → Entrar</b> toca <b>Olvidé mi contraseña</b>: te llega un código de 6 números al correo para poner otra.</p>' +
         '<h2>¿Por qué dice “aproximado”?</h2><p>Lo que se vende por libra se pesa al preparar: pides unas libras y pagas lo que pese de verdad. El negocio te dice el total final en la página de tu pedido.</p>' +
         '<h2>¿Otra pregunta?</h2><p>Escríbele al negocio por WhatsApp desde el botón 💬 de su página.</p>'],
@@ -869,9 +1088,9 @@
   }
   function afterLogin() {
     var back = sget('back'); sset('back', null);
-    if (me && !me.verified) { location.hash = 'verificar'; return; }
-    if (back) { location.href = back; return; }
-    if (location.hash === '#' || !location.hash) route(); else location.hash = '';
+    if (me && !me.verified) { goHash('verificar', /^#(entrar|crear|olvide)$/.test(location.hash) ? 'replace' : 'push'); return; }
+    if (back) { up(back); return; } // al paso de antes (la tienda, el carrito…), sin apilar otro
+    goTab('');
   }
   function doLogin(create) {
     if (busy) return;
@@ -993,7 +1212,7 @@
   /** "Entregar en": elegir otra dirección guardada (el directorio busca los que te llevan a ese sector). */
   function pickAddress() {
     var list = (me && me.addresses) || [];
-    if (!list.length) { location.hash = 'direccion/nueva'; return; }
+    if (!list.length) { goHash('direccion/nueva', 'push'); return; }
     var cur = curAddress();
     var o = document.createElement('div'); o.id = 'ov'; o.className = 'ov';
     o.innerHTML = '<div class="bg" data-a="sheetx"></div><div class="sheet"><div class="grab"></div><button class="x" data-a="sheetx" aria-label="Cerrar">✕</button><div class="st">¿Dónde te lo llevamos?</div>' +
@@ -1001,7 +1220,7 @@
         return '<button class="opt' + (cur && cur.id === a.id ? ' on' : '') + '" data-a="setaddr" data-id="' + a.id + '"><span class="rad"></span><span><b>' + esc(a.label) + '</b><div class="sm">' + esc(a.address) + '</div>' +
           (a.zone ? '<div class="mut sm">' + esc(a.zone) + '</div>' : '') + '</span></button>';
       }).join('') + '<a class="btnl" style="margin-top:12px" href="/pedidos#direcciones">Mis direcciones · agregar o cambiar</a></div>';
-    closeSheet(); document.body.appendChild(o);
+    closeSheet(); document.body.appendChild(o); sheetStep();
   }
   // ---------- Fase 3: el directorio (c2) ----------
   var CATS = [['COLMADO', 'Colmados'], ['SUPER', 'Súper'], ['PHARMACY', 'Farmacias'], ['HARDWARE', 'Ferreterías'], ['BAKERY', 'Panaderías']];
@@ -1046,8 +1265,11 @@
       '<label class="search">🔍<input id="bq" type="search" placeholder="Busca arroz, pollo, un negocio…" autocomplete="off"></label>' + catChips() +
       '<div id="bres"></div><div id="dres"></div>';
     var box = document.getElementById('bq');
+    var back = viewSaved; // volviendo a Buscar: con lo que estaba escrito
+    if (back && back.q) box.value = back.q;
     runSearch = function () {
-      var c = document.getElementById('cats'); if (c) c.outerHTML = catChips();
+      // La fila de categorías se vuelve a dibujar en el mismo sitio: si estaba corrida a la derecha, sigue así.
+      var c = document.getElementById('cats'); if (c) { var sl = c.scrollLeft; c.outerHTML = catChips(); var c2 = document.getElementById('cats'); if (c2) c2.scrollLeft = sl; }
       var q = box.value.trim();
       clearTimeout(searchTimer);
       searchTimer = setTimeout(function () {
@@ -1081,7 +1303,7 @@
       return rest.length ? cli('GET', '/negocios?enlaces=' + encodeURIComponent(rest.join(','))).then(function (more) { return list.concat(more); }) : list;
     }).then(function (list) { allMine = list; render(); }, function () { allMine = []; render(); });
     runSearch();
-    box.focus();
+    if (!back) box.focus();
   }
 
   // ---------- Mis pedidos ----------
@@ -1143,7 +1365,7 @@
         if (r.zone) { f.zone = r.zone; localStorage.setItem('vp.' + r.slug + '.form', JSON.stringify(f)); }
       } catch (e) { }
       sset('repetir.' + r.slug, { missing: r.missing, changed: r.changed });
-      location.href = T + r.slug + '#carrito';
+      goUrl(T + r.slug + '#carrito', 'push');
     }, function (e) { toast(e.message); });
   }
 
@@ -1247,19 +1469,20 @@
     if (a === 'add' || a === 'plus') { if (a === 'add') addOne(id); else setQty(id, (cart[id] || 0) + step(product(id))); after(); }
     else if (a === 'minus') { setQty(id, (cart[id] || 0) - step(product(id))); after(); }
     else if (a === 'sheet') openSheet(id);
-    else if (a === 'sheetx') closeSheet();
+    else if (a === 'sheetx') dismissSheet();
     else if (a === 'sq') { sheet.q = +t.getAttribute('data-v'); sheet.other = false; renderSheet(); }
     else if (a === 'sother') { sheet.other = true; renderSheet(); }
     else if (a === 'sminus' || a === 'splus') { var sp = product(sheet.id); sheet.q = Math.max(step(sp), Math.min(sp.max, sheet.q + (a === 'splus' ? step(sp) : -step(sp)))); renderSheet(); }
-    else if (a === 'sadd') { var had = cart[sheet.id] > 0; setQty(sheet.id, sheet.q); closeSheet(); after(); toast(had ? 'Listo: cambiado en el carrito' : 'Agregado al carrito'); }
-    else if (a === 'sdel') { setQty(sheet.id, 0); closeSheet(); after(); toast('Quitado del carrito'); }
-    else if (a === 'tab') { tab = t.getAttribute('data-t'); search = ''; showShop(); }
-    else if (a === 'go') { var h = t.getAttribute('data-h'); if (h.charAt(0) === '/') location.href = h; else { location.hash = h; } window.scrollTo(0, 0); }
+    else if (a === 'sadd') { var had = cart[sheet.id] > 0; setQty(sheet.id, sheet.q); dismissSheet(); after(); toast(had ? 'Listo: cambiado en el carrito' : 'Agregado al carrito'); }
+    else if (a === 'sdel') { setQty(sheet.id, 0); dismissSheet(); after(); toast('Quitado del carrito'); }
+    else if (a === 'tab') pickTab(t.getAttribute('data-t'));
+    else if (a === 'go') goUrl(t.getAttribute('data-h'), 'push');
+    else if (a === 'up') up(t.getAttribute('data-h'), !t.hasAttribute('data-s'));
     else if (a === 'miss') { extra.ifMissing = t.getAttribute('data-v'); renderCart(quote); }
     else if (a === 'pay') { keepFields(); extra.pay = t.getAttribute('data-v'); renderCheckout(quote); }
     else if (a === 'pts') { keepFields(); extra.usePoints = !extra.usePoints; renderCheckout(quote); }
-    else if (a === 'dcat') { dirState.cat = dirState.cat === t.getAttribute('data-v') ? '' : t.getAttribute('data-v'); if (location.hash === '#buscar') runSearch(); else loadDirectory(); }
-    else if (a === 'dopen') { dirState.open = !dirState.open; if (location.hash === '#buscar') runSearch(); else loadDirectory(); }
+    else if (a === 'dcat') { dirState.cat = dirState.cat === t.getAttribute('data-v') ? '' : t.getAttribute('data-v'); sset('dir', dirState); if (location.hash === '#buscar') runSearch(); else loadDirectory(); }
+    else if (a === 'dopen') { dirState.open = !dirState.open; sset('dir', dirState); if (location.hash === '#buscar') runSearch(); else loadDirectory(); }
     else if (a === 'rnc') {
       keepFields(); extra.rnc = !extra.rnc;
       var saved = gload('rnc', null); if (extra.rnc && saved && !extra.rncNum) { extra.rncNum = saved.num; extra.rncName = saved.name; }
@@ -1284,8 +1507,8 @@
     }
     // La app
     else if (a === 'pickaddr') pickAddress();
-    else if (a === 'setaddr') { gsave('addr', +id); closeSheet(); showHome(); }
-    else if (a === 'lmode') { lastErr = ''; location.hash = t.getAttribute('data-v'); }
+    else if (a === 'setaddr') { gsave('addr', +id); dismissSheet(); showHome(); }
+    else if (a === 'lmode') { lastErr = ''; goHash(t.getAttribute('data-v'), 'replace'); }
     else if (a === 'login') doLogin(false);
     else if (a === 'register') doLogin(true);
     else if (a === 'verify') {
@@ -1310,36 +1533,36 @@
     else if (a === 'rncsave') {
       var num = document.getElementById('rnc-num').value.trim(), nm = document.getElementById('rnc-name').value.trim();
       if (num.replace(/\D/g, '').length < 9) { toast('Revisa el RNC o la cédula'); return; }
-      gsave('rnc', { num: num, name: nm }); toast('Guardado en este celular'); location.hash = 'cuenta';
+      gsave('rnc', { num: num, name: nm }); toast('Guardado en este celular'); up('#cuenta');
     }
     else if (a === 'rncdel') { gsave('rnc', null); toast('Borrado'); showRnc(); }
-    else if (a === 'logout') cli('POST', '/salir').then(null, function () { }).then(function () { setSession('', null); gsave('addr', null); toast('Saliste de tu cuenta'); location.hash = ''; });
+    else if (a === 'logout') cli('POST', '/salir').then(null, function () { }).then(function () { setSession('', null); gsave('addr', null); toast('Saliste de tu cuenta'); goTab(''); });
     else if (a === 'delask') {
       var d = document.getElementById('del');
       d.innerHTML = '<div class="card danger-card"><div class="ct">¿Borrar tu cuenta?</div><p class="mut sm">Se borran tus datos, tus direcciones, tus favoritos y la lista de tus pedidos. No se puede deshacer. Cada negocio conserva los pedidos que le hiciste para su contabilidad.</p>' +
         field('d-pass', 'Tu contraseña', '', 'type="password" autocomplete="current-password" maxlength="128"') + '<button class="btn red" data-a="delete">Borrar mi cuenta</button></div>';
       d.scrollIntoView({ block: 'center' });
     }
-    else if (a === 'delete') cli('POST', '/borrar', { password: document.getElementById('d-pass').value }).then(function () { setSession('', null); gsave('addr', null); toast('Tu cuenta se borró'); location.hash = ''; }, function (er) { toast(er.message); });
+    else if (a === 'delete') cli('POST', '/borrar', { password: document.getElementById('d-pass').value }).then(function () { setSession('', null); gsave('addr', null); toast('Tu cuenta se borró'); goTab(''); }, function (er) { toast(er.message); });
     else if (a === 'alabel') { var v = t.getAttribute('data-v'); addrForm.label = v; showAddressForm(addrForm.key); }
     else if (a === 'aloc') locate(function (la, ln) { addrForm.lat = la; addrForm.lng = ln; showAddressForm(addrForm.key); });
     else if (a === 'anoloc') { addrForm.lat = null; addrForm.lng = null; showAddressForm(addrForm.key); }
     else if (a === 'asave') {
       var f = addrForm;
       cli('POST', '/direcciones', { id: f.id, label: f.label === 'Otra' ? 'Otra' : f.label, address: f.address, reference: f.reference, zone: f.zone, lat: f.lat, lng: f.lng })
-        .then(function (m) { setMe(m); addrForm = null; toast('Dirección guardada'); location.hash = 'direcciones'; }, function (er) { lastErr = er.message; showAddressForm(f.key); });
+        .then(function (m) { setMe(m); addrForm = null; toast('Dirección guardada'); up('#direcciones'); }, function (er) { lastErr = er.message; showAddressForm(f.key); });
     }
-    else if (a === 'adel') cli('DELETE', '/direcciones/' + addrForm.id).then(function (m) { setMe(m); addrForm = null; toast('Dirección borrada'); location.hash = 'direcciones'; }, function (er) { toast(er.message); });
+    else if (a === 'adel') cli('DELETE', '/direcciones/' + addrForm.id).then(function (m) { setMe(m); addrForm = null; toast('Dirección borrada'); up('#direcciones'); }, function (er) { toast(er.message); });
   });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && document.getElementById('ov')) dismissSheet(); });
   function toggleFav() {
-    if (!token) { sset('back', location.pathname); toast('Entra a tu cuenta para guardar tus favoritos'); location.href = '/pedidos#entrar'; return; }
+    if (!token) { sset('back', location.pathname); toast('Entra a tu cuenta para guardar tus favoritos'); goUrl('/pedidos#entrar', 'push'); return; }
     var on = !isFav(shop.slug);
     cli('POST', '/favoritos', { slug: shop.slug, on: on }).then(function (m) { setMe(m); toast(on ? 'Guardado en tus favoritos ♥' : 'Quitado de tus favoritos'); var b = app.querySelector('[data-a=fav]'); if (b) { b.textContent = on ? '♥' : '♡'; b.classList.toggle('on', on); } },
       function (er) { toast(er.message); });
   }
   function after() {
-    if (location.hash === '#carrito') { if (!items().length) { location.hash = ''; return; } getQuote().then(renderCart, function (e) { toast(e.message); }); }
+    if (location.hash === '#carrito') { if (!items().length) { up(''); return; } getQuote().then(renderCart, function (e) { toast(e.message); }); }
     else { renderGrid(); renderBar(); }
   }
   function locate(done) {
@@ -1348,8 +1571,8 @@
     navigator.geolocation.getCurrentPosition(function (p) { extra.lat = p.coords.latitude; extra.lng = p.coords.longitude; done(p.coords.latitude, p.coords.longitude); toast('Ubicación lista'); },
       function () { toast('No se pudo: dale permiso de ubicación al navegador o escribe una buena referencia'); }, { enableHighAccuracy: true, timeout: 15000 });
   }
-  window.addEventListener('hashchange', route);
   // Con la sesión abierta, los datos de la cuenta se refrescan al abrir (favoritos y direcciones al día).
-  if (token && !inApp) refreshMe().then(function () { if (shop && !location.hash && !(parts[2])) showShop(); });
-  route();
+  if (token && !inApp) refreshMe().then(function () { if (shop && !location.hash && !(parts[2])) keepPlace(showShop); });
+  navInit();
+  if (!pending()) route();
 })();
