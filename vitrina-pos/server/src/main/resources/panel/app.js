@@ -41,7 +41,7 @@ const WD = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "S�
 
 let businesses = [], plans = [];
 /** Lo que se carga aparte (Inicio, el menú Más y los números del menú). */
-const S = { home: null, vig: null, backups: null, bill: null, errors: null, tab: "inicio", path: "", stack: [], dirty: null };
+const S = { home: null, vig: null, backups: null, bill: null, errors: null, seasons: null, tab: "inicio", path: "", stack: [], dirty: null };
 let query = "", filter = "all", plansKind = "GENERAL", actFilter = "all", errFilter = false, verSel = null, installEvent = null;
 
 // ---------- utilidades ----------
@@ -200,10 +200,11 @@ const ROUTES = [
   [/^errores$/, () => renderErrors(), "errores"],
   [/^error\/(.+)$/, (fp) => renderError(fp), "errores"],
   [/^versiones$/, () => renderVersions(), "versiones"],
+  [/^temporadas$/, () => renderSeasons(), "temporadas"],
   [/^actividad$/, () => renderActivity(), "actividad"],
   [/^ajustes$/, () => renderSettings(), "ajustes"],
 ];
-const MORE = ["vigilancia", "copias", "errores", "versiones", "actividad", "ajustes"];
+const MORE = ["temporadas", "vigilancia", "copias", "errores", "versiones", "actividad", "ajustes"];
 
 function route() {
   const path = decodeURIComponent(location.hash.replace(/^#\/?/, "")) || "inicio";
@@ -232,7 +233,8 @@ function renderNav() {
   const main = [["inicio", "🏠", "Inicio"], ["negocios", "🏪", "Negocios"], ["cobros", "💳", "Cobros", pay], ["planes", "📦", "Planes"]];
   const server = [["vigilancia", "🩺", "Vigilancia", probs], ["copias", "💾", "Copias"], ["errores", "🐞", "Errores", errs], ["versiones", "📲", "Versiones"], ["actividad", "🕑", "Actividad"], ["ajustes", "⚙️", "Ajustes"]];
   const si = ([k, i, t, n]) => `<a class="si ${S.tab === k ? "on" : ""}" href="#/${k}" ${S.tab === k ? 'aria-current="page"' : ""}><span aria-hidden="true">${i}</span>${t}${n ? `<span class="chip ${k === "cobros" ? "cb" : "cr"}">${n}</span>` : ""}</a>`;
-  $("side-nav").innerHTML = main.map(si).join("") + `<div class="sep">Servidor</div>` + server.map(si).join("");
+  const apps = [["temporadas", "🎄", "Temporadas"]];
+  $("side-nav").innerHTML = main.map(si).join("") + `<div class="sep">Apps</div>` + apps.map(si).join("") + `<div class="sep">Servidor</div>` + server.map(si).join("");
   const more = MORE.includes(S.tab);
   $("bnav").innerHTML = main.map(([k, i, t, n]) => `<button type="button" class="${S.tab === k ? "on" : ""}" data-go="${k}" ${S.tab === k ? 'aria-current="page"' : ""}><span aria-hidden="true">${i}</span>${t}${n ? `<i>${n}</i>` : ""}</button>`).join("")
     + `<button type="button" class="${more ? "on" : ""}" id="nav-more" aria-haspopup="dialog"><span aria-hidden="true">☰</span>Más${probs + errs ? `<i style="background:var(--r)">${probs + errs}</i>` : ""}</button>`;
@@ -265,6 +267,7 @@ function fillSheet() {
   const probs = S.vig?.health.problems.length, errs = S.errors?.length, bk = backupProblems();
   const tile = (k, i, t, chip) => `<button type="button" data-go="${k}"><span aria-hidden="true">${i}</span>${t}${chip || ""}</button>`;
   $("sheet-tiles").innerHTML = [
+    tile("temporadas", "🎄", "Temporadas"),
     tile("vigilancia", "🩺", "Vigilancia", S.vig ? (probs ? `<span class="chip cw">${plural(probs, "aviso", "avisos")}</span>` : `<span class="chip cg">Todo bien</span>`) : ""),
     tile("copias", "💾", "Copias", S.backups ? (bk.length ? `<span class="chip cw">Revisar</span>` : `<span class="chip cg">${esc(S.backups.lastRun ? hm(S.backups.lastRun) : "—")}</span>`) : ""),
     tile("errores", "🐞", "Errores", S.errors ? `<span class="chip ${errs ? "cr" : "cm"}">${errs}</span>` : ""),
@@ -1300,6 +1303,231 @@ async function renderVersions() {
   document.querySelectorAll("[data-ver]").forEach((x) => x.addEventListener("click", () => { verSel = verSel === x.dataset.ver ? null : x.dataset.ver; renderVersions(); }));
 }
 
+// ---------- Temporadas ----------
+// Diseños para fechas especiales (Navidad, Semana Santa, Día de las Madres…). Cada una tiene su desde y su hasta, y se
+// quita sola al terminar el día de fin (hora de RD). La vista previa es el carrito de la caja (opción B aprobada):
+// el ticket con el corte de serrucho, el talón del total con el degradado y el botón Cobrar del color de la temporada.
+let seasonEdit = null;
+const SEASON_WHERE = { pos: "🛒 Caja de Vitrina POS: el carrito", pedidos: "🛍️ Vitrina Pedidos" };
+const rdDay = (iso) => { if (!iso) return "—"; const [y, m, d] = iso.split("-").map(Number); return `${d} ${MON[m - 1]} ${y}`; };
+const rdDayShort = (iso) => { if (!iso) return "—"; const [, m, d] = iso.split("-").map(Number); return `${d} ${MON[m - 1]}`; };
+const rdRange = (a, b) => { const [ya, ma] = a.split("-").map(Number), [yb, mb] = b.split("-").map(Number);
+  return ya === yb && ma === mb ? `${+a.slice(8)} → ${rdDay(b)}` : ya === yb ? `${rdDayShort(a)} → ${rdDay(b)}` : `${rdDay(a)} → ${rdDay(b)}`; };
+const addDaysIso = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+// Colores de "Crear la mía": los mismos que pone el servidor (Seasons.resolve), para ver la vista previa al momento.
+const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const rgbHex = (r) => "#" + r.map((v) => Math.max(0, Math.min(255, Math.trunc(v))).toString(16).padStart(2, "0")).join("").toUpperCase();
+const mixHex = (a, b, t) => { const x = hexRgb(a), y = hexRgb(b); return rgbHex(x.map((v, i) => v + (y[i] - v) * t)); };
+const lum = (h) => { const c = hexRgb(h).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+const readable = (h) => { let c = h; for (let i = 0; i < 20 && 1.05 / (lum(c) + 0.05) < 3; i++) c = mixHex(c, "#000000", 0.08); return c; };
+const okHex = (h) => /^#[0-9A-Fa-f]{6}$/.test(h || "");
+function customInfo(e) {
+  const c1 = readable(okHex(e.color1) ? e.color1.toUpperCase() : "#0E7C6B");
+  const c2 = readable(okHex(e.color2) ? e.color2.toUpperCase() : mixHex(c1, "#FFFFFF", 0.25));
+  const b1 = mixHex(c1, "#000000", 0.18);
+  const img = e.image || (e.hasImage && !e.removeImage ? e.imageUrl : "");
+  return { template: "mia", name: e.name || "Temporada especial", icon: e.emoji || "⭐", bg1: c1, bg2: c2, border: mixHex(c2, "#FFFFFF", 0.55), btn1: b1, btn2: c1,
+    frame: c1, talon1: c1, talon2: c2, button1: b1, button2: c1, buttonInk: lum(c1) > 0.36 ? "#1F1A10" : "#FFFFFF",
+    particle: "sparks", particleColor: "#FFFFFF", corner: img ? "image" : "emoji", emoji: e.emoji || "", image: img, message: e.message || "", bow: false };
+}
+
+// ---------- Dibujos (suaves, no tapan nada) ----------
+function seasonParticles(kind, color, n) {
+  if (!kind) return "";
+  const ch = kind === "snow" ? "✻" : kind === "hearts" ? "♥" : "✦";
+  let out = "";
+  for (let i = 0; i < n; i++) {
+    const r = (k) => { const v = Math.sin(i * 12.9898 + k * 78.233 + n) * 43758.5453; return v - Math.floor(v); };
+    out += `<text x="${(r(1) * 100).toFixed(1)}%" y="${(8 + r(2) * 88).toFixed(1)}%" font-size="${(7 + r(3) * 6).toFixed(0)}" fill="${color}" opacity="${kind === "sparks" ? 0.35 : 0.22}">${ch}</text>`;
+  }
+  return `<svg class="tp-pt" aria-hidden="true">${out}</svg>`;
+}
+const SEASON_BRANCH = (w) => `<svg class="tp-br" width="${w}" height="${Math.round(w * 0.62)}" viewBox="0 0 150 93" aria-hidden="true">
+  <path d="M150 6 C110 10 80 4 40 16" stroke="#2E6B3A" stroke-width="4" fill="none"/>
+  ${[...Array(11)].map((_, i) => { const x = 148 - i * 10.5, y = 6 + i * 0.9; return `<path d="M${x} ${y} l-7 -6 M${x} ${y} l-6 7 M${x} ${y} l-9 1" stroke="#3E8A4B" stroke-width="2.2" stroke-linecap="round"/>`; }).join("")}
+  <line x1="118" y1="8" x2="118" y2="40" stroke="#E9C46A" stroke-width="1"/><circle cx="118" cy="46" r="7" fill="#C1272D"/><circle cx="116" cy="44" r="2" fill="#fff" opacity=".6"/>
+  <line x1="88" y1="9" x2="88" y2="28" stroke="#E9C46A" stroke-width="1"/><circle cx="88" cy="33" r="5.5" fill="#E9C46A"/><circle cx="86.5" cy="31.5" r="1.6" fill="#fff" opacity=".7"/>
+  <line x1="62" y1="12" x2="62" y2="52" stroke="#E9C46A" stroke-width="1"/><circle cx="62" cy="58" r="6" fill="#C1272D"/><circle cx="60.5" cy="56.5" r="1.8" fill="#fff" opacity=".6"/></svg>`;
+const SEASON_BOW = `<svg class="tp-bow" width="30" height="23" viewBox="0 0 34 26" aria-hidden="true"><path d="M17 13 C8 2 1 6 3 12 C5 18 12 16 17 13 Z" fill="#E9C46A"/><path d="M17 13 C26 2 33 6 31 12 C29 18 22 16 17 13 Z" fill="#E9C46A"/><path d="M15 13 l-5 12 l4 -2 l3 3 Z M19 13 l5 12 l-4 -2 l-3 3 Z" fill="#D4A63E"/><circle cx="17" cy="13" r="3.2" fill="#C99A2E"/></svg>`;
+function seasonCorner(i, w = 120) {
+  if (i.corner === "branch") return SEASON_BRANCH(w);
+  if (i.corner === "flag") return `<span class="tp-flag" aria-hidden="true"></span>`;
+  if (i.corner === "badge") return `<span class="tp-badge" aria-hidden="true">OFERTAS</span>`;
+  if (i.corner === "image" && i.image) return `<img class="tp-img" src="${esc(i.image)}" alt="">`;
+  return i.emoji ? `<span class="tp-emo" aria-hidden="true">${esc(i.emoji)}</span>` : "";
+}
+
+/**
+ * El carrito de la caja con la temporada (como en Vitrina POS). [full]: con "Venta actual" y el ticket de los productos;
+ * si no, solo el total y el botón Cobrar.
+ */
+function seasonCart(i, full = true) {
+  const vars = `--f:${i.frame};--t1:${i.talon1};--t2:${i.talon2};--b1:${i.button1};--b2:${i.button2};--bi:${i.buttonInk}`;
+  const ln = (q, n, sub, t) => `<div class="tp-ln"><span class="q">${q}×</span><span class="n">${n}${sub ? `<small>${sub}</small>` : ""}</span><span class="d"></span><b>${t}</b></div>`;
+  return `<div class="tp-cart ${full ? "" : "mini"} k-${esc(i.corner)}" style="${vars}">${seasonCorner(i, full ? 120 : 104)}
+    ${full ? `<div class="tp-hd"><b>Venta actual</b><span>👤 Consumidor final</span></div>
+    <div class="tp-tk"><div class="tp-paper">${ln(2, "Audífonos Bluetooth", "RD$1,250 c/u", "2,500.00")}${ln(1, "Reloj inteligente", "", "350.00")}</div><div class="tp-zzb"></div></div>` : ""}
+    <div class="tp-tk tp-tl"><div class="tp-zzt"></div><div class="tp-talon">${seasonParticles(i.particle, i.particleColor, full ? 9 : 7)}
+      <div class="tp-kv"><span>Subtotal</span><span>RD$2,850.00</span></div><div class="tp-kv"><span>ITBIS incluido</span><span>RD$434.75</span></div>
+      <div class="tp-dash"></div><div class="tp-tot"><b>Total</b><b>RD$2,850.00</b></div></div></div>
+    <div class="tp-cobrar">${i.bow ? SEASON_BOW : ""}Cobrar RD$2,850.00</div>
+    ${i.message ? `<div class="tp-msg">“${esc(i.message)}”</div>` : ""}</div>`;
+}
+const seasonSwatch = (i) => `<span class="tp-sw" style="background:linear-gradient(135deg,${i.talon1},${i.talon2});border-color:${i.border}" aria-hidden="true"></span>`;
+const seasonWhere = (x) => [x.pos ? "🛒 Caja (Vender)" : "", x.pedidos ? "🛍️ Vitrina Pedidos" : ""].filter(Boolean);
+
+async function renderSeasons() {
+  setTop({ back: "inicio", title: "Temporadas", sub: "Diseños para fechas especiales" });
+  loading();
+  let v;
+  try { v = await api("/temporadas"); } catch (err) { return failed(err); }
+  if (S.path !== "temporadas") return;
+  S.seasons = v;
+  drawSeasons();
+}
+
+function drawSeasons() {
+  const v = S.seasons;
+  const a = v.active;
+  const editing = !!seasonEdit;
+  const list = `
+    <div class="tp-intro"><p class="mu">Decora Vitrina POS y Vitrina Pedidos en fechas especiales. <b>Cada una se quita sola</b> el día que pongas, aunque se te olvide.</p>
+      <button class="btn" type="button" id="ts-new">+ Programar temporada</button></div>
+    ${a ? `<div class="cd tp-now">
+      <div class="fx" style="justify-content:flex-start"><span class="chip cg">● AHORA</span><span class="mu small">Se ve en ${plural(v.businesses, "negocio", "negocios")} con la caja de Vitrina POS (cada negocio la puede apagar)</span></div>
+      <div class="tp-nowrow"><div class="tp-nowprev">${seasonCart(a.info, false)}</div>
+        <div class="tp-nowtx"><div class="big">${esc(a.icon)} ${esc(a.name)}</div>
+          <div>${esc(rdDay(a.startsOn))} → <b>${esc(rdDay(a.endsOn))}</b></div>
+          <div class="mu small">⏳ Se quita sola ${a.daysLeft === 0 ? "<b class='w'>esta noche</b>" : `en <b class="w">${plural(a.daysLeft, "día", "días")}</b>`} (${esc(rdDayShort(a.endsOn))}, 11:59 p. m.)</div>
+          <div class="tp-chips">${seasonWhere(a).map((t) => `<span class="chip cm">${t}</span>`).join("")}</div>
+          ${a.info.message ? `<div class="mu" style="margin-top:6px">Mensaje: <b style="color:var(--ink)">“${esc(a.info.message)}”</b></div>` : ""}
+          <div class="tp-acts"><button class="btn2 sm" type="button" data-ts-edit="${a.id}">✏️ Editar</button><button class="btn2 sm" type="button" data-ts-see="${a.id}">👁 Ver cómo se ve</button><button class="btn2 sm danger" type="button" data-ts-off="${a.id}">Quitar ya</button></div>
+        </div></div></div>`
+      : `<div class="cd"><p class="empty" style="padding:4px 2px">Ahora no hay ninguna temporada puesta: la caja se ve como siempre.</p></div>`}
+    <div class="h">Programadas <span>· se ponen y se quitan solas</span></div>
+    <div class="cd ls">${v.scheduled.length ? v.scheduled.map((x) => `<div class="it">${seasonSwatch(x.info)}<span class="t"><b>${esc(x.icon)} ${esc(x.name)}</b><small>${esc(rdRange(x.startsOn, x.endsOn))} · ${seasonWhere(x).join(" · ")}</small></span>
+        <span class="chip cb mobh">Programada</span><button class="btn2 sm" type="button" data-ts-edit="${x.id}">Editar</button></div>`).join("")
+      : `<p class="empty">No hay ninguna programada. Usa las sugerencias de abajo o “Programar temporada”.</p>`}</div>
+    <div class="h">💡 Sugerencias del calendario <span>· fechas de RD que todavía no programas</span></div>
+    <div class="cd ls">${v.suggestions.length ? v.suggestions.map((x, k) => `<div class="it">${seasonSwatch(x.info)}<span class="t"><b>${esc(x.icon)} ${esc(x.name)}</b><small>${esc(rdRange(x.startsOn, x.endsOn))}</small></span>
+        <button class="btn2 sm ok" type="button" data-ts-sug="${k}">+ Programar</button></div>`).join("")
+      : `<p class="empty">Ya programaste todas las fechas que vienen.</p>`}</div>
+    <p class="note">Las fechas son de República Dominicana: cada temporada se pone a las 12:00 a. m. del día de inicio y se quita a las 11:59 p. m. del día de fin. Dos temporadas no pueden cruzarse.</p>`;
+  $("view").innerHTML = editing ? (isDesk() ? `<div class="tp-grid"><div>${list}</div><div class="cd tp-ed" id="ts-ed"></div></div>` : `<div class="cd tp-ed" id="ts-ed"></div>`) : `<div class="narrow2">${list}</div>`;
+  if (editing) drawSeasonEditor();
+  $("ts-new")?.addEventListener("click", () => openSeasonEditor(null));
+  document.querySelectorAll("[data-ts-edit]").forEach((b) => b.addEventListener("click", () => openSeasonEditor(+b.dataset.tsEdit)));
+  document.querySelectorAll("[data-ts-sug]").forEach((b) => b.addEventListener("click", () => {
+    const x = v.suggestions[+b.dataset.tsSug];
+    openSeasonEditor(null, { template: x.template, startsOn: x.startsOn, endsOn: x.endsOn, message: x.message });
+  }));
+  document.querySelectorAll("[data-ts-see]").forEach((b) => b.addEventListener("click", () => {
+    const x = [v.active, ...v.scheduled].find((s) => s && s.id === +b.dataset.tsSee);
+    if (x) modal(`<h2>${esc(x.icon)} ${esc(x.name)}</h2><p class="mu">Así se ve el carrito en la caja de Vitrina POS (en tema claro). Fuera de las fechas, la caja se ve como siempre.</p>
+      <div class="tp-see">${seasonCart(x.info, true)}</div><div class="end"><button class="btn" data-close>Entendido</button></div>`);
+  }));
+  document.querySelectorAll("[data-ts-off]").forEach((b) => b.addEventListener("click", async () => {
+    if (!(await ask("¿Quitar la temporada ya?", "La caja y Vitrina Pedidos vuelven a verse como siempre en unos minutos. Puedes programarla otra vez cuando quieras.", "Quitar ya", true))) return;
+    try { S.seasons = await post(`/temporadas/${b.dataset.tsOff}/quitar`); toast("Listo: la temporada se quitó"); drawSeasons(); } catch (err) { toast(err.message); }
+  }));
+}
+
+function openSeasonEditor(id, preset) {
+  const v = S.seasons;
+  const x = id ? [v.active, ...v.scheduled].find((s) => s && s.id === id) : null;
+  const today = v.today;
+  if (x) seasonEdit = { id: x.id, template: x.template, startsOn: x.startsOn, endsOn: x.endsOn, message: x.message, pos: x.pos, pedidos: x.pedidos,
+    color1: x.color1 || "#0E7C6B", color2: x.color2 || "", emoji: x.emoji, name: x.customName, hasImage: x.hasImage, imageUrl: x.info.image, image: null, removeImage: false };
+  else {
+    const t = v.templates[0];
+    seasonEdit = { id: null, template: t.key, startsOn: today, endsOn: addDaysIso(today, 7), message: "", pos: true, pedidos: true,
+      color1: "#0E7C6B", color2: "#3CCFA3", emoji: "⭐", name: "", hasImage: false, imageUrl: "", image: null, removeImage: false, ...(preset || {}) };
+    if (!preset) { const sug = v.suggestions.find((s) => s.template === t.key); if (sug) Object.assign(seasonEdit, { startsOn: sug.startsOn, endsOn: sug.endsOn }); }
+  }
+  drawSeasons();
+  setTimeout(() => (isDesk() ? $("ts-ed") : $("view"))?.scrollIntoView({ block: "start", behavior: "smooth" }), 30);
+}
+
+function seasonEditInfo() {
+  const e = seasonEdit;
+  if (e.template === "mia") return customInfo(e);
+  const t = S.seasons.templates.find((k) => k.key === e.template);
+  return { ...t.info, message: e.message.trim() || t.info.message };
+}
+
+function drawSeasonEditor() {
+  const e = seasonEdit, v = S.seasons;
+  const tiles = v.templates.map((t) => `<button type="button" class="tp-tpl ${e.template === t.key ? "on" : ""}" data-tpl="${t.key}" aria-pressed="${e.template === t.key}">
+      <span style="background:linear-gradient(135deg,${t.info.talon1},${t.info.talon2});border-color:${t.info.border}"></span>${esc(t.name)}<small>${esc(t.suggested)}</small></button>`).join("")
+    + `<button type="button" class="tp-tpl ${e.template === "mia" ? "on" : ""}" data-tpl="mia" aria-pressed="${e.template === "mia"}"><span class="mine">🎨</span>Crear la mía<small>tus colores</small></button>`;
+  const mine = e.template === "mia" ? `<div class="tp-mine">
+      <label for="ts-name">Nombre (para ti)</label><input id="ts-name" maxlength="40" placeholder="Ej.: Aniversario del negocio" value="${esc(e.name)}">
+      <div class="row2"><div><label for="ts-c1">Color principal</label><input id="ts-c1" type="color" value="${esc(okHex(e.color1) ? e.color1 : "#0E7C6B")}"></div>
+        <div><label for="ts-c2">Segundo color</label><input id="ts-c2" type="color" value="${esc(okHex(e.color2) ? e.color2 : "#3CCFA3")}"></div></div>
+      <div class="row2"><div><label for="ts-emo">Adorno (un emoji)</label><input id="ts-emo" maxlength="8" placeholder="🎂" value="${esc(e.emoji)}"></div>
+        <div><label for="ts-img">O una imagen PNG (300 KB)</label><input id="ts-img" type="file" accept="image/png"></div></div>
+      ${e.image || (e.hasImage && !e.removeImage) ? `<button class="linkbtn" type="button" id="ts-noimg" style="margin-top:8px">Quitar la imagen (usar el emoji)</button>` : ""}
+      <p class="note">Vitrina cuida que el texto se lea: si un color es muy claro, lo oscurece un poco. El adorno va en una esquina, sin tapar nada.</p></div>` : "";
+  $("ts-ed").innerHTML = `<div class="fx"><h2 class="tp-edt">${e.id ? "Cambiar temporada" : "Programar temporada"}</h2><button class="back" type="button" id="ts-x" aria-label="Cerrar" style="margin:0">✕</button></div>
+    <label>Plantilla</label><div class="tp-tpls">${tiles}</div>${mine}
+    <div class="row2"><div><label for="ts-from">Desde</label><input id="ts-from" type="date" value="${esc(e.startsOn)}" min="${esc(v.today)}"></div>
+      <div><label for="ts-to">Hasta</label><input id="ts-to" type="date" value="${esc(e.endsOn)}" min="${esc(v.today)}"></div></div>
+    <p class="note" id="ts-off"></p>
+    <label for="ts-msg">Mensaje corto (opcional)</label><input id="ts-msg" maxlength="60" placeholder="${esc(e.template === "mia" ? "Ej.: ¡Gracias por 10 años!" : (v.templates.find((t) => t.key === e.template)?.info.message || ""))}" value="${esc(e.message)}">
+    <label>Dónde se ve</label>
+    <div class="tp-where">${Object.entries(SEASON_WHERE).map(([k, t]) => `<label class="check"><input type="checkbox" id="ts-${k}" ${e[k] ? "checked" : ""}>${t}</label>`).join("")}</div>
+    <p class="note" style="margin-top:2px">En Vitrina Pedidos el diseño sale cuando esté listo su nuevo diseño. Cada negocio puede apagar el de su caja en Configuración → Ventas.</p>
+    <label>Así se verá</label><div id="ts-prev" class="tp-prev"></div>
+    <div class="tp-end"><button class="btn2" type="button" id="ts-cancel">Cancelar</button><button class="btn" type="button" id="ts-save">Guardar</button></div>`;
+  const refresh = () => {
+    $("ts-prev").innerHTML = seasonCart(seasonEditInfo(), true);
+    const to = seasonEdit.endsOn;
+    $("ts-off").innerHTML = to ? `⏳ Se quita sola el <b style="color:var(--ink)">${esc(rdDayShort(to))} a las 11:59 p. m.</b> aunque se te olvide.` : "";
+  };
+  refresh();
+  const close = () => { seasonEdit = null; drawSeasons(); };
+  $("ts-x").addEventListener("click", close);
+  $("ts-cancel").addEventListener("click", close);
+  document.querySelectorAll("[data-tpl]").forEach((b) => b.addEventListener("click", () => {
+    const k = b.dataset.tpl;
+    if (k === seasonEdit.template) return;
+    seasonEdit.template = k;
+    // Una plantilla nueva sin fechas cambiadas a mano: las sugeridas del calendario.
+    const sug = v.templates.find((t) => t.key === k);
+    if (!seasonEdit.id && sug) { seasonEdit.startsOn = sug.info.startsOn < v.today ? v.today : sug.info.startsOn; seasonEdit.endsOn = sug.info.endsOn; }
+    drawSeasonEditor();
+  }));
+  const bind = (id, key, f = (x) => x) => $(id)?.addEventListener("input", (ev) => { seasonEdit[key] = f(ev.target.value); refresh(); });
+  bind("ts-from", "startsOn"); bind("ts-to", "endsOn"); bind("ts-msg", "message"); bind("ts-name", "name"); bind("ts-c1", "color1"); bind("ts-c2", "color2"); bind("ts-emo", "emoji", (x) => x.trim());
+  for (const k of Object.keys(SEASON_WHERE)) $("ts-" + k).addEventListener("change", (ev) => { seasonEdit[k] = ev.target.checked; });
+  $("ts-noimg")?.addEventListener("click", () => { seasonEdit.image = null; seasonEdit.removeImage = true; drawSeasonEditor(); });
+  $("ts-img")?.addEventListener("change", (ev) => {
+    const f = ev.target.files[0];
+    if (!f) return;
+    if (f.type !== "image/png") { toast("La imagen tiene que ser PNG"); ev.target.value = ""; return; }
+    if (f.size > 300 * 1024) { toast("La imagen pesa más de 300 KB: usa una más pequeña"); ev.target.value = ""; return; }
+    const r = new FileReader();
+    r.onload = () => { seasonEdit.image = r.result; seasonEdit.removeImage = false; drawSeasonEditor(); };
+    r.readAsDataURL(f);
+  });
+  $("ts-save").addEventListener("click", async () => {
+    const x = seasonEdit;
+    if (!x.startsOn || !x.endsOn) return toast("Elige desde y hasta qué día");
+    if (x.endsOn < x.startsOn) return toast("El día de fin tiene que ser el mismo día de inicio o después");
+    if (!x.pos && !x.pedidos) return toast("Elige dónde se ve");
+    const body = { template: x.template, startsOn: x.startsOn, endsOn: x.endsOn, message: x.message.trim(), pos: x.pos, pedidos: x.pedidos };
+    if (x.template === "mia") Object.assign(body, { color1: x.color1, color2: x.color2, emoji: x.emoji, name: x.name.trim(), image: x.image || null, removeImage: x.removeImage });
+    $("ts-save").disabled = true;
+    try {
+      S.seasons = await post(x.id ? `/temporadas/${x.id}` : "/temporadas", body);
+      seasonEdit = null;
+      toast(`Guardado: se pone el ${rdDayShort(body.startsOn)} y se quita sola el ${rdDayShort(body.endsOn)}`);
+      drawSeasons();
+    } catch (err) { toast(err.message); const b = $("ts-save"); if (b) b.disabled = false; }
+  });
+}
+
 // ---------- Actividad ----------
 const ACT_BG = { "💵": "cg", "✅": "cg", "⛔": "cr", "✖️": "cr", "🗑️": "cr", "📵": "cr", "📏": "cw", "⏳": "cw", "🧩": "cp", "🏷️": "cb", "📦": "cb", "✏️": "cb", "🔁": "cb", "⚙️": "cm", "💾": "cm", "🔔": "cm", "🔑": "cw", "♻️": "cw", "⬇️": "cm", "✉️": "cb" };
 async function renderActivity() {
@@ -1345,7 +1573,7 @@ function renderSettings() {
 
 // Al pasar de celular a computadora (o al revés) se acomoda Inicio.
 let wasDesk = isDesk();
-window.addEventListener("resize", () => { if (isDesk() !== wasDesk) { wasDesk = isDesk(); if (S.path === "inicio" && !$("app").classList.contains("hidden")) renderHome(); } });
+window.addEventListener("resize", () => { if (isDesk() !== wasDesk) { wasDesk = isDesk(); if (S.path === "inicio" && !$("app").classList.contains("hidden")) renderHome(); if (S.path === "temporadas" && S.seasons && !$("app").classList.contains("hidden")) drawSeasons(); } });
 
 // ---------- arranque ----------
 (async () => {

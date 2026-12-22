@@ -4,7 +4,7 @@
 "use strict";
 const VERSION = "{{VERSION}}";
 // REV: se sube al cambiar los archivos del panel sin cambiar la versión (así el panel instalado toma lo nuevo).
-const REV = 3;
+const REV = 4;
 const CACHE = "panel-vitrina-" + VERSION + "." + REV;
 const SHELL = ["/panel/", "/panel/app.css?v=" + VERSION, "/panel/app.js?v=" + VERSION, "/panel/manifest.webmanifest",
   "/panel/icon-192.png?v=" + VERSION, "/panel/icon-512.png?v=" + VERSION, "/panel/nunito-sans.woff2"];

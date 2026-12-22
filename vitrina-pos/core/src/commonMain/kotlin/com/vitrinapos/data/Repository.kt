@@ -4549,6 +4549,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         "fiscalCertCopies" -> "copias del certificado en los equipos"
         "payAutoMembers" -> "cobrar membresías solas"
         "shareCatalog" -> "compartir productos con el catálogo Vitrina"
+        "seasonDesigns" -> "diseños de temporada en la caja"
         "ticketDesign" -> "diseño del ticket"; "ticketQrLink" -> "enlace del QR del ticket"; "ticketLogo" -> "logo en el ticket"; "ticketBarcode" -> "código de barras en el ticket"
         "ordersOn" -> "vender y cobrar en caja"; "orderReserve" -> "apartar la mercancía del pedido"; "orderExpiry" -> "vencimiento de los pedidos"
         "orderPrices" -> "la caja puede cambiar precios"; "orderDispatch" -> "despacho de pedidos"; "orderTvCall" -> "llamar el pedido en la TV"

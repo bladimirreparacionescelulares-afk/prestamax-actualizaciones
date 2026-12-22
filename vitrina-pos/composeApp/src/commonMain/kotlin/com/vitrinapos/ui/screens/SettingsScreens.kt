@@ -430,6 +430,10 @@ fun SettingsScreen(section: String? = null) {
                     "Descuento máximo sin autorización (%)", keyboard = KeyboardType.Number)
                 SwitchRow("El administrador puede vender sin existencias", "Apagado: nadie vende más de lo que hay en stock. A otros usuarios se les da el permiso en Configuración → Usuarios y PIN", d.adminNoStock) { d = d.copy(adminNoStock = it) }
                 Text("Vender sin stock o cambiar precios se permite por usuario en Configuración → Usuarios y PIN.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                // Temporadas: el carrito de Vender se viste en fechas especiales (lo programa Vitrina POS y se quita solo).
+                SectionTitle("Diseños de temporada")
+                SwitchRow("Diseños de temporada en la caja", "Los programa Vitrina en fechas especiales (Navidad, Día de las Madres…) y se quitan solos",
+                    d.seasonDesigns) { d = d.copy(seasonDesigns = it) }
             }
             "catalogo" -> {
                 SwitchRow("Compartir mis productos nuevos con el catálogo Vitrina (solo código, nombre y foto; nunca precios)",

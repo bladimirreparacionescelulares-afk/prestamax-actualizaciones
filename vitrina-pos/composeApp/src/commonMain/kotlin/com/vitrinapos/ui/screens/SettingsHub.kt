@@ -103,9 +103,9 @@ internal fun settingsEntries(quotes: Boolean = true): List<SettingsEntry> = list
     SettingsEntry("impuestos", Icons.Rounded.Percent, Color(0xFF2E7D32), "Impuestos y moneda", "El impuesto y la moneda de los precios", SETTINGS_GROUPS[0],
         "itbis impuesto moneda precio incluye tasa") { s -> s.settingsNow.let { "${it.taxName} ${it.taxRate.toString().removeSuffix(".0")} % · ${it.currencySymbol}" } },
     if (quotes) SettingsEntry("ventas", Icons.Rounded.ShoppingCart, Color(0xFF1565C0), "Ventas y cotizaciones", "Reglas de venta y validez de las cotizaciones", SETTINGS_GROUPS[0],
-        "descuento caja abierta existencias stock cotizacion condiciones validez") { "Reglas de venta, descuentos, validez" }
+        "descuento caja abierta existencias stock cotizacion condiciones validez temporada navidad diseño adorno") { "Reglas de venta, descuentos, validez" }
     else SettingsEntry("ventas", Icons.Rounded.ShoppingCart, Color(0xFF1565C0), "Ventas", "Reglas de venta y descuentos", SETTINGS_GROUPS[0],
-        "descuento caja abierta existencias stock") { "Reglas de venta y descuentos" },
+        "descuento caja abierta existencias stock temporada navidad diseño adorno") { "Reglas de venta y descuentos" },
     SettingsEntry("caja-pedidos", Icons.Rounded.ShoppingCart, Color(0xFF0E7C66), "Cobrar en caja", "Vendedor y cajero separados: pedidos que cobra la caja", SETTINGS_GROUPS[0],
         "pedido vendedor cajero caja despacho apartar vence papelito", target = Screen.OrderSettings) { app ->
         app.settingsNow.let { s -> if (s.ordersOn) "Encendido · vence en ${com.vitrinapos.data.Orders.expiryLabel(s.orderExpiry).lowercase()}" else "Apagado: cada equipo vende y cobra" }

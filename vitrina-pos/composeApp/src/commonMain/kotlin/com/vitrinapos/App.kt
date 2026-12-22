@@ -271,6 +271,8 @@ private fun MainShell(app: AppState) {
     // Sin nube (datos solo en este equipo o en la red local): la misma versión mínima, preguntada a la página pública.
     val inCloudNow = app.graph.inCloud
     LaunchedEffect(inCloudNow, app.repo) { if (!inCloudNow) app.watchLocalMinVersion() }
+    // Temporadas: el diseño de fechas especiales del carrito (se pone y se quita solo, también sin internet).
+    LaunchedEffect(app.repo) { app.watchSeasons() }
     LaunchedEffect(Unit) {
         while (true) { app.versionClock = com.vitrinapos.data.Time.now(); app.applyVersionGate(); kotlinx.coroutines.delay(60_000) }
     }

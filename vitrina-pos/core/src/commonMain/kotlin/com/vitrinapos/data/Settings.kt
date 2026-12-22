@@ -339,6 +339,11 @@ data class AppSettings(
      * (o con el mouse) desliza las listas y los menús.
      */
     val touchMode: String = "AUTO",
+    /**
+     * Diseños de temporada en la caja: en fechas especiales (Navidad, Día de las Madres…) el carrito de Vender se viste
+     * con el diseño que programa Vitrina POS y se quita solo al terminar. Del negocio (todas las cajas).
+     */
+    val seasonDesigns: Boolean = true,
     /** Pedidos a domicilio (77): el módulo (de entrada en el colmado y el supermercado; ver [BusinessType.delivery]). */
     val modDelivery: Boolean = false,
     /** Lo que se cobra de envío si el pedido no tiene zona (centavos). */
@@ -598,6 +603,7 @@ data class AppSettings(
         "themeMode" to themeMode,
         "posView" to posView,
         "touchMode" to touchMode,
+        "seasonDesigns" to seasonDesigns.toString(),
         "modDelivery" to modDelivery.toString(),
         "modEnvases" to modEnvases.toString(),
         "modPromos" to modPromos.toString(),
@@ -868,6 +874,7 @@ data class AppSettings(
                 themeMode = m["themeMode"]?.takeIf { it in setOf("SYSTEM", "LIGHT", "DARK") } ?: d.themeMode,
                 posView = m["posView"]?.takeIf { it in setOf("GRID", "LIST") } ?: d.posView,
                 touchMode = m["touchMode"]?.takeIf { it in setOf("AUTO", "ON", "OFF") } ?: d.touchMode,
+                seasonDesigns = b("seasonDesigns", d.seasonDesigns),
                 modDelivery = b("modDelivery", d.modDelivery),
                 deliveryFee = l("deliveryFee", d.deliveryFee).coerceAtLeast(0),
                 deliveryZones = m["deliveryZones"] ?: d.deliveryZones,

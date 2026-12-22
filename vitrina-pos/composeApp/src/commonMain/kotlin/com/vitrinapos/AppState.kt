@@ -432,6 +432,51 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         }
     }
 
+    // ---------- Temporadas (diseños de fechas especiales) ----------
+
+    /** Las temporadas que dio la nube (o las guardadas en el equipo): la puesta ahora viste el carrito de Vender. */
+    var seasons by mutableStateOf<List<com.vitrinapos.data.SeasonInfo>>(emptyList())
+    /** La hora con la que se revisa si la temporada está puesta (se pone al día cada minuto: se quita sola a su hora). */
+    var seasonClock by mutableStateOf(com.vitrinapos.data.Time.now())
+    /** Dónde se preguntan (la nube de Vitrina POS). null = no se pregunta (en las pruebas, salvo que pongan la suya). */
+    var publicSeasonsBase: String? = if (System.getProperty("vitrina.noUpdates") != null) null else graph.cloudUrl
+
+    /** La temporada del carrito ahora: puesta en la caja y con "Diseños de temporada en la caja" encendido. */
+    fun cartSeason(s: AppSettings): com.vitrinapos.data.SeasonInfo? =
+        if (!s.seasonDesigns) null else com.vitrinapos.data.Seasons.activeForPos(seasons, seasonClock)
+
+    /** La carpeta de las imágenes de los adornos propios (en el equipo, no se comparten). */
+    val seasonImagesDir: java.io.File get() = java.io.File(repo.imagesDir.parentFile, "temporadas").apply { mkdirs() }
+
+    /**
+     * Usa lo guardado enseguida y, con internet, pregunta al abrir y cada pocas horas (equipos con o sin nube). Sin
+     * internet vale lo guardado: la temporada se pone y se quita sola a su hora. También baja la imagen del adorno propio.
+     */
+    suspend fun watchSeasons() {
+        val r0 = repo
+        seasons = com.vitrinapos.data.LocalSeasons.cached(r0)
+        while (true) {
+            seasonClock = com.vitrinapos.data.Time.now()
+            val base = publicSeasonsBase
+            val r = repo
+            if (r !== r0) return
+            if (base != null && com.vitrinapos.data.LocalSeasons.due(r)) {
+                val now = kotlinx.coroutines.withContext(platform.io) {
+                    val list = com.vitrinapos.data.LocalSeasons.refresh(r) { com.vitrinapos.net.CloudClient.seasons(base) }
+                    list.forEach { s ->
+                        val f = com.vitrinapos.data.LocalSeasons.imageFile(seasonImagesDir, s) ?: return@forEach
+                        if (!f.exists()) runCatching { com.vitrinapos.net.CloudClient.seasonImage(base, s.image) }.getOrNull()
+                            ?.takeIf { it.size in 1..com.vitrinapos.data.Seasons.IMAGE_MAX }?.let { f.writeBytes(it) }
+                    }
+                    list
+                }
+                if (r !== repo) return
+                seasons = now
+            }
+            kotlinx.coroutines.delay(60_000L)
+        }
+    }
+
     val settingsNow: AppSettings get() = repo.settings.value
 
     // ---------- Usuario actual y permisos ----------

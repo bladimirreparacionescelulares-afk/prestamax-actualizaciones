@@ -10,6 +10,7 @@ import com.vitrinapos.data.percentText
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.automirrored.rounded.ViewList
@@ -744,38 +745,56 @@ private fun CartBar(app: AppState, modifier: Modifier) {
     // (app.settings): si cambian lo que hace este equipo, la barra cambia al momento.
     val sends = app.onlySendsOrders(app.settings)
     val pulse = cartPulse(app)
+    // Temporada (Navidad, Día de las Madres…): la barra es el talón del ticket, con el serrucho arriba y su adorno.
+    val season = app.cartSeason(app.settings)
+    val look = season?.let { rememberSeasonLook(it) }
+    val ink = if (look != null) Color.White else MaterialTheme.colorScheme.inverseOnSurface
+    val holdColor = if (look != null) Color.White.copy(alpha = 0.9f) else Color(0xFF5FD3B5)
     Surface(
         onClick = { app.open(if (sends) Screen.OrderNew else Screen.Checkout) },
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.inverseSurface,
+        shape = if (look != null) remember { ZigzagShape(bottom = false, tooth = 14.dp, depth = 7.dp, corner = 20.dp) } else RoundedCornerShape(20.dp),
+        color = if (look != null) look.talon2 else MaterialTheme.colorScheme.inverseSurface,
         shadowElevation = 10.dp,
         border = if (pulse > 0.01f) BorderStroke((3 * pulse).dp, MaterialTheme.colorScheme.primary.copy(alpha = pulse)) else null,
         modifier = modifier.fillMaxWidth().graphicsLayer { val k = 1f + 0.025f * pulse; scaleX = k; scaleY = k }.testTag("barra-carrito"),
     ) {
-        Row(Modifier.padding(start = 6.dp, end = 16.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+      Box(if (look != null) Modifier.background(look.talonBrush).testTag("carrito-temporada") else Modifier) {
+        if (look != null) SeasonParticles(look, Modifier.matchParentSize(), count = 8)
+        Row(Modifier.padding(start = 6.dp, end = 16.dp, top = if (look != null) 16.dp else 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { confirmClear = true }) {
-                Icon(Icons.Rounded.DeleteOutline, "Vaciar carrito", tint = androidx.compose.ui.graphics.Color(0xFFFF5C5C), modifier = Modifier.size(26.dp))
+                Icon(Icons.Rounded.DeleteOutline, "Vaciar carrito", tint = if (look != null) Color.White else androidx.compose.ui.graphics.Color(0xFFFF5C5C), modifier = Modifier.size(26.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text("${app.cartCount.fmtQty()} artículos", color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.7f), fontSize = 12.sp)
-                Text(Money.format(totals.total + envNet, app.settings.currencySymbol), color = MaterialTheme.colorScheme.inverseOnSurface, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${app.cartCount.fmtQty()} artículos", color = ink.copy(alpha = if (look != null) 0.85f else 0.7f), fontSize = 12.sp)
+                    // El adorno pequeño va al lado de "5 artículos" (no le quita espacio al total).
+                    if (look != null) { Spacer(Modifier.width(8.dp)); SeasonMiniOrnament(look) }
+                }
+                Text(Money.format(totals.total + envNet, app.settings.currencySymbol), color = ink, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 1, softWrap = false)
             }
             // En espera: guarda esta venta y deja el carrito listo para el siguiente cliente.
             Box(
-                Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).border(1.5.dp, Color(0xFF5FD3B5), RoundedCornerShape(12.dp))
+                Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).border(1.5.dp, holdColor, RoundedCornerShape(12.dp))
                     .clickable(onClickLabel = "Poner en espera") { app.holdAsk = true }.testTag("espera-boton-cel"),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Pause, "Poner en espera", tint = Color(0xFF5FD3B5), modifier = Modifier.size(20.dp)) }
+            ) { Icon(Icons.Rounded.Pause, "Poner en espera", tint = holdColor, modifier = Modifier.size(20.dp)) }
             Spacer(Modifier.width(8.dp))
-            Row(
-                Modifier.clip(RoundedCornerShape(14.dp)).background(AppTheme.extra.cta).padding(horizontal = 18.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(if (sends) "Enviar a caja" else "Cobrar", color = AppTheme.extra.onCta, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(6.dp))
-                Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = AppTheme.extra.onCta, modifier = Modifier.size(18.dp))
+            // Con temporada el botón va blanco con la letra del color de la temporada (se lee sobre el talón).
+            val ctaBg = if (look != null) Color.White else AppTheme.extra.cta
+            val ctaInk = if (look != null) androidx.compose.ui.graphics.lerp(look.frame, Color.Black, 0.2f) else AppTheme.extra.onCta
+            Box {
+                Row(
+                    Modifier.clip(RoundedCornerShape(14.dp)).background(ctaBg).padding(horizontal = 18.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(if (sends) "Enviar a caja" else "Cobrar", color = ctaInk, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = ctaInk, modifier = Modifier.size(18.dp))
+                }
+                if (look?.info?.bow == true) SeasonBow(Modifier.align(Alignment.TopCenter).offset(y = (-13).dp).size(24.dp, 18.dp))
             }
         }
+      }
     }
 }
 
@@ -791,14 +810,24 @@ private fun CartPanel(app: AppState) {
     val envCat = rememberEnvaseCatalog()
     val envLines = app.cartEnvaseLines(envCat)
     val envNet = com.vitrinapos.data.Envases.net(com.vitrinapos.data.Envases.forSale(envLines, app.cartEnvBack, envCat.byId))
+    // Temporada (opción B): marco fino del color, fondo apenas teñido, los productos en papel de ticket y el total en un
+    // talón. Solo en las fechas que programa Vitrina POS (y si el negocio no lo apagó); si no, el carrito de siempre.
+    val season = app.cartSeason(s)
+    val look = season?.let { rememberSeasonLook(it) }
+    Box(Modifier.fillMaxSize().then(if (look != null) Modifier.background(look.background).border(3.dp, look.frame).testTag("carrito-temporada") else Modifier)) {
+    if (look != null) SeasonCorner(app, look)
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Ventas en espera: pestañas arriba del carrito ("Actual · 2", "Juan · 3 · 4 min", "+ Nueva").
         if (app.heldSales.isNotEmpty()) { HeldTabs(app); Divider() }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Venta actual", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = { pickClient = true }) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (look != null) Arrangement.SpaceBetween else Arrangement.Start,
+            modifier = if (season != null) Modifier.fillMaxWidth().padding(end = seasonCornerSpace(season)) else Modifier) {
+            // Con temporada, "Venta actual" se ve completo y el cliente se acorta ("Consumidor fi…") si no cabe junto al adorno.
+            Text("Venta actual", style = MaterialTheme.typography.titleMedium, modifier = if (look != null) Modifier else Modifier.weight(1f),
+                color = look?.title ?: Color.Unspecified, fontWeight = if (look != null) FontWeight.Bold else null, maxLines = if (look != null) 1 else Int.MAX_VALUE, softWrap = look == null)
+            TextButton(onClick = { pickClient = true }, modifier = if (look != null) Modifier.weight(1f, fill = false) else Modifier) {
                 Icon(Icons.Rounded.Person, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
-                Text(app.cartClient?.name ?: "Consumidor final", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))
+                Text(app.cartClient?.name ?: "Consumidor final", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp),
+                    fontWeight = if (look != null) FontWeight.Bold else null)
             }
         }
         CartClientPoints(app)
@@ -806,6 +835,18 @@ private fun CartPanel(app: AppState) {
         if (app.cart.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text("Toca un producto para agregarlo", color = AppTheme.extra.muted)
+            }
+        } else if (look != null) {
+            // El ticket crece con los productos y, si son muchos, se desliza adentro (el talón queda abajo).
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                SeasonPaper(look, Modifier.fillMaxWidth()) {
+                    TouchLazyColumn {
+                        itemsIndexed(app.cart) { i, line ->
+                            CartLineRow(app, i, line, compact = true, ticket = look)
+                            envLines.getOrNull(i)?.takeIf { it.isNotEmpty() }?.let { EnvaseChildRows(it, s.currencySymbol, hint = envLines.indexOfFirst { e -> e.isNotEmpty() } == i) }
+                        }
+                    }
+                }
             }
         } else {
             TouchLazyColumn(Modifier.weight(1f)) {
@@ -817,9 +858,13 @@ private fun CartPanel(app: AppState) {
         }
         // Promociones: "Le falta 1 Malta…" y el cupón.
         PromoCartBlock(app, app.promoCart.result, app.promoCart.any)
-        Divider()
-        TotalsBlock(totals, s.currencySymbol, s.taxName)
-        EnvaseTotalRows(totals.total, envNet, s.currencySymbol)
+        if (look != null) {
+            SeasonTalon(look, Modifier.fillMaxWidth()) { SeasonTotals(totals, s.currencySymbol, s.taxName, envNet) }
+        } else {
+            Divider()
+            TotalsBlock(totals, s.currencySymbol, s.taxName)
+            EnvaseTotalRows(totals.total, envNet, s.currencySymbol)
+        }
         PointsEarnLine(app, totals.total)
         PromoSaved(app, app.promoCart.result.saved)
         // Vender y cobrar en caja: la nota para la caja y "Enviar a caja" (en lugar de Cobrar si este equipo no cobra).
@@ -859,16 +904,24 @@ private fun CartPanel(app: AppState) {
             Text("Este equipo no cobra: solo prepara pedidos", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.align(Alignment.CenterHorizontally))
         } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             holdButton(Modifier.weight(0.42f))
-            Button(
-                onClick = { app.open(Screen.Checkout) },
-                enabled = app.cart.isNotEmpty(),
-                // Brilla un momento al agregar (en lugar del aviso).
-                modifier = Modifier.weight(0.58f).height(54.dp).graphicsLayer { val k = 1f + 0.03f * pulse; scaleX = k; scaleY = k }.testTag("cobrar-panel"),
-                shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(horizontal = 8.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = AppTheme.extra.cta, contentColor = AppTheme.extra.onCta),
-            ) { Text("Cobrar ${Money.format(totals.total + envNet, s.currencySymbol)}" + if (app.platform.isDesktop) " (F12)" else "", fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 17.sp) }
+            val enabled = app.cart.isNotEmpty()
+            val cobrar = @Composable { m: Modifier ->
+                Button(
+                    onClick = { app.open(Screen.Checkout) },
+                    enabled = enabled,
+                    // Brilla un momento al agregar (en lugar del aviso).
+                    modifier = m.height(54.dp).graphicsLayer { val k = 1f + 0.03f * pulse; scaleX = k; scaleY = k }.testTag("cobrar-panel")
+                        .then(if (look != null) Modifier.clip(RoundedCornerShape(16.dp)).background(if (enabled) look.buttonBrush else androidx.compose.ui.graphics.SolidColor(look.frame.copy(alpha = 0.35f))) else Modifier),
+                    shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(horizontal = 8.dp),
+                    colors = if (look != null) ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = look.buttonInk, disabledContainerColor = Color.Transparent, disabledContentColor = look.buttonInk.copy(alpha = 0.7f))
+                    else ButtonDefaults.buttonColors(containerColor = AppTheme.extra.cta, contentColor = AppTheme.extra.onCta),
+                ) { Text("Cobrar ${Money.format(totals.total + envNet, s.currencySymbol)}" + if (app.platform.isDesktop) " (F12)" else "", fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 17.sp) }
+            }
+            if (look != null) SeasonButtonBackground(look, enabled, Modifier.weight(0.58f)) { cobrar(Modifier.fillMaxWidth()) }
+            else cobrar(Modifier.weight(0.58f))
         }
-        if (app.cart.isNotEmpty()) TextButton(onClick = { app.clearCart() }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Vaciar carrito") }
+        if (app.cart.isNotEmpty()) TextButton(onClick = { app.clearCart() }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Vaciar carrito", color = look?.title ?: Color.Unspecified) }
+    }
     }
     if (pickClient) {
         ClientPickerDialog(clients, onPick = { app.cartClient = it; pickClient = false }, onNew = { pickClient = false; app.open(Screen.ClientForm()) }, onDismiss = { pickClient = false })
@@ -899,14 +952,17 @@ fun VariantTile(p: Product, group: List<Product>, inCart: Double, onClick: () ->
 }
 
 @Composable
-fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = false) {
+fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = false, ticket: SeasonLook? = null) {
     var edit by remember { mutableStateOf(false) }
     val s = app.settings
     val scale = line.scale.isNotEmpty()
     Row(Modifier.fillMaxWidth().clickable(enabled = !scale) { edit = true }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         // El color y las iniciales son los del producto (la funda y las ofertas se ven iguales a la unidad).
-        ProductImage(line.imagePath, line.name.substringBefore(" · "), Modifier.size(if (compact) 44.dp else 52.dp), textSize = 14)
-        Spacer(Modifier.width(10.dp))
+        // En el ticket de temporada no va la foto (como un ticket de verdad): así cabe el monto con sus puntitos.
+        if (ticket == null) {
+            ProductImage(line.imagePath, line.name.substringBefore(" · "), Modifier.size(if (compact) 44.dp else 52.dp), textSize = 14)
+            Spacer(Modifier.width(10.dp))
+        }
         Column(Modifier.weight(1f)) {
             // Áreas del negocio: cada línea con el punto de color de su área (una venta puede llevar de las dos).
             val lineArea = if (app.areasOn(s) && app.activeAreas().size > 1) app.areaOf(app.repo.products.value.firstOrNull { it.id == line.productId }) else null
@@ -928,6 +984,13 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
                     append(" · ${Money.format(line.amount, s.currencySymbol)}")
                 },
                 fontSize = 12.sp, color = AppTheme.extra.muted,
+            )
+            // Temporada: como en un ticket, el precio, los puntitos y el monto.
+            else if (ticket != null) TicketLine(
+                // Con 1 solo el monto; con más, el precio de cada uno ("245.00 c/u", sin la moneda para que quepa).
+                { Text(if (line.qty == 1.0) "" else Money.format(line.price, "") + " c/u", fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                { Text(Money.format(line.amount, s.currencySymbol), fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) },
+                ticket.dots, Modifier.fillMaxWidth().padding(top = 1.dp),
             )
             else Text(
                 "${Money.format(line.price, s.currencySymbol)} · ${Money.format(line.amount, s.currencySymbol)}",

@@ -164,6 +164,9 @@ class VitrinaServer(
     /** Catálogo Vitrina: códigos de barras compartidos (Escanear y crear). */
     val catalog by lazy { CatalogoVitrina(this) }
 
+    /** Temporadas: los diseños de fechas especiales que se programan en el panel (se quitan solos). */
+    val temporadas by lazy { Temporadas(this) }
+
     /** Vigilancia del servidor (2.7g). */
     val monitor by lazy { Monitor(this) }
 
@@ -759,6 +762,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             clientesApi(tienda.clientes)
             pantallaApi(s, tv)
             catalogoApi(s)
+            // Temporadas (diseños de fechas especiales): público y liviano, lo piden la app y Vitrina Pedidos.
+            temporadasApi(s)
             // Página del pago del plan (abre el navegador del dueño) y la vuelta del banco o de PayPal.
             get("/pago-plan/{pago}") {
                 val pg = s.billing.page(call.parameters["pago"]!!, call.siteOrigin(), call.ip())
@@ -1754,6 +1759,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 call.respond(s.minVersionAdmin(latest, warning))
             }
             get("/versiones") { s.requireAdmin(call); call.respond(s.versionsView()) }
+            // ---------- Temporadas ----------
+            temporadasAdmin(s) { s.requireAdmin(it) }
             get("/actividad") {
                 s.requireAdmin(call)
                 val names = s.control.allBusinesses().associate { it.id to it.name }
