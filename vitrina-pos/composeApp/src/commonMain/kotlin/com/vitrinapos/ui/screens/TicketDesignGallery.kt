@@ -57,7 +57,7 @@ import com.vitrinapos.ui.components.touchVerticalScroll
 
 /**
  * "Diseño del ticket" en Configuración → Impresora y ticket: el nombre del elegido y "Cambiar diseño", que abre la
- * galería con los 10 diseños. [d]: el borrador de la configuración (lo elegido se guarda con "Guardar cambios").
+ * galería con los 15 diseños. [d]: el borrador de la configuración (lo elegido se guarda con "Guardar cambios").
  */
 @Composable
 fun TicketDesignRow(d: AppSettings, onPick: (String) -> Unit) {
@@ -80,8 +80,9 @@ fun TicketDesignRow(d: AppSettings, onPick: (String) -> Unit) {
 }
 
 /**
- * La galería de diseños del ticket: los 10 en miniatura (5 por fila en la computadora, 2 en el celular), cada uno con su
- * número, nombre y para qué sirve; el elegido con "✓ Elegido". Al tocar uno se ve en grande con los datos y el logo del
+ * La galería de diseños del ticket: los 15 en miniatura (5 por fila en la computadora, 2 en el celular), cada uno con su
+ * número, nombre y para qué sirve; el elegido con "✓ Elegido". Los nuevos (11 al 15, sin franjas negras) van aparte, con
+ * su título "Nuevos · gastan poca energía". Al tocar uno se ve en grande con los datos y el logo del
  * negocio, en 80 o 58 mm, con "Imprimir prueba" y "Usar este diseño".
  */
 @Composable
@@ -128,7 +129,9 @@ fun TicketDesignGallery(s: AppSettings, onUse: (String) -> Unit, onDismiss: () -
         if (shown == null) {
             SheetTitle("Elige el diseño del ticket", onDismiss, subtitle = "Todos sirven en papel de 58 y de 80 mm")
             val cols = if (phone) 2 else 5
-            Ticket.Design.entries.chunked(cols).forEach { row ->
+            val (light, classic) = Ticket.Design.entries.partition { it.lowEnergy }
+            @Composable
+            fun grid(list: List<Ticket.Design>) = list.chunked(cols).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (phone) 10.dp else 14.dp)) {
                     row.forEach { design ->
                         DesignThumb(design, samples.getValue(design), design == current, if (phone) 190 else 250, Modifier.weight(1f)) { open = design }
@@ -136,6 +139,12 @@ fun TicketDesignGallery(s: AppSettings, onUse: (String) -> Unit, onDismiss: () -
                     repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+            grid(classic)
+            Column(Modifier.padding(top = 6.dp).testTag("disenos-poca-energia")) {
+                Text("Nuevos · gastan poca energía", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Sin franjas negras: buenos si tu impresora corta el ticket o se reinicia en el total.", fontSize = 13.sp, color = AppTheme.extra.muted)
+            }
+            grid(light)
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { open = null }, modifier = Modifier.testTag("ver-todos")) {

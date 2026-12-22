@@ -622,7 +622,8 @@ data class AppSettings(
         val YEAR_END_KEYS = setOf("openingCapital", "taxpayerKind", "taxAdvances")
 
         /** Los diseños del ticket, en el orden de la galería (los nombres que se guardan en "ticketDesign"). */
-        val TICKET_DESIGNS = listOf("MODERN", "CLASSIC", "DASHED", "COMPACT", "BOXED", "ELEGANT", "LARGE", "MINIMAL", "SAVINGS", "SOCIAL")
+        val TICKET_DESIGNS = listOf("MODERN", "CLASSIC", "DASHED", "COMPACT", "BOXED", "ELEGANT", "LARGE", "MINIMAL", "SAVINGS", "SOCIAL",
+            "DETAILED", "INVOICE", "DOTTED", "MARKET", "LIGHT")
 
         /** El diseño guardado; si se guardó con su nombre ("Ordenado", "Moderno"), el de ese nombre. Null = el de siempre. */
         fun designKey(v: String?): String? = when (v?.trim()?.lowercase()) {

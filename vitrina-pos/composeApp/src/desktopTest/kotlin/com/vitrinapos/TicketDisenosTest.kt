@@ -22,7 +22,38 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Los 10 diseños del ticket (Configuración → Impresora y ticket → Cambiar diseño), las franjas negras más altas, el total
+ * Una venta de verdad para probar los diseños: 5 artículos (uno al 16 %, uno exento, uno en oferta y uno con código),
+ * un descuento de toda la venta, el ITBIS incluido y pagada en efectivo. [credit]: a crédito, con saldo pendiente.
+ * [included]: el ITBIS va incluido en el precio (si no, se suma aparte).
+ */
+internal fun ventaDeMuestra(s: AppSettings, credit: Boolean = false, included: Boolean = true, now: Long = 1_797_000_000_000L): Pair<com.vitrinapos.db.Sale, List<com.vitrinapos.db.SaleItem>> {
+    fun item(id: Long, name: String, qty: Double, price: Long, list: Long = 0, rate: Double? = null, taxable: Long = 1, code: String = "") = com.vitrinapos.db.SaleItem(
+        id = id, saleId = 0, productId = null, name = name, code = code, qty = qty, price = price, cost = 0, taxable = taxable, serials = "",
+        packQty = 1.0, taxRate = rate, areaId = null, listPrice = list, detail = "", listPct = 0L, promo = "",
+    )
+    val items = listOf(
+        item(1, "Copia a Color", 1.0, 1_500),
+        item(2, "Funda Samsung A15", 1.0, 35_000, list = 40_000),
+        item(3, "Cargador tipo C 25W", 2.0, 27_500, code = "CRG-25W"),
+        item(4, "Protector de pantalla", 1.0, 25_000, rate = 16.0),
+        item(5, "Recarga Claro", 1.0, 20_000, rate = 0.0, taxable = 0),
+    )
+    val discount = 5_000L
+    val calc = com.vitrinapos.data.Totals.compute(items.map { com.vitrinapos.data.LineInput(it.qty, it.price, it.taxable == 1L, it.taxRate) }, discount, s.taxRate, included)
+    val received = if (credit) 50_000L else 150_000L
+    val sale = com.vitrinapos.db.Sale(
+        id = 0, number = 128, clientId = null, clientName = if (credit) "María Pérez" else com.vitrinapos.data.Orders.WALK_IN, gross = calc.gross, discount = discount,
+        tax = calc.tax, total = calc.total, costTotal = 0, taxIncluded = if (included) 1 else 0,
+        paymentMethod = if (credit) com.vitrinapos.data.PaymentMethods.CREDIT else com.vitrinapos.data.PaymentMethods.CASH,
+        received = received, changeDue = if (credit) 0 else received - calc.total, status = "OK", quoteId = null, createdAt = now, deviceId = "", userId = null,
+        userName = s.sellerName, branchId = com.vitrinapos.data.MAIN_BRANCH, balance = if (credit) calc.total - received else 0, dueAt = null, giftPaid = 0,
+        insured = 0, sellerId = null, sellerName = "", orderId = null, areaId = null, creditPaid = 0,
+    )
+    return sale to items
+}
+
+/**
+ * Los 15 diseños del ticket (Configuración → Impresora y ticket → Cambiar diseño), las franjas negras más altas, el total
  * de Ordenado con su margen, el QR de "Con redes y QR", la impresora que queda guardada al volver a abrir la app y cómo
  * se encuentra otra vez la impresora en la Mac (USB tomada por el sistema, cola con otro nombre).
  */
@@ -44,9 +75,9 @@ class TicketDisenosTest {
     }
 
     @Test
-    fun losDiezDisenosCabenYLlevanLoMismo() {
+    fun losQuinceDisenosCabenYLlevanLoMismo() {
         assertEquals(AppSettings.TICKET_DESIGNS, Ticket.Design.entries.map { it.name }, "los que se guardan son los de la galería")
-        assertEquals((1..10).toList(), Ticket.Design.entries.map { it.number })
+        assertEquals((1..15).toList(), Ticket.Design.entries.map { it.number })
         for (design in Ticket.Design.entries) for (paper in listOf(58, 80)) for (ascii in listOf(false, true)) {
             val s = base.copy(ticketDesign = design.name, paperWidthMm = paper, ticketAscii = ascii, ticketQrLink = "809-555-0100")
             val t = Ticket.sample(s)
@@ -55,9 +86,9 @@ class TicketDisenosTest {
                 assertTrue(t.aligned(it).length <= t.cols(it.style), "No cabe ($where): '${t.aligned(it)}'")
             }
             val text = t.preview()
-            // El contenido es el mismo en todos: artículos, total, pago, cambio y la oferta.
+            // El contenido es el mismo en todos: artículos, total, pago, cambio y la oferta (Supermercado, en mayúsculas).
             listOf("Copia a Color", "Funda Samsung A15", "Cargador tipo C", "915.00", "1,000.00", "85.00", "400.00", "Oferta", "-50.00").forEach {
-                assertTrue(it in text, "Falta \"$it\" ($where):\n$text")
+                assertTrue(text.contains(it, ignoreCase = true), "Falta \"$it\" ($where):\n$text")
             }
             assertTrue("ITBIS" in text, "Falta el ITBIS ($where)")
             // La prueba dice qué diseño es.
@@ -117,7 +148,7 @@ class TicketDisenosTest {
                 assertTrue(l.startsWith(" ") && l.endsWith(" "), "con margen a los dos lados: '$l'")
                 assertTrue(t.lines[i].inverse)
             }
-            assertTrue(lines.first().startsWith(" TOTAL A PAGAR"), lines.first())
+            assertTrue(lines.first().startsWith(" TOTAL PAGADO"), lines.first())
             assertTrue(lines.last().trim() == com.vitrinapos.data.Money.plain(total), lines.last())
         }
         assertEquals(Ticket.Style.Big, band(32, 91_500).first.lines.last().style)
@@ -133,7 +164,7 @@ class TicketDisenosTest {
         val t = Ticket.sample(base.copy(ticketDesign = "BOXED", paperWidthMm = 80))
         val p = t.preview()
         assertTrue("┌" + "─".repeat(46) + "┐" in p, p)
-        assertTrue(p.lines().any { it.startsWith("│ TOTAL A PAGAR") && it.endsWith("RD$915.00 │") && it.length == 48 }, p)
+        assertTrue(p.lines().any { it.startsWith("│ TOTAL PAGADO") && it.endsWith("RD$915.00 │") && it.length == 48 }, p)
         // A la impresora: los signos de recuadro de su tabla PC850 (0xDA ┌, 0xC4 ─, 0xB3 │).
         val bytes = t.escPos(ascii = false, openDrawer = false)
         assertTrue(bytes.indexOf(0xDA, 0xC4, 0xC4) >= 0 && bytes.indexOf(0xB3, 0x20, 'T'.code) >= 0)
@@ -144,11 +175,122 @@ class TicketDisenosTest {
         // Sin acentos: +---+ y |.
         val a = Ticket.sample(base.copy(ticketDesign = "BOXED", paperWidthMm = 58, ticketAscii = true))
         val ap = a.preview()
-        assertTrue("+" + "-".repeat(30) + "+" in ap && ap.lines().any { it.startsWith("| TOTAL A PAGAR") && it.endsWith("|") }, ap)
+        assertTrue("+" + "-".repeat(30) + "+" in ap && ap.lines().any { it.startsWith("| TOTAL PAGADO") && it.endsWith("|") }, ap)
         // Un total largo en 58 mm: "TOTAL" y el importe, sin pasarse.
         val big = Ticket(32, Ticket.Design.BOXED); Ticket.boxedTotal(big, "RD$1,234,567.89")
         big.lines.forEach { assertEquals(32, big.aligned(it).length, big.preview()) }
         assertTrue(big.preview().lines().any { it.startsWith("│ TOTAL") && "RD$1,234,567.89" in it }, big.preview())
+    }
+
+    /** Moderno, Total en recuadro, Ordenado en 58 mm y los nuevos: "TOTAL PAGADO" si ya pagó; "TOTAL A PAGAR" si queda saldo. */
+    @Test
+    fun totalPagadoOTotalAPagar() {
+        val designs = listOf("MODERN" to 80, "MODERN" to 58, "BOXED" to 80, "BOXED" to 58, "CLASSIC" to 58) + Ticket.Design.entries.filter { it.lowEnergy }.flatMap { listOf(it.name to 80, it.name to 58) }
+        for ((d, mm) in designs) {
+            val s = base.copy(ticketDesign = d, paperWidthMm = mm)
+            val (paid, items) = ventaDeMuestra(s)
+            val p = Ticket.forSale(s, paid, items).preview()
+            assertTrue("TOTAL PAGADO" in p && "A PAGAR" !in p, "$d $mm mm, pagada:\n$p")
+            val (credit, items2) = ventaDeMuestra(s, credit = true)
+            val c = Ticket.forSale(s, credit, items2).preview()
+            assertTrue("TOTAL A PAGAR" in c && "PAGADO" !in c, "$d $mm mm, a crédito:\n$c")
+            // Anulada: solo "TOTAL".
+            val v = Ticket.forSale(s, paid.copy(status = "VOID"), items).preview()
+            assertTrue("PAGADO" !in v && "A PAGAR" !in v && "TOTAL" in v, "$d $mm mm, anulada:\n$v")
+        }
+        // El de la venta de muestra de la galería (pagada en efectivo).
+        assertTrue("TOTAL PAGADO" in Ticket.sample(base.copy(ticketDesign = "MODERN")).preview())
+        val sale = ventaDeMuestra(base).first
+        assertEquals("TOTAL PAGADO", Ticket.totalLabel(sale))
+        assertEquals("TOTAL A PAGAR", Ticket.totalLabel(sale.copy(balance = 100)))
+        assertEquals("TOTAL", Ticket.totalLabel(sale.copy(insured = 100)), "lo que paga el cliente va aparte")
+        // Total en recuadro con un total enorme en 58 mm: no cabe "TOTAL PAGADO" y queda "TOTAL".
+        val big = Ticket(32, Ticket.Design.BOXED); Ticket.boxedTotal(big, "RD$123,456,789.00", Ticket.PAID)
+        assertTrue(big.preview().lines().any { it.startsWith("│ TOTAL ") && "RD$123,456,789.00" in it } && "PAGADO" !in big.preview(), big.preview())
+    }
+
+    /**
+     * Los diseños nuevos (11 al 15) gastan poca energía: ninguna línea en blanco sobre negro (sin GS B 1 en lo que se manda
+     * a la impresora), y todos los diseños caben en 58 y 80 mm con una venta de verdad (16 %, exento, descuento, a crédito).
+     */
+    @Test
+    fun losNuevosNoLlevanFranjasNegrasYTodosCaben() {
+        for (design in Ticket.Design.entries) for (paper in listOf(58, 80)) for (credit in listOf(false, true)) for (ascii in listOf(false, true)) {
+            val s = base.copy(ticketDesign = design.name, paperWidthMm = paper, ticketAscii = ascii, ticketBarcode = true)
+            val (sale, items) = ventaDeMuestra(s, credit = credit)
+            val t = Ticket.forSale(s, sale, items)
+            val where = "${design.number}. ${design.title}, $paper mm${if (credit) ", a crédito" else ""}${if (ascii) ", sin acentos" else ""}"
+            t.lines.filter { it.qr == null && it.barcode == null && !it.logo }.forEach {
+                assertTrue(t.aligned(it).length <= t.cols(it.style), "No cabe ($where): '${t.aligned(it)}'")
+            }
+            val text = t.preview()
+            listOf("Copia a Color", "Protector de pantalla", "Recarga Claro", "-50.00", com.vitrinapos.data.Money.plain(sale.total)).forEach {
+                assertTrue(text.contains(it, ignoreCase = true), "Falta \"$it\" ($where):\n$text")
+            }
+            if (design.lowEnergy) {
+                assertTrue(t.lines.none { it.inverse }, "Franja negra en un diseño de poca energía ($where):\n$text")
+                assertEquals(-1, t.escPos(ascii, openDrawer = false).indexOf(0x1D, 0x42, 1), "GS B 1 ($where)")
+            }
+        }
+        // Ultraligero: nada en letra grande; solo el total de doble alto.
+        val light = Ticket.sample(base.copy(ticketDesign = "LIGHT", paperWidthMm = 80))
+        assertTrue(light.lines.none { it.style == Ticket.Style.Big }, light.preview())
+        assertEquals(listOf("TOTAL PAGADO"), light.lines.filter { it.style == Ticket.Style.Tall }.map { it.text.substringBefore("  ") })
+        // Punteado: puntitos entre el nombre y el importe.
+        val dotted = Ticket.sample(base.copy(ticketDesign = "DOTTED", paperWidthMm = 80)).preview()
+        assertTrue(Regex("Cargador tipo C \\.{5,} 550\\.00").containsMatchIn(dotted), dotted)
+        // Factura: el cuadro de la venta y las columnas con el precio.
+        val inv = Ticket.sample(base.copy(ticketDesign = "INVOICE", paperWidthMm = 80)).preview()
+        assertTrue(inv.lines().any { it.startsWith("│ Venta #0009") && it.endsWith("│") && it.length == 48 }, inv)
+        assertTrue(inv.lines().any { Regex("^CANT DESCRIPCIÓN +PRECIO +IMPORTE$").matches(it) }, inv)
+        // Supermercado: "2 @ 275.00" arriba y el nombre en mayúsculas.
+        val market = Ticket.sample(base.copy(ticketDesign = "MARKET", paperWidthMm = 58)).preview()
+        assertTrue("  2 @ 275.00\nCARGADOR TIPO C" in market, market)
+    }
+
+    /**
+     * Detallado: CANT · DESCRIPCIÓN · ITBIS · IMPORTE en 80 mm (en 58 mm, la descripción arriba y la cantidad,
+     * el ITBIS y el importe debajo). La columna del ITBIS suma exactamente el ITBIS de la venta y el de cada tasa de los
+     * totales: cada línea se redondea y la diferencia la absorbe la línea con más ITBIS de su tasa.
+     */
+    @Test
+    fun detalladoConItbisPorArticulo() {
+        for (included in listOf(true, false)) for (credit in listOf(false, true)) {
+            val s = base.copy(ticketDesign = "DETAILED", paperWidthMm = 80)
+            val (sale, items) = ventaDeMuestra(s, credit = credit, included = included)
+            val taxes = Ticket.lineTaxes(s, sale, items)
+            assertEquals(sale.tax, taxes.sum(), "la columna suma el ITBIS de la venta (incluido: $included)")
+            assertEquals(0L, taxes[4], "el exento no lleva ITBIS")
+            val t = Ticket.forSale(s, sale, items)
+            val p = t.preview()
+            assertTrue(p.lines().any { Regex("^CANT DESCRIPCIÓN +ITBIS +IMPORTE$").matches(it) }, p)
+            // Cada artículo con su ITBIS (con su letra: hay 18 %, 16 % y exento) y su importe.
+            val rows = items.mapIndexed { i, it -> p.lines().first { l -> l.contains(it.name.take(18)) } to i }
+            rows.forEach { (row, i) ->
+                val want = if (i == 4) " E " else " " + com.vitrinapos.data.Money.plain(taxes[i]) + if (i == 3) " R " else " G "
+                assertTrue(want in row, "'$row' sin '$want':\n$p")
+            }
+            // Los totales: subtotal sin ITBIS, el ITBIS de cada tasa (lo de su columna), lo exento y el total.
+            val g = taxes.filterIndexed { i, _ -> i < 3 }.sum(); val r = taxes[3]
+            assertTrue(Regex("ITBIS 18% \\(G\\) +${Regex.escape(com.vitrinapos.data.Money.plain(g))}").containsMatchIn(p), p)
+            assertTrue(Regex("ITBIS 16% \\(R\\) +${Regex.escape(com.vitrinapos.data.Money.plain(r))}").containsMatchIn(p), p)
+            assertTrue(Regex("Subtotal sin ITBIS +${Regex.escape(com.vitrinapos.data.Money.plain(sale.total - sale.tax))}").containsMatchIn(p), p)
+            assertTrue("  Incluye exento (E)" in p, p)
+            assertTrue(Regex((if (credit) "TOTAL A PAGAR" else "TOTAL PAGADO") + " +RD\\$").containsMatchIn(p), p)
+            // 58 mm: lo mismo, la descripción en su línea.
+            val n = Ticket.forSale(s.copy(paperWidthMm = 58), sale, items)
+            val np = n.preview()
+            n.lines.forEach { assertTrue(n.aligned(it).length <= n.cols(it.style), "'${n.aligned(it)}'") }
+            assertTrue(np.lines().any { Regex("^CANT x PRECIO +ITBIS +IMPORTE$").matches(it) }, np)
+            assertTrue(np.lines().any { it.startsWith("  2 x 275.00") && it.endsWith("550.00") && " " + com.vitrinapos.data.Money.plain(taxes[2]) + " G " in it }, np)
+        }
+        // Una sola tasa (la muestra de la galería): sin letras, y la columna suma lo mismo.
+        val s = base.copy(ticketDesign = "DETAILED", paperWidthMm = 80)
+        val sample = Ticket.sample(s).preview()
+        assertTrue(Regex("ITBIS 18% +139\\.58").containsMatchIn(sample) && "(G)" !in sample, sample)
+        // Un negocio sin ITBIS: la columna en 0.00 y el exento con E.
+        val (sale, items) = ventaDeMuestra(s.copy(taxRate = 0.0))
+        assertEquals(List(5) { 0L }, Ticket.lineTaxes(s.copy(taxRate = 0.0), sale, items))
     }
 
     @Test

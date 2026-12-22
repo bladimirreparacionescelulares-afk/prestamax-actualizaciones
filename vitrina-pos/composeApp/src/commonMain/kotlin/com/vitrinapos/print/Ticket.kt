@@ -36,7 +36,17 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
         LARGE(7, "Letra grande", "Fácil de leer: productos y total más grandes", '-', '='),
         MINIMAL(8, "Minimal", "Sin franjas ni rayas, solo espacios", null, null),
         SAVINGS(9, "Con ahorro y ITBIS", "Lo que ahorró el cliente y el detalle del ITBIS", '-', '='),
-        SOCIAL(10, "Con redes y QR", "Tu mensaje al final y un QR a tu WhatsApp o redes", '-', '=');
+        SOCIAL(10, "Con redes y QR", "Tu mensaje al final y un QR a tu WhatsApp o redes", '-', '='),
+        // Del 11 en adelante: sin franjas negras ni bloques negros de lado a lado (las impresoras baratas que se quedan sin
+        // corriente con la franja del total se reinician a mitad del ticket). Solo letras, rayas, puntos y cuadros de signos.
+        DETAILED(11, "Detallado", "El ITBIS de cada producto · gasta poca energía", '-', '='),
+        INVOICE(12, "Factura", "Cuadro y columna de precio · gasta poca energía", '-', '-'),
+        DOTTED(13, "Punteado", "Puntitos hasta el precio · gasta poca energía", '.', '.'),
+        MARKET(14, "Supermercado", "Estilo súper: 2 @ precio · gasta poca energía", '-', '*'),
+        LIGHT(15, "Ultraligero", "Sin letra grande · gasta muy poca energía", null, '.');
+
+        /** Los diseños nuevos (11 al 15): ninguna línea en blanco sobre negro, para impresoras que se quedan sin corriente. */
+        val lowEnergy: Boolean get() = number >= 11
 
         companion object {
             /** El diseño guardado. Los nombres viejos que se hayan guardado ("Ordenado", "Moderno") también sirven. */
@@ -134,7 +144,12 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
         if (style == Style.Big && left.length + right.length + 1 > width / 2) return pair(left, right, Style.Bold, inverse)
         val w = cols(style)
         val l = left.trimEnd()
-        fun line(a: String, b: String) = Line(a + " ".repeat((w - a.length - b.length).coerceAtLeast(1)) + b, style, inverse = inverse)
+        // Punteado: puntitos entre el nombre y el importe ("Cargador tipo C ....... 550.00"), con un espacio a cada lado.
+        fun fill(a: String, b: String): String {
+            val gap = (w - a.length - b.length).coerceAtLeast(1)
+            return if (design == Design.DOTTED && !inverse && gap >= 4 && a.isNotBlank() && b.isNotBlank()) " " + ".".repeat(gap - 2) + " " else " ".repeat(gap)
+        }
+        fun line(a: String, b: String) = Line(a + fill(a, b) + b, style, inverse = inverse)
         val room = w - right.length - 1
         when {
             l.length + 1 + right.length <= w -> lines += line(l, right)
@@ -161,6 +176,26 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
         if (label.length + value.length + 1 <= cols(style)) return pair(label, value, style)
         left(label, style)
         wrap(value, cols(style) - 2).forEach { lines += Line(it.trim(), style, Align.Right) }
+    }
+
+    /**
+     * Un cuadro de signos (┌─┐ │ └─┘, o +-+ y | sin acentos) con una fila por par: el texto a la izquierda y el valor a la
+     * derecha. Lo que no cabe pasa a otra fila del cuadro; nada se corta. Las líneas van pegadas para que el cuadro salga
+     * cerrado. Es raya fina, no negro sólido: no gasta energía como una franja.
+     */
+    fun box(rows: List<Pair<String, String>>, style: Style = Style.Normal) {
+        val chars = if (ascii) "++++-|" else "┌┐└┘─│"
+        val w = cols(style)
+        val inner = w - 4
+        val h = chars[4].toString(); val v = chars[5].toString()
+        lines += Line("${chars[0]}" + h.repeat(w - 2) + chars[1], style, tight = true)
+        fun row(a: String, b: String) { lines += Line("$v " + a + " ".repeat((inner - a.length - b.length).coerceAtLeast(0)) + b + " $v", style, tight = true) }
+        for ((a, b) in rows) {
+            if (a.length + (if (b.isEmpty()) 0 else b.length + 1) <= inner) { row(a, b); continue }
+            if (a.isNotEmpty()) wrap(a, inner, 2).forEach { row(it, "") }
+            if (b.isNotEmpty()) wrap(b, inner).forEach { row("", it.trim()) }
+        }
+        lines += Line("${chars[2]}" + h.repeat(w - 2) + chars[3], style, tight = true)
     }
 
     /** Puntos de ancho del papel (12 por letra): 58 mm = 384, 80 mm = 576. */
@@ -343,6 +378,55 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
         /** Ticket vacío con el ancho del papel y el diseño elegidos en Configuración. */
         fun of(s: AppSettings) = Ticket(s.ticketChars, Design.of(s.ticketDesign), s.ticketAscii)
 
+        /** El total de una venta ya cobrada: el ticket se entrega cuando el cliente pagó. */
+        const val PAID = "TOTAL PAGADO"
+        /** El total cuando queda algo por cobrar (venta a crédito o fiao con saldo pendiente). */
+        const val DUE = "TOTAL A PAGAR"
+
+        /**
+         * Cómo se llama el total en el ticket de venta: "TOTAL A PAGAR" si queda saldo pendiente, "TOTAL" en una venta
+         * anulada, en una nota de crédito o débito y cuando el seguro cubre una parte (ahí lo que paga el cliente va
+         * aparte), y "TOTAL PAGADO" en lo demás (el cliente ya pagó).
+         */
+        fun totalLabel(sale: Sale, ecf: com.vitrinapos.db.EcfDoc? = null): String = when {
+            sale.status != "OK" -> "TOTAL"
+            ecf != null && ecf.type.toInt() in listOf(com.vitrinapos.fiscal.EcfType.NOTA_CREDITO.code, com.vitrinapos.fiscal.EcfType.NOTA_DEBITO.code) -> "TOTAL"
+            sale.balance > 0 -> DUE
+            sale.insured > 0 -> "TOTAL"
+            else -> PAID
+        }
+
+        /**
+         * ITBIS cobrado en cada artículo (el diseño "Detallado"), en el mismo orden que [items]: sobre lo que se
+         * cobró de verdad (el precio con la oferta y la parte del descuento de toda la venta), con su tasa (18 %, 16 % o 0
+         * si es exento), incluido en el precio o sumado aparte como la venta. Cada línea se redondea; lo que falte o sobre
+         * por el redondeo lo absorbe, dentro de cada tasa, la línea con más ITBIS de esa tasa. Así la columna suma
+         * exactamente el ITBIS de cada tasa que sale en los totales, y entre todas el ITBIS de la venta ([Sale.tax]).
+         */
+        fun lineTaxes(s: AppSettings, sale: Sale, items: List<SaleItem>): List<Long> {
+            if (sale.tax == 0L || items.isEmpty()) return items.map { 0L }
+            fun rateOf(it: SaleItem) = com.vitrinapos.data.Itbis.lineRate(it.taxable == 1L, it.taxRate, s.taxRate)
+            val included = sale.taxIncluded == 1L
+            val inputs = items.map { com.vitrinapos.data.LineInput(it.qty, it.price, it.taxable == 1L, it.taxRate) }
+            val gross = inputs.sumOf { it.amount }
+            val factor = if (gross == 0L) 0.0 else (gross - sale.discount.coerceIn(0, gross)).toDouble() / gross
+            val out = items.mapIndexed { i, it ->
+                val r = rateOf(it) / 100.0
+                val adj = inputs[i].amount * factor
+                if (r <= 0) 0L else Math.round(if (included) adj - adj / (1 + r) else adj * r)
+            }.toMutableList()
+            // Lo que suma cada tasa en los totales (el de la venta: el ITBIS guardado manda).
+            val target = com.vitrinapos.data.Totals.compute(inputs, sale.discount, s.taxRate, included).byRate.toMutableMap()
+            val diff = sale.tax - target.values.sum()
+            if (diff != 0L) target.maxByOrNull { it.value }?.key?.let { k -> target[k] = target.getValue(k) + diff }
+            for ((rate, want) in target) {
+                val idx = items.indices.filter { rateOf(items[it]) == rate }
+                val biggest = idx.maxByOrNull { out[it] } ?: continue
+                out[biggest] += want - idx.sumOf { out[it] }
+            }
+            return out
+        }
+
         /** Número de la venta como sale en el ticket y en su código de barras: V0123. */
         fun saleCode(number: Long) = "V" + number.toString().padStart(4, '0')
 
@@ -418,6 +502,23 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                     if (seller.isNotBlank()) t.center("Atendió: $seller")
                     t.majorRule()
                 }
+                // Factura: la venta, la fecha, el cliente y quién atendió dentro de un cuadro de signos.
+                Design.INVOICE -> {
+                    val head = "Venta $number"
+                    val inner = t.width - 4
+                    t.box(buildList {
+                        if (head.length + date.length + 1 <= inner) add(head to date) else { add(head to Time.date(sale.createdAt)); add("Hora" to Time.time(sale.createdAt)) }
+                        add("Cliente: $client" to "")
+                        if (seller.isNotBlank()) add("Atendió: $seller" to "")
+                    })
+                }
+                // Supermercado: todo en mayúsculas, como la caja del súper.
+                Design.MARKET -> {
+                    val head = "TICKET $number"
+                    if (head.length + date.length + 1 <= t.width) t.pair(head, date) else { t.pair(head, Time.date(sale.createdAt)); t.pair("HORA", Time.time(sale.createdAt)) }
+                    t.left("CLIENTE: ${client.uppercase()}")
+                    if (seller.isNotBlank()) t.left("LE ATENDIÓ: ${seller.uppercase()}")
+                }
                 else -> {
                     val head = "Venta $number"
                     if (head.length + date.length + 1 <= t.width) t.pair(head, date) else { t.pair(head, Time.date(sale.createdAt)); t.pair("Hora", Time.time(sale.createdAt)) }
@@ -448,10 +549,11 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             // Servicios con precio y costo al vender: el detalle debajo ("Samsung A15 · IMEI …4567"; el IMEI con sus 4 últimos).
             fun detailOf(it: SaleItem) = com.vitrinapos.data.SaleDetail.mask(it.detail).ifBlank { null }
             // Lo de debajo de cada artículo (oferta, detalle e IMEI), con sangría.
-            fun extras(it: SaleItem, ind: Int) {
+            // [pad]: dos espacios a la derecha del importe rebajado, donde los importes llevan su letra (G, R, E).
+            fun extras(it: SaleItem, ind: Int, pad: Boolean = mixed) {
                 cutOf(it).takeIf { c -> c > 0 }?.let { c ->
                     // Promociones (74): su letrero ("Promo lleva 3 paga 2", "Combo desayuno", "Cupón BIENVENIDO").
-                    t.pair(" ".repeat(ind) + (if (it.promo.isNotBlank()) it.promo else if (it.listPct in 1..100) "Descuento ${it.listPct} %" else "Oferta"), "-" + Money.plain(c) + (if (mixed) "  " else ""))
+                    t.pair(" ".repeat(ind) + (if (it.promo.isNotBlank()) it.promo else if (it.listPct in 1..100) "Descuento ${it.listPct} %" else "Oferta"), "-" + Money.plain(c) + (if (pad) "  " else ""))
                 }
                 detailOf(it)?.let { x -> t.indented(ind, x) }
                 it.serials.split(',').filter { sn -> sn.isNotBlank() }.forEach { sn -> t.indented(ind, "IMEI: ${sn.trim()}") }
@@ -461,7 +563,90 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             val amountW = (items.maxOfOrNull { amountOf(it).length } ?: 0).coerceAtLeast(if (mixed) 14 else 12)
             val nameW = t.width - qtyW - 2 - amountW
             val columns = d == Design.CLASSIC || d == Design.BOXED || d == Design.SOCIAL
+            // El código y el precio de cada uno, debajo del artículo (columnas de 80 mm).
+            fun codeLine(it: SaleItem) = listOfNotNull(it.code.takeIf { c -> c.isNotBlank() }, byWeight(it) ?: "${Money.plain(unitOf(it))} c/u".takeIf { _ -> it.qty != 1.0 || it.code.isNotBlank() })
+            // Factura (80 mm): CANT · DESCRIPCIÓN · PRECIO · IMPORTE.
+            val invPriceW = (items.maxOfOrNull { Money.plain(unitOf(it)).length } ?: 0).coerceAtLeast("PRECIO".length)
+            val invAmountW = (items.maxOfOrNull { amountOf(it).length } ?: 0).coerceAtLeast("IMPORTE".length + if (mixed) 2 else 0)
+            val invNameW = t.width - qtyW - invPriceW - invAmountW - 3
             when {
+                // Detallado: lo que se cobró de ITBIS en cada artículo, en su columna (ver [lineTaxes]).
+                d == Design.DETAILED -> {
+                    val taxes = lineTaxes(s, sale, items)
+                    // Exento: "E". Con más de una tasa, el ITBIS lleva su letra ("6.90 R"), como en la leyenda del final.
+                    fun taxText(i: Int): String {
+                        val r = rateOf(items[i])
+                        return if (items[i].taxable == 0L) "E" else Money.plain(taxes[i]) + if (mixed && r > 0) " " + com.vitrinapos.data.Itbis.letter(r) else ""
+                    }
+                    fun plain(it: SaleItem) = Money.plain(Math.round(it.qty * it.price) + cutOf(it))
+                    val taxHead = s.taxName.uppercase()
+                    val tW = maxOf(taxHead.length, items.indices.maxOfOrNull { taxText(it).length } ?: 0)
+                    val aW = maxOf("IMPORTE".length, items.maxOfOrNull { plain(it).length } ?: 0)
+                    val nW = t.width - qtyW - tW - aW - 3
+                    if (!narrow && nW >= 12) {
+                        // 80 mm: CANT · DESCRIPCIÓN · ITBIS · IMPORTE.
+                        fun row(q: String, n: String, x: String, a: String, style: Style = Style.Normal) =
+                            t.raw(q.padStart(qtyW) + " " + n.padEnd(nW) + " " + x.padStart(tW) + " " + a.padStart(aW), style)
+                        row("CANT", "DESCRIPCIÓN", taxHead, "IMPORTE", Style.Bold)
+                        t.separator('-')
+                        items.forEachIndexed { i, it ->
+                            val names = wrap(itemName(it), nW)
+                            row(it.qty.fmtQty(), names.first(), taxText(i), plain(it))
+                            names.drop(1).forEach { n -> t.raw(" ".repeat(qtyW + 1) + n) }
+                            val detail = codeLine(it)
+                            if (detail.isNotEmpty()) t.indented(qtyW + 1, detail.joinToString(" · "))
+                            extras(it, qtyW + 1, pad = false)
+                        }
+                    } else {
+                        // 58 mm: la descripción en su línea y debajo cantidad x precio, el ITBIS y el importe.
+                        val room = t.width - tW - aW - 2
+                        fun row(l: String, x: String, a: String, style: Style = Style.Normal) =
+                            t.raw(l.padEnd(room.coerceAtLeast(0)) + " " + x.padStart(tW) + " " + a.padStart(aW), style)
+                        t.left("DESCRIPCIÓN", Style.Bold)
+                        row(if (room >= 13) "CANT x PRECIO" else "CANT", taxHead, "IMPORTE", Style.Bold)
+                        t.separator('-')
+                        items.forEachIndexed { i, it ->
+                            t.left(itemName(it), hang = 0)
+                            val q = "  " + qtyLine(it)
+                            if (q.length <= room) row(q, taxText(i), plain(it)) else { t.indented(2, qtyLine(it)); row("", taxText(i), plain(it)) }
+                            extras(it, 2, pad = false)
+                        }
+                    }
+                }
+                d == Design.INVOICE && !narrow && invNameW >= 12 -> {
+                    fun row(q: String, n: String, p: String, a: String, style: Style = Style.Normal) =
+                        t.raw(q.padStart(qtyW) + " " + n.padEnd(invNameW) + " " + p.padStart(invPriceW) + " " + a.padStart(invAmountW), style)
+                    row("CANT", "DESCRIPCIÓN", "PRECIO", "IMPORTE" + if (mixed) "  " else "", Style.Bold)
+                    t.separator('-')
+                    items.forEach {
+                        val names = wrap(itemName(it), invNameW)
+                        row(it.qty.fmtQty(), names.first(), Money.plain(unitOf(it)), amountOf(it))
+                        names.drop(1).forEach { n -> t.raw(" ".repeat(qtyW + 1) + n) }
+                        // Debajo, el código y, en los de peso, la cantidad con su unidad.
+                        val under = listOfNotNull(it.code.takeIf { c -> c.isNotBlank() }, byWeight(it))
+                        if (under.isNotEmpty()) t.indented(qtyW + 1, under.joinToString(" · "))
+                        extras(it, qtyW + 1)
+                    }
+                }
+                // Punteado: "Cargador tipo C ........ 550.00" y, si son varios, la cantidad debajo.
+                d == Design.DOTTED -> items.forEach {
+                    t.pair(itemName(it), amountOf(it))
+                    if (it.qty != 1.0 || byWeight(it) != null) t.indented(2, qtyLine(it))
+                    extras(it, 2)
+                }
+                // Supermercado: arriba "2 @ 275.00" (si son varios), el nombre en mayúsculas con su importe y el código debajo.
+                d == Design.MARKET -> items.forEach {
+                    (byWeight(it) ?: "${it.qty.fmtQty()} @ ${Money.plain(unitOf(it))}".takeIf { _ -> it.qty != 1.0 })?.let { q -> t.indented(2, q) }
+                    t.pair(itemName(it).uppercase(), amountOf(it))
+                    if (it.code.isNotBlank()) t.indented(2, "CÓD. ${it.code}")
+                    extras(it, 2)
+                }
+                // Ultraligero: como Minimal, sin negritas.
+                d == Design.LIGHT -> items.forEach {
+                    t.pair(itemName(it), amountOf(it))
+                    if (it.qty != 1.0 || byWeight(it) != null) t.indented(2, qtyLine(it))
+                    extras(it, 2)
+                }
                 columns && !narrow && nameW >= 14 -> {
                     // Debajo de cada artículo, el código y el precio de cada uno.
                     t.pair("CANT".padEnd(qtyW + 1) + "DESCRIPCIÓN", "IMPORTE" + (if (mixed) "  " else ""), Style.Bold)
@@ -470,7 +655,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                         val names = wrap(itemName(it), nameW)
                         t.raw(it.qty.fmtQty().padStart(qtyW) + "  " + names.first().padEnd(nameW) + amountOf(it).padStart(amountW))
                         names.drop(1).forEach { n -> t.raw(pad + n) }
-                        val detail = listOfNotNull(it.code.takeIf { c -> c.isNotBlank() }, byWeight(it) ?: "${Money.plain(unitOf(it))} c/u".takeIf { _ -> it.qty != 1.0 || it.code.isNotBlank() })
+                        val detail = codeLine(it)
                         if (detail.isNotEmpty()) t.indented(qtyW + 2, detail.joinToString(" · "))
                         extras(it, qtyW + 2)
                     }
@@ -502,7 +687,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                 }
                 else -> {
                     // 58 mm, Moderno, Elegante y Con ahorro: el nombre completo y debajo cantidad x precio con su importe.
-                    if (columns) t.pair("DESCRIPCIÓN", "IMPORTE", Style.Bold)
+                    if (columns || d == Design.INVOICE) t.pair("DESCRIPCIÓN", "IMPORTE", Style.Bold)
                     items.forEach {
                         t.left(itemName(it), if (modern) Style.Bold else Style.Normal, hang = 0)
                         t.pair("  " + qtyLine(it), amountOf(it))
@@ -511,15 +696,17 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                 }
             }
             if (modern) t.separator('.') else t.rule()
-            if (mixed) {
+            // "TOTAL PAGADO" (ya cobrada), "TOTAL A PAGAR" (queda saldo) o "TOTAL".
+            val label = totalLabel(sale, ecf)
+            if (mixed || d == Design.DETAILED) {
                 // El ITBIS de cada tasa (cuadra con el de la venta) y lo exento.
                 val calc = com.vitrinapos.data.Totals.compute(items.map { com.vitrinapos.data.LineInput(it.qty, it.price, it.taxable == 1L, it.taxRate) },
                     sale.discount, s.taxRate, sale.taxIncluded == 1L)
                 val byRate = calc.byRate.toMutableMap()
                 val diff = sale.tax - byRate.values.sum()
                 if (diff != 0L) byRate.maxByOrNull { it.value }?.key?.let { k -> byRate[k] = byRate.getValue(k) + diff }
-                totals(t, s, sale.gross, sale.discount, sale.tax, sale.total, sale.taxIncluded == 1L, byRate, calc.exempt)
-            } else totals(t, s, sale.gross, sale.discount, sale.tax, sale.total, sale.taxIncluded == 1L, rate = items.firstOrNull()?.let(::rateOf)?.takeIf { it > 0 })
+                totals(t, s, sale.gross, sale.discount, sale.tax, sale.total, sale.taxIncluded == 1L, byRate, calc.exempt, label = label, mixed = mixed)
+            } else totals(t, s, sale.gross, sale.discount, sale.tax, sale.total, sale.taxIncluded == 1L, rate = items.firstOrNull()?.let(::rateOf)?.takeIf { it > 0 }, label = label)
             // Ofertas y descuentos: lo que se ahorró el cliente con todas las rebajas de la venta ("Con ahorro": en una franja negra).
             // El descuento de la venta (el de todo el carrito) ya sale en los totales: aquí no se suma.
             val saved = items.sumOf(::cutOf)
@@ -1160,7 +1347,8 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             // Compacto: en el ticket de venta solo el nombre (y la sucursal), en negrita. Un comprobante fiscal y los demás
             // (recepción del taller, corte…) llevan siempre todos los datos.
             val short = t.design == Design.COMPACT && sale && !fiscal
-            t.center(s.businessName.ifBlank { "Mi Tienda" }, if (short) Style.Bold else Style.Big)
+            // Ultraligero: el nombre en negrita del tamaño normal (sin letra grande, que gasta más).
+            t.center(s.businessName.ifBlank { "Mi Tienda" }, if (short || t.design == Design.LIGHT) Style.Bold else Style.Big)
             if (branch != null && branch.id != com.vitrinapos.data.MAIN_BRANCH) t.center(branch.name, Style.Bold)
             if (short) return
             if (s.businessTagline.isNotBlank()) {
@@ -1222,7 +1410,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
          */
         private fun totals(
             t: Ticket, s: AppSettings, gross: Long, discount: Long, tax: Long, total: Long, included: Boolean,
-            byRate: Map<Double, Long>? = null, exempt: Long = 0, rate: Double? = null,
+            byRate: Map<Double, Long>? = null, exempt: Long = 0, rate: Double? = null, label: String = PAID, mixed: Boolean = byRate != null,
         ): Unit {
             val taxLabel = "${s.taxName} ${(rate ?: s.taxRate).fmtQty()}%" + if (included) " incl." else ""
             val rateLines = byRate?.entries?.sortedByDescending { it.key }?.filter { it.value != 0L }
@@ -1238,7 +1426,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                 if (rateLines != null) { rateLines.forEach { (a, b) -> t.pair(a, b) }; exemptText?.let { t.left(it) } }
                 else if (tax > 0) t.pair(taxLabel, Money.plain(tax))
                 t.blank()
-                t.center("TOTAL A PAGAR", Style.Bold)
+                t.center(label, Style.Bold)
                 val amount = Money.format(total, s.currencySymbol)
                 if (amount.length <= t.width / 2) t.center(amount, Style.Big) else t.center(amount, Style.Bold)
                 t.blank()
@@ -1247,8 +1435,25 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             val sym = s.currencySymbol
             val amount = Money.format(total, sym)
             val d = t.design
-            // Ordenado y Total en recuadro: los importes con sangría, alineados a la derecha.
-            if (d == Design.CLASSIC || d == Design.BOXED) {
+            // Los diseños nuevos: el total en letra de doble alto (sin franja negra). Si "TOTAL PAGADO" y el importe no caben
+            // juntos, solo "TOTAL".
+            fun tallTotal() = t.pair(if (label.length + 1 + amount.length <= t.width) label else "TOTAL", amount, Style.Tall)
+            if (d == Design.DETAILED) {
+                // Detallado: el subtotal sin ITBIS, el ITBIS de cada tasa (lo que suma su columna) y lo exento.
+                if (discount > 0) { t.pair("Subtotal", Money.plain(gross)); t.pair("Descuento", "-" + Money.plain(discount)) }
+                t.pair("Subtotal sin ${s.taxName}", Money.plain(total - tax))
+                // Lo exento ya va dentro del subtotal: se dice cuánto es, con sangría (no se suma).
+                if (exempt > 0) t.pair("  Incluye exento" + if (mixed) " (E)" else "", Money.plain(exempt))
+                byRate.orEmpty().entries.sortedByDescending { it.key }.filter { it.value != 0L }.forEach { (r, v) ->
+                    t.pair("${s.taxName} ${r.fmtQty()}%" + (if (mixed) " (${com.vitrinapos.data.Itbis.letter(r)})" else ""), Money.plain(v))
+                }
+                t.pair("Total ${s.taxName}", Money.plain(tax), Style.Bold)
+                t.separator('=')
+                tallTotal()
+                return
+            }
+            // Ordenado, Total en recuadro y Factura: los importes con sangría, alineados a la derecha.
+            if (d == Design.CLASSIC || d == Design.BOXED || d == Design.INVOICE) {
                 val ind = if (t.width >= 48) 18 else 8
                 // Con un importe grande la sangría se achica para que la etiqueta y el importe quepan en la línea.
                 fun right(a: String, b: String) {
@@ -1260,9 +1465,21 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                 if (base != null && discount > 0) right("Sin ITBIS", Money.plain(base))
                 if (rateLines != null) { rateLines.forEach { (a, b) -> right(a, b) }; exemptText?.let { t.indented(ind, it) } }
                 else if (tax > 0) right(taxLabel, Money.plain(tax))
-                if (d == Design.BOXED) boxedTotal(t, amount) else totalBand(t, total, sym)
+                when (d) {
+                    Design.BOXED -> boxedTotal(t, amount, label)
+                    // Factura: una raya doble debajo de los importes y el total de doble alto, también con sangría.
+                    Design.INVOICE -> {
+                        val name = if (label.length + 1 + amount.length <= t.width) label else "TOTAL"
+                        val room = (t.width - name.length - amount.length - 1).coerceAtMost(ind)
+                        t.raw(" ".repeat(ind) + "=".repeat(t.width - ind))
+                        if (room >= 0) t.raw(" ".repeat(room) + name.padEnd(t.width - room - amount.length) + amount, Style.Tall) else t.pair(name, amount, Style.Tall)
+                    }
+                    else -> totalBand(t, total, sym, label)
+                }
                 return
             }
+            // Supermercado: las etiquetas en mayúsculas ("SUBTOTAL", "ITBIS 18% INCL.").
+            fun cap(x: String) = if (d == Design.MARKET) x.uppercase() else x
             // Los demás: cada importe a la derecha de su nombre.
             if (d == Design.SAVINGS) {
                 // Con ahorro y ITBIS: el subtotal sin ITBIS y el ITBIS de cada tasa, aunque el precio ya lo incluya.
@@ -1273,11 +1490,11 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                 else if (tax > 0) t.pair("${s.taxName} ${(rate ?: s.taxRate).fmtQty()} %", Money.plain(tax))
             } else {
                 // Compacto: el subtotal solo si no es igual al total.
-                if (d != Design.COMPACT || sub != total) t.pair("Subtotal", Money.plain(sub))
-                if (discount > 0) t.pair("Descuento", "-" + Money.plain(discount))
-                if (base != null && discount > 0) t.pair("Sin ITBIS", Money.plain(base))
-                if (rateLines != null) { rateLines.forEach { (a, b) -> t.pair(a, b) }; exemptText?.let { t.left(it) } }
-                else if (tax > 0) t.pair(taxLabel, Money.plain(tax))
+                if (d != Design.COMPACT || sub != total) t.pair(cap("Subtotal"), Money.plain(sub))
+                if (discount > 0) t.pair(cap("Descuento"), "-" + Money.plain(discount))
+                if (base != null && discount > 0) t.pair(cap("Sin ITBIS"), Money.plain(base))
+                if (rateLines != null) { rateLines.forEach { (a, b) -> t.pair(cap(a), b) }; exemptText?.let { t.left(cap(it)) } }
+                else if (tax > 0) t.pair(cap(taxLabel), Money.plain(tax))
             }
             when (d) {
                 // Clásico: "TOTAL RD$ ........ 915.00" en una línea.
@@ -1287,6 +1504,12 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                 // Letra grande: el total al doble (si no cabe, de doble alto).
                 Design.LARGE -> t.pair("TOTAL", amount, if ("TOTAL".length + amount.length + 1 <= t.width / 2) Style.Big else Style.Tall)
                 Design.MINIMAL -> { t.gap(); t.pair("Total", amount, Style.Bold) }
+                // Punteado: "TOTAL PAGADO ...... RD$915.00" de doble alto.
+                Design.DOTTED -> tallTotal()
+                // Supermercado: entre asteriscos.
+                Design.MARKET -> { t.majorRule(); tallTotal() }
+                // Ultraligero: un espacio y el total de doble alto (lo único más grande del ticket).
+                Design.LIGHT -> { t.gap(); tallTotal() }
                 else -> t.pair("TOTAL", amount, Style.Bold)
             }
         }
@@ -1294,10 +1517,10 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
         /**
          * Ordenado: el total en una franja negra, con un espacio a cada lado (la palabra no toca el borde izquierdo ni el
          * último número el derecho) y al menos dos espacios entre la palabra y el importe. En letra grande si cabe; si no,
-         * en 58 mm "TOTAL A PAGAR" en una franja y el importe debajo (grande si cabe, si no en negrita normal); en 80 mm,
+         * en 58 mm [label] ("TOTAL PAGADO" o "TOTAL A PAGAR") en una franja y el importe debajo (grande si cabe, si no en negrita normal); en 80 mm,
          * en una franja de negrita normal.
          */
-        internal fun totalBand(t: Ticket, total: Long, sym: String) {
+        internal fun totalBand(t: Ticket, total: Long, sym: String, label: String = PAID) {
             val amount = Money.format(total, sym)
             fun band(left: String, right: String, style: Style): Boolean {
                 val w = t.cols(style)
@@ -1309,7 +1532,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             if (band("TOTAL", amount, Style.Big)) return
             if (t.width < 48) {
                 // 58 mm: el título en una franja y el importe debajo, también en negro.
-                if (!band("TOTAL A PAGAR", sym.trim(), Style.Bold)) band("TOTAL", sym.trim(), Style.Bold)
+                if (!band(label, sym.trim(), Style.Bold)) band("TOTAL", sym.trim(), Style.Bold)
                 val plain = Money.plain(total)
                 val style = if (plain.length + 2 <= t.width / 2) Style.Big else Style.Bold
                 if (plain.length + 2 <= t.cols(style)) { t.lines += Line("$plain ", style, Align.Right, inverse = true); return }
@@ -1320,19 +1543,13 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             t.pair(" TOTAL", "$amount ", Style.Bold, inverse = true)
         }
 
-        /** Total en recuadro: "TOTAL A PAGAR ... RD$915.00" en negrita, dentro de un cuadro (o +---+ sin acentos). */
-        internal fun boxedTotal(t: Ticket, amount: String) {
-            val box = if (t.ascii) "++++-|" else "┌┐└┘─│"
-            val tl = box[0].toString(); val tr = box[1].toString(); val bl = box[2].toString(); val br = box[3].toString()
-            val h = box[4].toString(); val v = box[5].toString()
+        /**
+         * Total en recuadro: "TOTAL PAGADO ... RD$915.00" en negrita, dentro de un cuadro (o +---+ sin acentos). [label]:
+         * "TOTAL PAGADO" (la venta ya se cobró), "TOTAL A PAGAR" (queda algo pendiente) o "TOTAL"; si no cabe, "TOTAL".
+         */
+        internal fun boxedTotal(t: Ticket, amount: String, label: String = PAID) {
             val inner = t.width - 4
-            // Las líneas del cuadro van pegadas (sin el espacio de siempre entre líneas): el cuadro sale cerrado.
-            t.lines += Line(tl + h.repeat(t.width - 2) + tr, Style.Bold, tight = true)
-            fun row(a: String, b: String) { t.lines += Line("$v " + a + " ".repeat((inner - a.length - b.length).coerceAtLeast(0)) + b + " $v", Style.Bold, tight = true) }
-            val label = if ("TOTAL A PAGAR".length + 2 + amount.length <= inner) "TOTAL A PAGAR" else "TOTAL"
-            if (label.length + 1 + amount.length <= inner) row(label, amount)
-            else { row(label, ""); wrap(amount, inner).forEach { row("", it.trim()) } }
-            t.lines += Line(bl + h.repeat(t.width - 2) + br, Style.Bold, tight = true)
+            t.box(listOf((if (label.length + 2 + amount.length <= inner) label else "TOTAL") to amount), Style.Bold)
         }
 
         private fun footer(t: Ticket, s: AppSettings) {

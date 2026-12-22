@@ -19,7 +19,8 @@ internal fun Ticket.envaseBlock(s: AppSettings, e: EnvaseTicket, due: Long) {
         if (e.backQty > 0) pair("Envases devueltos (${e.backQty})", "-" + Money.plain(e.backAmount))
         val sym = s.currencySymbol
         if (modern) separator('.') else rule()
-        pair(if (e.net >= 0) "TOTAL COBRADO" else "TOTAL A PAGAR", Money.format(due + e.net, sym), Ticket.Style.Bold)
+        // La venta ya se cobró: con más envases devueltos que depositados, lo que pagó al final ("TOTAL PAGADO").
+        pair(if (e.net >= 0) "TOTAL COBRADO" else Ticket.PAID, Money.format(due + e.net, sym), Ticket.Style.Bold)
     }
     if (e.left.isNotEmpty()) {
         if (modern) separator('.') else rule()

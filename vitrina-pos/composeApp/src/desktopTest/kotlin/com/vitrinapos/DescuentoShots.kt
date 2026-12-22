@@ -264,7 +264,7 @@ class DescuentoShots {
             g.repo.recordSale(listOf(CartLine.of(g.p("Funda iPhone 13 transparente")), CartLine.of(g.p("Cargador 20W"))), null, 0, PaymentMethods.CASH, 120_000, null)
         }
         val text = Ticket.forSale(g.repo.settings.value, runBlocking { g.repo.saleById(sale) }!!, runBlocking { g.repo.saleItems(sale) }).preview()
-        assertTrue(Regex("Descuento 10 % +-50\\.00").containsMatchIn(text), text)
+        assertTrue(Regex("Descuento 10 %[ .]+-50\\.00").containsMatchIn(text), text)
         assertTrue(Regex("Oferta +-150\\.00").containsMatchIn(text), text)
         assertTrue(Regex("Ahorraste +200\\.00").containsMatchIn(text), text)
         System.getProperty("screenshots")?.let { File(it).mkdirs(); File(it, "3-ticket-descuento.txt").writeText(text) }
@@ -290,8 +290,8 @@ class DescuentoShots {
             val t = Ticket.forSale(r.settings.value.copy(ticketDesign = design.name, paperWidthMm = mm), sale, items)
             val text = t.preview()
             val where = "${design.title} $mm mm"
-            assertTrue(Regex("Descuento 10 % +-50\\.00").containsMatchIn(text), "$where:\n$text")
-            assertTrue(Regex("Oferta +-300\\.00").containsMatchIn(text), "$where:\n$text")
+            assertTrue(Regex("Descuento 10 %[ .]+-50\\.00").containsMatchIn(text), "$where:\n$text")
+            assertTrue(Regex("Oferta[ .]+-300\\.00").containsMatchIn(text), "$where:\n$text")
             assertTrue("500.00" in text && "1,800.00" in text, "$where: el precio normal en el artículo\n$text")
             assertTrue("Ahorraste" in text && "350.00" in text, "$where:\n$text")
             assertTrue("3,450.00" in text, "$where: el total cobrado\n$text")

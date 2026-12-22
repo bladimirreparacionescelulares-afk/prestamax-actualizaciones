@@ -389,7 +389,7 @@ fun SettingsScreen(section: String? = null) {
                     onPick = { id, name, link -> d = d.copy(printerId = id, printerName = name, printerLink = link) },
                     onTest = { app.printTest(d.copy(taxRate = taxText.toDoubleOrNull() ?: d.taxRate)) },
                 )
-                // ---- Diseño del ticket: el elegido y "Cambiar diseño" (la galería con los 10) ----
+                // ---- Diseño del ticket: el elegido y "Cambiar diseño" (la galería con los 15) ----
                 TicketDesignRow(d) { d = d.copy(ticketDesign = it) }
                 AppCard {
                     Text("Así sale tu ticket", fontWeight = FontWeight.SemiBold)

@@ -174,7 +174,7 @@ class CambioPorOtroProductoUiTest {
             val s = g.repo.settings.value.copy(ticketDesign = design.name, paperWidthMm = mm)
             val t = Ticket.forSale(s, sale2, items2, changes = lines)
             val text = t.preview()
-            assertTrue(Regex("Cambio venta #$number +-450\\.00").containsMatchIn(text), text)
+            assertTrue(Regex("Cambio venta #$number[ .]+-450\\.00").containsMatchIn(text), text)
             assertTrue("Cambio de: Forro Samsung A54" in text, text)
             t.lines.forEach { l -> assertTrue(l.text.length <= t.cols(l.style), "Muy ancha (${design.name} $mm mm): '${l.text}'") }
         }

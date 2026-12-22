@@ -281,7 +281,7 @@ class PromocionesShots {
             val t = Ticket.forSale(r.settings.value.copy(ticketDesign = design.name, paperWidthMm = mm), sale, items)
             val text = t.preview()
             val where = "${design.title} $mm mm"
-            assertTrue(Regex("Promo lleva 3 paga 2 +-45\\.00").containsMatchIn(text), "$where:\n$text")
+            assertTrue(Regex("Promo lleva 3 paga 2[ .]+-45\\.00").containsMatchIn(text), "$where:\n$text")
             assertTrue("Combo desayuno" in text, "$where:\n$text")
             assertTrue("135.00" in text, "$where: la malta con su precio normal\n$text")
             assertTrue("Ahorraste" in text && "110.00" in text, "$where:\n$text")

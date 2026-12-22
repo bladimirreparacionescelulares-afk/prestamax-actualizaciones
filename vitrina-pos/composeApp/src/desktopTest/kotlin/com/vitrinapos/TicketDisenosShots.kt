@@ -20,7 +20,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -42,9 +44,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Capturas de los 10 diseños del ticket (cada uno en 80 y 58 mm, con su texto y lo que se manda a la impresora) y de la
- * galería "Cambiar diseño" en el celular y en la computadora. Con -Dscreenshots=/carpeta las guarda en tickets-shots/;
- * con -Dguia=/carpeta, la de la guía (2.8): ticket-disenos.
+ * Capturas de los 15 diseños del ticket (cada uno en 80 y 58 mm, con su texto y lo que se manda a la impresora) y de la
+ * galería "Cambiar diseño" en el celular y en la computadora. Con -Dscreenshots=/carpeta las guarda en tickets-shots/ (y
+ * los nuevos con una venta de verdad en tickets-nuevos/); con -Dguia=/carpeta, las de la guía (2.8): ticket-disenos y
+ * ticket-disenos-nuevos.
  */
 @OptIn(ExperimentalTestApi::class)
 class TicketDisenosShots {
@@ -103,6 +106,65 @@ class TicketDisenosShots {
             }.use { sc ->
                 sc.render(0).close()
                 sc.render(16_000_000).use { File(d, "$name.png").writeBytes(it.encodeToData(EncodedImageFormat.PNG)!!.bytes) }
+            }
+        }
+        g.repo.close()
+    }
+
+    /**
+     * Para aprobar los diseños nuevos: cada uno (11 al 15) en 80 mm con una venta de verdad (5 artículos, uno al 16 %, uno
+     * exento, una oferta, un descuento y el logo), el Detallado también en 58 mm, el 1 y el 5 con "TOTAL PAGADO", y todos
+     * los nuevos lado a lado (00-todos.png). Solo con -Dscreenshots: en tickets-nuevos/.
+     */
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun nuevosParaAprobar() {
+        val d = System.getProperty("screenshots")?.let { File(it, "tickets-nuevos") }?.also { it.mkdirs() } ?: return
+        val g = graph()
+        val s0 = g.repo.settings.value
+        val logoImg = javax.imageio.ImageIO.read(File(g.repo.imagesDir, "logo.png"))
+        fun logo(paper: Int) = LogoRaster.fromArgb(logoImg.getRGB(0, 0, logoImg.width, logoImg.height, null, 0, logoImg.width), logoImg.width, logoImg.height,
+            LogoRaster.logoDots(paper), LogoRaster.logoDots(paper) * 2 / 3)
+        fun ticket(design: Ticket.Design, paper: Int): Ticket {
+            val s = s0.copy(ticketDesign = design.name, paperWidthMm = paper, ticketBarcode = true)
+            val (sale, items) = ventaDeMuestra(s)
+            return Ticket.forSale(s, sale, items)
+        }
+        @androidx.compose.runtime.Composable
+        fun paperOf(t: Ticket, paper: Int, title: String, w: androidx.compose.ui.unit.Dp = if (paper == 80) 520.dp else 380.dp) {
+            androidx.compose.foundation.layout.Column(Modifier.width(w)) {
+                androidx.compose.foundation.text.BasicText(title, Modifier.padding(bottom = 8.dp), style = androidx.compose.ui.text.TextStyle(
+                    color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = androidx.compose.ui.unit.TextUnit(18f, androidx.compose.ui.unit.TextUnitType.Sp),
+                    lineHeight = androidx.compose.ui.unit.TextUnit(24f, androidx.compose.ui.unit.TextUnitType.Sp)))
+                Box(Modifier.width(w).background(Color.White).padding(horizontal = 10.dp, vertical = 14.dp)) {
+                    TicketPreview(t, logo = logo(paper), maxScale = 2f)
+                }
+            }
+        }
+        fun save(name: String, w: Int, h: Int, content: @androidx.compose.runtime.Composable () -> Unit) =
+            ImageComposeScene(w, h, Density(2f)) {
+                Surface(Modifier.fillMaxSize(), color = Color(0xFF3B3F3E)) {
+                    Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.TopCenter) { content() }
+                }
+            }.use { sc ->
+                sc.render(0).close()
+                sc.render(16_000_000).use { File(d, "$name.png").writeBytes(it.encodeToData(EncodedImageFormat.PNG)!!.bytes) }
+            }
+        fun height(t: Ticket) = 420 + t.lines.sumOf { l -> when { l.logo -> 90; l.qr != null -> 260; l.barcode != null -> 60; l.style == Ticket.Style.Big || l.style == Ticket.Style.Tall -> 44; else -> 22 }.toInt() }
+        val news = Ticket.Design.entries.filter { it.lowEnergy }
+        val shots = news.map { it to 80 } + listOf(Ticket.Design.DETAILED to 58, Ticket.Design.MODERN to 80, Ticket.Design.BOXED to 80)
+        for ((design, paper) in shots) {
+            val t = ticket(design, paper)
+            File(d, "%02d-%s-%d.txt".format(design.number, design.name.lowercase(), paper)).writeText(t.preview())
+            save("%02d-%s-%d".format(design.number, design.name.lowercase(), paper), if (paper == 80) 560 else 420, height(t)) {
+                paperOf(t, paper, "${design.number}. ${design.title} · $paper mm")
+            }
+        }
+        val all = news.map { ticket(it, 80) }
+        // Todos lado a lado: cada papel del mismo ancho que en las capturas sueltas (unos 500 puntos).
+        save("00-todos", 540 * news.size + 40, all.maxOf(::height)) {
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+                news.zip(all).forEach { (design, t) -> paperOf(t, 80, "${design.number}. ${design.title}", w = 260.dp) }
             }
         }
         g.repo.close()
@@ -190,10 +252,16 @@ class TicketDisenosShots {
             shot("galeria-pc-0-configuracion")
             onNodeWithTag("cambiar-diseno").performClick(); settle()
             onNodeWithText("Elige el diseño del ticket").assertExists()
-            (1..10).forEach { onNodeWithTag("diseno-$it").assertExists() }
+            (1..15).forEach { onNodeWithTag("diseno-$it").assertExists() }
             assertEquals(1, onAllNodesWithText("✓ Elegido").fetchSemanticsNodes().size)
+            onNodeWithText("Nuevos · gastan poca energía").assertExists()
             shot("galeria-pc-1-disenos")
             guia("ticket-disenos")
+            // Abajo, los nuevos (11 al 15), los que gastan poca energía.
+            repeat(3) { onNodeWithTag("galeria-diseno-cuerpo").performTouchInput { swipeUp() }; settle() }
+            shot("galeria-pc-1b-poca-energia")
+            guia("ticket-disenos-nuevos")
+            repeat(3) { onNodeWithTag("galeria-diseno-cuerpo").performTouchInput { swipeDown() }; settle() }
             onNodeWithTag("diseno-5").performClick(); settle()
             onNodeWithText("5. Total en recuadro").assertExists()
             assertEquals(2, onAllNodesWithText("Imprimir prueba").fetchSemanticsNodes().size, "la de la impresora y la del diseño")
@@ -221,7 +289,9 @@ class TicketDisenosShots {
             shot("galeria-cel-1-disenos")
             repeat(3) { onNodeWithTag("galeria-diseno-cuerpo").performTouchInput { swipeUp() }; settle() }
             shot("galeria-cel-2-abajo")
-            onNodeWithTag("diseno-10").performClick(); settle()
+            onNodeWithTag("disenos-poca-energia").assertExists()
+            // El 10 quedó arriba de los nuevos (fuera de la vista): se toca con la acción de tocar, sin el dedo.
+            onNodeWithTag("diseno-10").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle()
             onNodeWithText("10. Con redes y QR").assertExists()
             shot("galeria-cel-3-con-redes-y-qr")
             assertTrue(onAllNodesWithTag("usar-diseno").fetchSemanticsNodes().isNotEmpty())
