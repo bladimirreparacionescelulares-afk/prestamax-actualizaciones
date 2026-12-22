@@ -458,7 +458,7 @@ private fun OrderCard(r: RepairOrder, d: OrderDraft, orderLines: List<RepairLine
             Column(Modifier.weight(1f)) {
                 Text(r.deviceName, fontWeight = FontWeight.ExtraBold, fontSize = if (phone) 16.sp else 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text("${r.code} · " + if (d.repaired && r.warrantyDays > 0) "garantía ${r.warrantyDays} días" else "sin garantía", fontSize = if (phone) 12.5.sp else 13.sp,
-                    color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    color = AppTheme.extra.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(8.dp))
             Text(Money.whole(total, sym), fontWeight = FontWeight.ExtraBold, fontSize = if (phone) 16.sp else 18.sp, maxLines = 1)
