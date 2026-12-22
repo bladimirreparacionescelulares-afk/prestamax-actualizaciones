@@ -706,6 +706,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         reservasRoutes(s, reservas)
         // Vitrina Pedidos (fase 1): la página de pedidos de cada negocio (…/t/<enlace>).
         tiendaRoutes(tienda)
+        // La app Vitrina Pedidos para Android: /.well-known/assetlinks.json (Chrome la abre sin barra de dirección).
+        appPedidosRoutes()
         // Pantalla para los clientes (farmacia): la página de la TV (dirección/tv + código).
         pantallaRoutes(tv)
         // La página web pública de Vitrina POS (planes, descargas, términos, privacidad y reembolsos).

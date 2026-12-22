@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Vitrina Pedidos</string>
+    <!-- El nombre debajo del ícono en el celular. -->
+    <string name="launcher_name">Pedidos</string>
+    <!-- La dirección de la nube: la misma de la app Vitrina POS (CloudClient.DEFAULT_URL). Si cambia, cambiar también el
+         host de los enlaces en AndroidManifest.xml. -->
+    <string name="pedidos_host" translatable="false">api.facturaprord.online</string>
+    <string name="pedidos_url" translatable="false">https://api.facturaprord.online/pedidos</string>
+    <string name="asset_statements" translatable="false">[{\"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://api.facturaprord.online\"}}]</string>
+    <string name="sin_conexion_titulo">Sin conexión</string>
+    <string name="sin_conexion_texto">Revisa tu internet (datos o Wi-Fi) y vuelve a intentar.</string>
+    <string name="reintentar">Reintentar</string>
+    <string name="sin_navegador_titulo">Falta Chrome</string>
+    <string name="sin_navegador_texto">Para abrir Vitrina Pedidos, instala o actualiza Google Chrome y vuelve a abrir la app.</string>
+    <string name="instalar_chrome">Instalar Chrome</string>
+    <string name="elegir_foto">Elegir la foto</string>
+    <string name="sin_app">No hay una app en el celular para abrir este enlace.</string>
+</resources>

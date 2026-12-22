@@ -20,6 +20,9 @@ import com.vitrinapos.net.SignupRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -74,7 +77,19 @@ object Sitio {
             "CIUDAD" to env("SITIO_CIUDAD").ifBlank { "Santo Domingo, Distrito Nacional" },
             "FECHA" to env("SITIO_FECHA").ifBlank { "diciembre de 2026" },
             "ADS" to adsTag(),
+            "PEDIDOS_APK" to pedidosDetail(),
         )
+    }
+
+    /** Debajo del botón de descarga de Vitrina Pedidos: "Archivo APK · 302 KB · versión 1.0.0" (lo último visto en GitHub). */
+    fun pedidosDetail(known: Pair<String, Long>? = pedidosKnown()): String {
+        val (v, size) = known ?: return "Archivo APK · gratis"
+        val peso = when {
+            size <= 0 -> null
+            size < 1_048_576 -> "${(size + 1023) / 1024} KB"
+            else -> String.format(java.util.Locale.US, "%.1f MB", size / 1_048_576.0)
+        }
+        return listOfNotNull("Archivo APK", peso, "versión $v").joinToString(" · ")
     }
 
     /**
@@ -195,31 +210,75 @@ $main
     /** La versión más nueva publicada en GitHub (se busca a lo más cada 10 minutos; null si no se pudo saber). */
     suspend fun latestVersion(): String? = links()["version"]
 
-    /** android | windows | mac-apple | mac-intel → enlace del archivo (se busca a lo más cada 10 minutos). */
+    /**
+     * android | windows | mac-apple | mac-intel | pedidos → enlace del archivo (se busca a lo más cada 10 minutos).
+     * "pedidos" es el APK de Vitrina Pedidos (la app de los clientes), de su propia entrega pedidos-v<versión>.
+     */
     suspend fun downloadUrl(kind: String): String? = links()[kind]
+
+    /** Lo último que se vio del APK de Vitrina Pedidos (versión y tamaño), sin buscarlo; null si todavía no se sabe. */
+    fun pedidosKnown(): Pair<String, Long>? = cache?.second?.let { m ->
+        val v = m["pedidos-version"] ?: return null
+        v to (m["pedidos-size"]?.toLongOrNull() ?: 0L)
+    }
+
+    /** De dónde salen las entregas (una página de GitHub); las pruebas lo cambian. */
+    internal var releasesPage: (Int) -> JsonArray = ::fetchReleases
+    internal fun forgetDownloads() { cache = null }
+
+    private fun fetchReleases(page: Int): JsonArray {
+        val req = HttpRequest.newBuilder(URI("https://api.github.com/repos/$REPO/releases?per_page=100&page=$page"))
+            .header("Accept", "application/vnd.github+json").header("User-Agent", "VitrinaPOS-sitio").timeout(Duration.ofSeconds(10)).build()
+        return Json.parseToJsonElement(http.sendWithin(req, HttpResponse.BodyHandlers.ofString()).body()).jsonArray
+    }
 
     private suspend fun links(): Map<String, String> {
         val now = System.currentTimeMillis()
         return cache?.takeIf { now - it.first < 600_000 }?.second ?: withContext(Dispatchers.IO) {
             runCatching {
-                val req = HttpRequest.newBuilder(URI("https://api.github.com/repos/$REPO/releases?per_page=30"))
-                    .header("Accept", "application/vnd.github+json").header("User-Agent", "VitrinaPOS-sitio").timeout(Duration.ofSeconds(10)).build()
-                val arr = Json.parseToJsonElement(http.sendWithin(req, HttpResponse.BodyHandlers.ofString()).body()).jsonArray
-                fun ver(t: String) = t.removePrefix("vitrina-v").split('.').map { it.toIntOrNull() ?: 0 }.let { it + List(3) { 0 } }.take(3).fold(0L) { a, b -> a * 10_000 + b }
-                val best = arr.map { it.jsonObject }.filter {
-                    val tag = it["tag_name"]?.jsonPrimitive?.content.orEmpty()
-                    tag.startsWith("vitrina-v") && it["draft"]?.jsonPrimitive?.content != "true" && it["prerelease"]?.jsonPrimitive?.content != "true"
-                }.maxByOrNull { ver(it["tag_name"]!!.jsonPrimitive.content) } ?: return@runCatching emptyMap<String, String>()
-                val files = (best["assets"]?.jsonArray ?: return@runCatching emptyMap()).map { it.jsonObject }
-                fun pick(f: (String) -> Boolean) = files.firstOrNull { f(it["name"]?.jsonPrimitive?.content.orEmpty()) }?.get("browser_download_url")?.jsonPrimitive?.content
-                buildMap {
-                    put("version", best["tag_name"]!!.jsonPrimitive.content.removePrefix("vitrina-v"))
-                    pick { it.endsWith(".apk") }?.let { put("android", it) }
-                    pick { it.endsWith(".msi") }?.let { put("windows", it) }
-                    pick { it.endsWith(".dmg") && it.contains("Apple", true) }?.let { put("mac-apple", it) }
-                    pick { it.endsWith(".dmg") && it.contains("Intel", true) }?.let { put("mac-intel", it) }
+                // La entrega de Vitrina Pedidos casi nunca cambia: con muchas versiones de Vitrina POS encima puede quedar
+                // más atrás; se miran hasta 3 páginas buscándola.
+                val all = mutableListOf<JsonElement>()
+                for (page in 1..3) {
+                    val arr = releasesPage(page)
+                    all.addAll(arr)
+                    if (arr.size < 100 || all.any { it.jsonObject["tag_name"]?.jsonPrimitive?.content.orEmpty().startsWith("pedidos-v") }) break
                 }
+                releaseLinks(JsonArray(all))
             }.getOrDefault(emptyMap()).also { if (it.isNotEmpty()) { cache = now to it; it["version"]?.let { v -> latestKnown = v } } }
+        }
+    }
+
+    /**
+     * Las entregas de GitHub (la lista que da /releases) → los enlaces de descarga. Vitrina POS: la vitrina-v más nueva
+     * (sin borradores ni prerelease); su APK es el que empieza con "VitrinaPOS". Vitrina Pedidos: la pedidos-v más nueva
+     * (sin borradores) con su VitrinaPedidos-*.apk.
+     */
+    fun releaseLinks(arr: JsonArray): Map<String, String> {
+        fun ver(t: String) = t.substringAfter("-v").split('.').map { it.toIntOrNull() ?: 0 }.let { it + List(3) { 0 } }.take(3).fold(0L) { a, b -> a * 10_000 + b }
+        val rels = arr.map { it.jsonObject }
+        fun tag(o: JsonObject) = o["tag_name"]?.jsonPrimitive?.content.orEmpty()
+        fun flag(o: JsonObject, k: String) = o[k]?.jsonPrimitive?.content == "true"
+        fun files(o: JsonObject) = (o["assets"] as? JsonArray).orEmpty().map { it.jsonObject }
+        fun name(a: JsonObject) = a["name"]?.jsonPrimitive?.content.orEmpty()
+        fun url(a: JsonObject?) = a?.get("browser_download_url")?.jsonPrimitive?.content
+        return buildMap {
+            rels.filter { tag(it).startsWith("vitrina-v") && !flag(it, "draft") && !flag(it, "prerelease") }.maxByOrNull { ver(tag(it)) }?.let { best ->
+                val fs = files(best)
+                fun pick(f: (String) -> Boolean) = url(fs.firstOrNull { f(name(it)) })
+                put("version", tag(best).removePrefix("vitrina-v"))
+                pick { it.startsWith("VitrinaPOS") && it.endsWith(".apk") }?.let { put("android", it) }
+                pick { it.endsWith(".msi") }?.let { put("windows", it) }
+                pick { it.endsWith(".dmg") && it.contains("Apple", true) }?.let { put("mac-apple", it) }
+                pick { it.endsWith(".dmg") && it.contains("Intel", true) }?.let { put("mac-intel", it) }
+            }
+            rels.filter { tag(it).startsWith("pedidos-v") && !flag(it, "draft") }
+                .mapNotNull { r -> files(r).firstOrNull { name(it).startsWith("VitrinaPedidos-") && name(it).endsWith(".apk") }?.let { r to it } }
+                .maxByOrNull { ver(tag(it.first)) }?.let { (r, apk) ->
+                    url(apk)?.let { put("pedidos", it) }
+                    put("pedidos-version", tag(r).removePrefix("pedidos-v"))
+                    apk["size"]?.jsonPrimitive?.content?.let { put("pedidos-size", it) }
+                }
         }
     }
 
@@ -267,8 +326,10 @@ fun Route.sitioRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
         call.respondBytes(bytes, type)
     }
     get("/sitio/descargar/{tipo}") {
-        val url = Sitio.downloadUrl(call.parameters["tipo"].orEmpty())
-        call.respondRedirect(url ?: "https://github.com/bladimirreparacionescelulares-afk/prestamax-actualizaciones/releases")
+        val tipo = call.parameters["tipo"].orEmpty()
+        val url = Sitio.downloadUrl(tipo)
+        // Sin el APK de Vitrina Pedidos publicado (o sin poder ver GitHub), se abre la app en el navegador: ahí se instala igual.
+        call.respondRedirect(url ?: if (tipo == "pedidos") "/pedidos" else "https://github.com/bladimirreparacionescelulares-afk/prestamax-actualizaciones/releases")
     }
     get("/sitio/{pagina}") { call.sitioPage(call.parameters["pagina"].orEmpty().takeIf { it in setOf("terminos", "privacidad", "reembolsos", "plantillas") } ?: "?") }
 }

@@ -86,6 +86,23 @@ jobs:
           retention-days: 1  # solo se usa dentro de la misma corrida: lo que bajan las apps y el servidor está en las entregas
           path: vitrina-pos/VitrinaPOS-*.apk
           if-no-files-found: error
+      # Vitrina Pedidos (la app de los clientes, módulo pedidosApp): con la misma firma. Su versión es la de
+      # pedidosApp/build.gradle.kts (aparte de la de Vitrina POS).
+      - name: Compilar Vitrina Pedidos (APK de los clientes)
+        env:
+          VITRINA_KEYSTORE_PASSWORD: ${{ secrets.VITRINA_KEYSTORE_PASSWORD }}
+          VITRINA_KEY_PASSWORD: ${{ secrets.VITRINA_KEYSTORE_PASSWORD }}
+        run: |
+          ./gradlew :pedidosApp:assembleRelease --no-daemon
+          PVERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' pedidosApp/build.gradle.kts)
+          cp pedidosApp/build/outputs/apk/release/*.apk "VitrinaPedidos-$PVERSION.apk"
+      # Nombre aparte a propósito: la publicación de Vitrina POS baja solo los VitrinaPOS-*.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VitrinaPedidos-android
+          retention-days: 1  # solo se usa dentro de la misma corrida: lo que bajan los clientes está en la entrega pedidos-v
+          path: vitrina-pos/VitrinaPedidos-*.apk
+          if-no-files-found: error
 
   servidor:
     name: Servidor en la nube (pruebas e imagen)
@@ -116,6 +133,24 @@ jobs:
       # A veces el repositorio de complementos de Gradle falla por un momento: se reintenta la descarga antes de probar.
       - name: Descargar lo necesario (con reintentos)
         run: for i in 1 2 3; do ./gradlew :server:help --no-daemon -q && break || { echo "Reintento $i"; sleep $((i*20)); }; done
+      # La huella SHA-256 de la firma de las apps (la misma llave de Vitrina POS y Vitrina Pedidos) va dentro del
+      # servidor: con ella responde /.well-known/assetlinks.json y Chrome abre Vitrina Pedidos sin barra de dirección.
+      # La llave se borra enseguida; no se muestra nada secreto.
+      - name: Huella de la app Vitrina Pedidos (assetlinks.json)
+        env:
+          KEYSTORE_B64: ${{ secrets.VITRINA_KEYSTORE_B64 }}
+          VITRINA_KEYSTORE_PASSWORD: ${{ secrets.VITRINA_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "Sin la firma propia: el servidor no tendrá assetlinks.json."; exit 0; fi
+          umask 077
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/vitrina-release.jks"
+          HUELLA=$(keytool -list -v -keystore "$RUNNER_TEMP/vitrina-release.jks" -alias "${VITRINA_KEY_ALIAS:-androiddebugkey}" \
+            -storepass:env VITRINA_KEYSTORE_PASSWORD 2>/dev/null | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -n1)
+          rm -f "$RUNNER_TEMP/vitrina-release.jks"
+          if [ -z "$HUELLA" ]; then echo "::warning::No se pudo leer la huella de la firma: el servidor no tendrá assetlinks.json."; exit 0; fi
+          mkdir -p server/src/main/resources/pedidos
+          echo "$HUELLA" > server/src/main/resources/pedidos/assetlinks-sha256.txt
+          echo "Huella de la firma lista para assetlinks.json."
       - name: Pruebas del servidor con PostgreSQL
         env:
           TEST_DATABASE_URL: jdbc:postgresql://127.0.0.1:5432/vitrina_test?user=vitrina&password=vitrina
@@ -329,4 +364,35 @@ jobs:
           ID=$(gh api -X POST "repos/$GH_REPO/releases" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
             -f name="Vitrina POS $VERSION" -f body="$BODY" -F draft=true -F prerelease=false -f make_latest=false --jq .id)
           gh release upload "$TAG" entregas/*
+          gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=false -f make_latest=false >/dev/null
+      # Vitrina Pedidos (la app de los clientes) va en su propia entrega "pedidos-v<versión>", NUNCA en la vitrina-v: las
+      # apps viejas de Vitrina POS toman el primer .apk de la vitrina-v como su actualización. Solo se publica cuando su
+      # versión (pedidosApp/build.gradle.kts) es nueva; si ya está, no se toca (volver a publicar Vitrina POS no falla).
+      # Corre aunque el paso de arriba haya parado (por ejemplo, "ya está publicada").
+      - uses: actions/download-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: VitrinaPedidos-android
+          path: pedidos
+      - name: Publicar Vitrina Pedidos (entrega aparte)
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          PVERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' vitrina-pos/pedidosApp/build.gradle.kts)
+          TAG="pedidos-v$PVERSION"
+          if gh api "repos/$GH_REPO/releases/tags/$TAG" >/dev/null 2>&1; then
+            echo "Vitrina Pedidos $PVERSION ya está publicada: no se toca. Para publicar otra, sube versionName en pedidosApp/build.gradle.kts."
+            exit 0
+          fi
+          ls -la pedidos
+          for ID in $(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id"); do
+            gh api -X DELETE "repos/$GH_REPO/releases/$ID"
+          done
+          # Borrador, se sube el APK y al final se publica (sin marcarla como "última versión": esa es la de PrestaMax).
+          ID=$(gh api -X POST "repos/$GH_REPO/releases" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
+            -f name="Vitrina Pedidos $PVERSION" -f body="App de los clientes para Android. Se descarga desde la página: /sitio/descargar/pedidos" \
+            -F draft=true -F prerelease=false -f make_latest=false --jq .id)
+          gh release upload "$TAG" pedidos/VitrinaPedidos-*.apk
           gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=false -f make_latest=false >/dev/null

@@ -149,6 +149,9 @@ cd vitrina-pos
 # APK de Android (sale en composeApp/build/outputs/apk/release/)
 ./gradlew :composeApp:assembleRelease
 
+# APK de Vitrina Pedidos, la app de los clientes (sale en pedidosApp/build/outputs/apk/release/)
+./gradlew :pedidosApp:assembleRelease
+
 # Abrir la versión de escritorio
 ./gradlew :composeApp:run
 
