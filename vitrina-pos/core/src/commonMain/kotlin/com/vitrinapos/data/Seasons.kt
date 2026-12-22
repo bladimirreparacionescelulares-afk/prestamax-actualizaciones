@@ -268,14 +268,14 @@ data class SeasonsResponse(val now: Long = 0, val seasons: List<SeasonInfo> = em
 
 /**
  * Las temporadas guardadas en el equipo (no se comparten por la red: cada equipo le pregunta a la nube). Con internet
- * se pregunta al abrir y cada pocas horas; sin internet vale lo guardado, así la temporada se pone y se quita sola a
+ * se pregunta al abrir y cada hora; sin internet vale lo guardado, así la temporada se pone y se quita sola a
  * su hora aunque no haya conexión. Un equipo que nunca preguntó no tiene ninguna.
  */
 object LocalSeasons {
     const val META = "temporadas.local"
     const val META_AT = "temporadas.localAt"
-    /** Cada cuánto se vuelve a preguntar con la app abierta. */
-    const val EVERY_MS = 3 * 3_600_000L
+    /** Cada cuánto se vuelve a preguntar con la app abierta (al abrirla se pregunta siempre). */
+    const val EVERY_MS = 3_600_000L
 
     private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
 

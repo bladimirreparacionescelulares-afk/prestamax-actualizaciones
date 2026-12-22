@@ -449,18 +449,22 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     val seasonImagesDir: java.io.File get() = java.io.File(repo.imagesDir.parentFile, "temporadas").apply { mkdirs() }
 
     /**
-     * Usa lo guardado enseguida y, con internet, pregunta al abrir y cada pocas horas (equipos con o sin nube). Sin
+     * Usa lo guardado enseguida y, con internet, pregunta al abrir y cada hora (equipos con o sin nube). Sin
      * internet vale lo guardado: la temporada se pone y se quita sola a su hora. También baja la imagen del adorno propio.
      */
     suspend fun watchSeasons() {
         val r0 = repo
         seasons = com.vitrinapos.data.LocalSeasons.cached(r0)
+        // Al abrir la app se pregunta siempre (no espera a que pasen las horas desde la última vez): así una temporada
+        // recién puesta en el panel se ve con solo cerrar y volver a abrir.
+        var first = true
         while (true) {
             seasonClock = com.vitrinapos.data.Time.now()
             val base = publicSeasonsBase
             val r = repo
             if (r !== r0) return
-            if (base != null && com.vitrinapos.data.LocalSeasons.due(r)) {
+            if (base != null && (first || com.vitrinapos.data.LocalSeasons.due(r))) {
+                first = false
                 val now = kotlinx.coroutines.withContext(platform.io) {
                     val list = com.vitrinapos.data.LocalSeasons.refresh(r) { com.vitrinapos.net.CloudClient.seasons(base) }
                     list.forEach { s ->
