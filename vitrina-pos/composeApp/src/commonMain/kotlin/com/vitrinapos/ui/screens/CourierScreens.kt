@@ -109,6 +109,10 @@ fun CourierShell(app: AppState) {
     val mine = remember(v, now / 60_000, me.id) { app.repo.courierDeliveries(me.id, now) }
     val rules = remember(v, me.id) { app.repo.courierRules(me.id) }
     PlatformBackHandler(enabled = charging != null) { charging = null }
+    // Atrás: de "Mi cuadre" vuelve a "Mis entregas"; en "Mis entregas" pide un segundo toque para salir (como en la caja).
+    PlatformBackHandler(enabled = charging == null && tab == 1) { tab = 0 }
+    PlatformBackHandler(enabled = charging == null && tab != 1 && !app.exitArmed) { app.exitArmed = true; app.info(com.vitrinapos.EXIT_HINT, 2_000) }
+    if (app.exitArmed) LaunchedEffect(Unit) { kotlinx.coroutines.delay(2_000); app.exitArmed = false }
     CourierLocationSender(mine, rules)
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
         Column(Modifier.fillMaxSize()) {
