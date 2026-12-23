@@ -9,27 +9,18 @@ import com.vitrinapos.data.ShopItemReq
 import com.vitrinapos.data.lines
 import com.vitrinapos.data.shopOrderByCode
 import com.vitrinapos.net.Message
-import io.ktor.http.ContentDisposition
-import io.ktor.http.ContentType
-import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.header
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
-import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import java.sql.Connection
 import java.sql.ResultSet
-import java.time.Instant
 
 // ================= Vitrina Pedidos, fase 2: las cuentas de los clientes =================
 // Un cliente crea su cuenta con su nombre, teléfono, correo y contraseña; confirma el correo con un código de 6 números;
@@ -64,6 +55,15 @@ import java.time.Instant
 @Serializable data class CliPoints(val slug: String, val business: String, val points: Long, val pointsMoney: Long, val currency: String)
 @Serializable data class CliHome(val favorites: List<PubShopCard>, val recent: List<PubShopCard>, val last: CliOrder? = null)
 @Serializable data class CliRepeatReq(val id: Long)
+/** Un equipo con la cuenta abierta: [current] es el de esta llamada ("Este equipo"; no se cierra aquí sino con Salir). */
+@Serializable data class CliDevice(val id: Long, val name: String, val since: Long, val lastUse: Long, val current: Boolean = false)
+@Serializable data class CliDataFav(val slug: String, val name: String)
+@Serializable data class CliDataOrder(val business: String, val number: Long, val at: Long, val total: Long, val currency: String, val status: String)
+/** "Lo que guardamos de ti": todo lo que guarda la cuenta, para verlo en una página clara (sin la contraseña). */
+@Serializable data class CliMyData(
+    val name: String, val phone: String, val email: String, val verified: Boolean, val since: Long, val addresses: List<CliAddress>,
+    val favorites: List<CliDataFav>, val orders: List<CliDataOrder>, val ordersCount: Int, val devices: List<CliDevice>, val note: String,
+)
 @Serializable data class CliRepeat(val slug: String, val items: List<ShopItemReq>, val missing: List<String>, val changed: List<String>, val total: Long, val zone: String = "")
 
 class Clientes(private val s: VitrinaServer, private val t: Tienda) {
@@ -79,6 +79,8 @@ class Clientes(private val s: VitrinaServer, private val t: Tienda) {
     private val mailToLimit = RateLimiter(5, 3_600_000)
     /** Lo demás de la cuenta (Inicio, Mis pedidos, direcciones…). */
     private val apiLimit = RateLimiter(120)
+    /** Cerrar la cuenta en otro equipo: pocas veces por minuto por cuenta. */
+    private val closeLimit = RateLimiter(10)
 
     /** Un cliente con su sesión abierta. */
     class Customer(val id: Long, val name: String, val phone: String, val email: String, val verified: Boolean, val hash: String)
@@ -394,37 +396,52 @@ class Clientes(private val s: VitrinaServer, private val t: Tienda) {
         return CliRepeat(b.settings.bookingSlug, q.lines.map { ShopItemReq(it.id, it.qty) }, (old.noProduct + q.missing).distinct(), changed, q.total, q.zone)
     }
 
-    // ---------- Privacidad: descargar mis datos y borrar mi cuenta (Ley 172-13) ----------
+    // ---------- Privacidad: "Lo que guardamos de ti", cerrar otros equipos y borrar mi cuenta (Ley 172-13) ----------
+    // El derecho de acceso: el cliente ve en una página clara todo lo que guarda su cuenta (y la guarda en PDF desde el
+    // navegador). Antes era un archivo JSON que un cliente normal no podía leer.
 
-    fun myData(me: Customer): String {
-        val m = me(me)
-        val sessions = db { c ->
-            c.q("SELECT equipo, creado, ultimo_uso FROM cliente_sesion WHERE cliente_id = ? ORDER BY ultimo_uso DESC", me.id) {
-                JsonObject(mapOf("equipo" to JsonPrimitive(it.getString(1)), "desde" to JsonPrimitive(iso(it.getTimestamp(2).time)), "ultimoUso" to JsonPrimitive(iso(it.getTimestamp(3).time))))
+    /** El número de la sesión de esta llamada (para marcar "Este equipo" y no cerrarlo por error). */
+    private fun currentSessionId(call: ApplicationCall, me: Customer): Long? {
+        val token = call.bearer() ?: return null
+        return db { c -> c.q("SELECT id FROM cliente_sesion WHERE ficha_hash = ? AND cliente_id = ?", Secure.sha256(token), me.id) { it.getLong(1) }.firstOrNull() }
+    }
+
+    /** Los equipos con la cuenta abierta (las sesiones vigentes), el de ahora primero. */
+    fun devices(call: ApplicationCall, me: Customer): List<CliDevice> {
+        val cur = currentSessionId(call, me)
+        val now = System.currentTimeMillis()
+        return db { c ->
+            c.q("SELECT id, equipo, creado, ultimo_uso FROM cliente_sesion WHERE cliente_id = ? AND vence > now() ORDER BY ultimo_uso DESC, id DESC", me.id) {
+                val id = it.getLong(1)
+                CliDevice(id, it.getString(2).ifBlank { "Otro equipo" }, it.getTimestamp(3).time, if (id == cur) now else it.getTimestamp(4).time, id == cur)
             }
+        }.sortedByDescending { it.current }
+    }
+
+    fun myData(call: ApplicationCall, me: Customer): CliMyData {
+        val m = me(me)
+        val (created, count) = db { c ->
+            c.q("SELECT creado FROM cliente WHERE id = ?", me.id) { it.getTimestamp(1).time }.first() to
+                c.q("SELECT COUNT(*) FROM cliente_pedido WHERE cliente_id = ?", me.id) { it.getInt(1) }.first()
         }
-        val created = db { c -> c.q("SELECT creado FROM cliente WHERE id = ?", me.id) { it.getTimestamp(1).time }.first() }
         val cache = HashMap<Long, Tienda.Biz?>()
-        val orders = orderRows(me, 500).map { r ->
+        fun biz(id: Long) = cache.getOrPut(id) { runCatching { t.bizById(id) }.getOrNull() }
+        val favIds = db { c -> c.q("SELECT negocio_id FROM cliente_favorito WHERE cliente_id = ? ORDER BY creado DESC", me.id) { it.getLong(1) } }
+        val favorites = favIds.mapNotNull { id -> biz(id)?.let { CliDataFav(it.settings.bookingSlug, it.name) } }
+        val orders = orderRows(me, MAX_DATA_ORDERS).map { r ->
             val o = runCatching { orderOut(r, cache) }.getOrNull()
-            JsonObject(mapOf("negocio" to JsonPrimitive(o?.business ?: cache[r.business]?.name ?: "Negocio #${r.business}"), "pedido" to JsonPrimitive(r.number),
-                "fecha" to JsonPrimitive(iso(r.at)), "total" to JsonPrimitive(Money.whole(o?.total ?: r.total, o?.currency ?: "RD$")), "estado" to JsonPrimitive(o?.statusText ?: "")))
+            CliDataOrder(o?.business ?: cache[r.business]?.name ?: "Negocio que ya no está", o?.number ?: r.number, r.at, o?.total ?: r.total, o?.currency ?: "RD$", o?.statusText.orEmpty())
         }
-        val out = JsonObject(mapOf(
-            "app" to JsonPrimitive("Vitrina Pedidos"),
-            "descargado" to JsonPrimitive(iso(System.currentTimeMillis())),
-            "cuenta" to JsonObject(mapOf("nombre" to JsonPrimitive(m.name), "telefono" to JsonPrimitive(m.phone), "correo" to JsonPrimitive(m.email),
-                "correoConfirmado" to JsonPrimitive(m.verified), "creada" to JsonPrimitive(iso(created)))),
-            "direcciones" to JsonArray(m.addresses.map { a ->
-                JsonObject(mapOf("etiqueta" to JsonPrimitive(a.label), "direccion" to JsonPrimitive(a.address), "referencia" to JsonPrimitive(a.reference),
-                    "sector" to JsonPrimitive(a.zone), "lat" to JsonPrimitive(a.lat), "lng" to JsonPrimitive(a.lng)))
-            }),
-            "favoritos" to JsonArray(m.favorites.map { JsonPrimitive(it) }),
-            "pedidos" to JsonArray(orders),
-            "sesiones" to JsonArray(sessions),
-            "nota" to JsonPrimitive("Cada negocio guarda los pedidos que le hiciste (nombre, teléfono, dirección y productos) para prepararlos y para su contabilidad. Para verlos, corregirlos o borrarlos, escríbele al negocio."),
-        ))
-        return Json { prettyPrint = true }.encodeToString(JsonObject.serializer(), out)
+        return CliMyData(m.name, m.phone, m.email, m.verified, created, m.addresses, favorites, orders, count, devices(call, me), NOTE)
+    }
+
+    /** Cierra la cuenta en OTRO equipo suyo (nunca el de ahora, que se cierra con "Salir"; nunca uno de otra cuenta). */
+    fun closeDevice(call: ApplicationCall, me: Customer, id: Long): List<CliDevice> {
+        limit(closeLimit, "equipo:${me.id}")
+        if (id == currentSessionId(call, me)) throw ApiError(HttpStatusCode.BadRequest, "Este es el equipo que estás usando. Para cerrarlo toca “Salir de mi cuenta”.")
+        val n = db { c -> c.u("DELETE FROM cliente_sesion WHERE id = ? AND cliente_id = ?", id, me.id) }
+        if (n == 0) throw ApiError(HttpStatusCode.NotFound, "Ese equipo ya no tiene tu cuenta abierta")
+        return devices(call, me)
     }
 
     /** Borra la cuenta: sus datos, direcciones, favoritos, sesiones y la lista de sus pedidos. Pide la contraseña. */
@@ -442,12 +459,13 @@ class Clientes(private val s: VitrinaServer, private val t: Tienda) {
         const val RESET = "restablecer"
         const val MAX_ADDRESSES = 10
         const val MAX_ORDERS = 50
+        /** En "Lo que guardamos de ti" (y su PDF) la lista de pedidos llega hasta aquí; el total se cuenta aparte. */
+        const val MAX_DATA_ORDERS = 300
+        const val NOTE = "Los pedidos que le hiciste a un negocio también los guarda ese negocio (tu nombre, teléfono, dirección y lo que pediste) para prepararlos y para su contabilidad. Para verlos, corregirlos o borrarlos, escríbele a ese negocio."
         private val SLUG = Regex("[a-z0-9-]{1,60}")
         private val DUMMY_HASH by lazy { Secure.hashPassword("no-existe-123") }
 
-        private fun iso(ms: Long) = Instant.ofEpochMilli(ms).toString()
-
-        /** "Android · Chrome", "iPhone · Safari" (para la lista de sesiones en Mis datos). */
+        /** "Android · Chrome", "iPhone · Safari" (para "Equipos con tu cuenta abierta" en Lo que guardamos de ti). */
         fun deviceName(ua: String): String {
             val os = when { "iPhone" in ua || "iPad" in ua -> "iPhone"; "Android" in ua -> "Android"; "Windows" in ua -> "Windows"; "Mac" in ua -> "Mac"; else -> "Otro" }
             val br = when { "SamsungBrowser" in ua -> "Samsung"; "Edg/" in ua -> "Edge"; "Chrome" in ua || "CriOS" in ua -> "Chrome"; "Firefox" in ua -> "Firefox"; "Safari" in ua -> "Safari"; else -> "" }
@@ -504,11 +522,12 @@ fun Route.clientesApi(cl: Clientes) {
     get("/clientes/pedidos") { cl.guard(call); call.noStore(); call.respond(cl.orders(cl.require(call))) }
     get("/clientes/puntos") { cl.guard(call); call.noStore(); call.respond(cl.points(cl.require(call))) }
     post("/clientes/repetir") { cl.guard(call); val me = cl.require(call); call.respond(cl.repeat(me, call.receive())) }
-    get("/clientes/mis-datos") {
+    get("/clientes/mis-datos") { cl.guard(call); call.noStore(); val me = cl.require(call); call.respond(cl.myData(call, me)) }
+    get("/clientes/equipos") { cl.guard(call); call.noStore(); val me = cl.require(call); call.respond(cl.devices(call, me)) }
+    delete("/clientes/equipos/{id}") {
         cl.guard(call); val me = cl.require(call)
-        call.noStore()
-        call.response.headers.append(HttpHeaders.ContentDisposition, ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, "mis-datos-vitrina-pedidos.json").toString())
-        call.respondText(cl.myData(me), ContentType.Application.Json)
+        val id = call.parameters["id"]?.toLongOrNull() ?: throw ApiError(HttpStatusCode.NotFound, "Ese equipo ya no tiene tu cuenta abierta")
+        call.respond(cl.closeDevice(call, me, id))
     }
     post("/clientes/borrar") { cl.guard(call); val me = cl.require(call); cl.delete(call, me, call.receive()); call.respond(Message(message = "Tu cuenta se borró")) }
 }

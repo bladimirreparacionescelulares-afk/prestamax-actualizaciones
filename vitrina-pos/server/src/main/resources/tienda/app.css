@@ -358,3 +358,46 @@ hr{border:0;border-top:1px dashed var(--line);margin:10px 0}
 .hero2.ssnd>*:not(.ssn){position:relative;z-index:1}
 .hero2.ssnd .prog i.on{background:var(--ssn-acc)}
 .ssn-bye{margin-top:14px}
+
+/* ---------- Lo que guardamos de ti (Cuenta) y su PDF ---------- */
+.mdintro{color:#3d4a46;font-size:14.5px;line-height:1.45;margin:10px 2px 2px}
+.mdc{padding:14px 16px}
+.mdh{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px}
+.mdh b{font-size:16px;font-weight:900}
+.mdh .lnk{padding:4px 0;font-size:14px}
+.kv{display:flex;gap:12px;align-items:baseline;padding:10px 0;border-top:1px solid var(--line);font-size:14.5px;color:var(--ink)}
+.mdh+.kv{border-top:0}
+.kv>span{color:var(--mut);width:84px;flex:none}
+.kv>b{flex:1;font-weight:700;min-width:0;overflow-wrap:anywhere}
+.kv .ok{color:var(--g);font-weight:900}
+.kv.go i{font-style:normal;color:var(--mut);font-weight:800}
+.dev{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line);font-size:14.5px}
+.mdh+.dev{border-top:0}
+.dev .de{font-size:22px;width:26px;text-align:center;flex:none}
+.xdev{color:var(--r);font-weight:900;font-size:14px;padding:8px 0 8px 10px}
+.devq{background:var(--rs);border-radius:14px;padding:12px;margin:2px 0 8px}
+.devq b{font-size:14.5px}.devq .mut{color:#6d3a33;margin-top:3px}
+.devq .row2{margin-top:10px;align-items:center}
+.devq .btn.sm{width:100%;padding:11px;font-size:14px}
+.devq .btnl{padding:10px}
+.btn.dark{background:var(--ink)}
+.mdnote{color:var(--mut);font-size:12.5px;text-align:center;line-height:1.45;margin:12px 10px 0}
+.pronly{display:none}
+.prt{width:100%;border-collapse:collapse;font-size:12px}
+.prt th,.prt td{text-align:left;padding:5px 6px;border-top:1px solid #ddd;vertical-align:top}
+.prt th{border-top:0;color:#555}
+@media print{
+  @page{margin:14mm}
+  html,body{background:#fff!important}
+  .nav,.toast,.actbar,.noprint,.hd .back,.foot,#ov{display:none!important}
+  .pronly{display:block!important}
+  span.pronly{display:inline!important}
+  .kv span.pronly.sm{display:block!important;margin-top:2px}
+  .wrap{box-shadow:none!important;max-width:none;padding:0!important;min-height:0;background:#fff!important}
+  .card{box-shadow:none;border:1px solid #d9dedc;break-inside:avoid}
+  .hd{padding-top:0}
+  .prhead{margin:2px 0 6px;font-size:13px;color:var(--mut)}.prhead b{color:var(--ink)}
+  .mdc.pronly{break-inside:auto}
+  .prt tr{break-inside:avoid}
+  .kv.go i{display:none}
+}

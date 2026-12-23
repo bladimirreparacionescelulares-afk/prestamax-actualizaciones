@@ -53,7 +53,7 @@ import kotlin.test.assertTrue
 
 /**
  * Vitrina Pedidos (fase 2): las cuentas de los clientes. Crear la cuenta y confirmar el correo, entrar, salir, olvidé mi
- * contraseña, borrar la cuenta y bajar mis datos; direcciones y favoritos; el pedido con la cuenta (Mis pedidos, la tienda lo
+ * contraseña, borrar la cuenta y "Lo que guardamos de ti" (con cerrar otros equipos); direcciones y favoritos; el pedido con la cuenta (Mis pedidos, la tienda lo
  * ve verificado, bloquear también la cuenta); repetir con los precios de hoy; "Pedir sin cuenta" apagado y los límites.
  */
 class ClientesTest {
@@ -244,11 +244,17 @@ class ClientesTest {
         val blocked = c.postJson("/v1/tienda/super-la-esquina/pedido", order(listOf(ShopItemReq(arroz, 1.0)), "849-555-0009", tok), ses.token, ip = "10.1.0.8")
         assertEquals(HttpStatusCode.UnprocessableEntity, blocked.status); assertTrue("esta cuenta" in blocked.bodyAsText(), blocked.bodyAsText())
 
-        // Mis datos: un JSON con lo de la cuenta (sin la contraseña).
+        // "Lo que guardamos de ti": lo de la cuenta para verlo en una página (no un archivo que se baja; sin la contraseña).
         val data = c.getWith("/v1/clientes/mis-datos", ses.token)
-        assertTrue(data.headers["Content-Disposition"]!!.contains("mis-datos-vitrina-pedidos.json"))
+        assertEquals(HttpStatusCode.OK, data.status); assertNull(data.headers["Content-Disposition"]); assertEquals("no-store", data.headers["Cache-Control"])
         val text = data.bodyAsText()
-        assertTrue("maria@correo.com" in text && "Calle 5 #12" in text && "Súper La Esquina" in text); assertFalse("pbkdf2" in text)
+        assertFalse("pbkdf2" in text); assertFalse("ficha" in text); assertFalse(ses.token in text)
+        val mine: CliMyData = json.decodeFromString(text)
+        assertEquals("maria@correo.com", mine.email); assertTrue(mine.verified); assertTrue(mine.since > 0)
+        assertTrue(mine.addresses.any { "Calle 5 #12" in it.address })
+        assertEquals(listOf("Súper La Esquina"), mine.favorites.map { it.name })
+        assertEquals(2, mine.ordersCount); assertEquals(2, mine.orders.size); assertTrue(mine.orders.all { it.business == "Súper La Esquina" })
+        assertEquals(1, mine.devices.count { it.current }); assertTrue(mine.note.isNotBlank())
 
         // Borrar la cuenta: con la contraseña; la sesión deja de servir y el correo queda libre.
         assertEquals(HttpStatusCode.Unauthorized, c.postJson("/v1/clientes/borrar", CliPasswordReq("NoEsLaClave1"), ses.token).status)
@@ -257,6 +263,71 @@ class ClientesTest {
         assertEquals(HttpStatusCode.Created, c.postJson("/v1/clientes/registro", CliRegisterReq("María Pérez", "809-555-0142", "maria@correo.com", "Clave2026"), ip = "10.1.0.9").status)
         // El pedido sigue en el negocio (su contabilidad).
         assertNotNull(repo.shopOrderByCode(placed.code))
+    }
+
+    @Test
+    fun loQueGuardamosDeTiYCerrarOtrosEquipos() = testApplication {
+        val c = api()
+        val android = "Mozilla/5.0 (Linux; Android 14; SM-A146M) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
+        val windows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0"
+        suspend fun reg(name: String, phone: String, email: String, ip: String, ua: String): CliSession = c.post("/v1/clientes/registro") {
+            contentType(ContentType.Application.Json); setBody(CliRegisterReq(name, phone, email, "Clave2026")); header("X-Forwarded-For", ip); header("User-Agent", ua)
+        }.body()
+        suspend fun login(email: String, ip: String, ua: String): CliSession = c.post("/v1/clientes/entrar") {
+            contentType(ContentType.Application.Json); setBody(CliLoginReq(email, "Clave2026")); header("X-Forwarded-For", ip); header("User-Agent", ua)
+        }.body()
+        suspend fun close(id: String, token: String?, ip: String): HttpResponse = c.delete("/v1/clientes/equipos/$id") {
+            header("X-Forwarded-For", ip); token?.let { header("Authorization", "Bearer $it") }
+        }
+        val cel = reg("Luis Peña", "809-555-0177", "luis@correo.com", "10.3.0.1", android)
+        val pc = login("luis@correo.com", "10.3.0.2", windows)
+        val otro = reg("Rosa Mejía", "829-555-0178", "rosa@correo.com", "10.3.0.3", android)
+
+        // Sin sesión no hay nada.
+        assertEquals(HttpStatusCode.Unauthorized, c.getWith("/v1/clientes/mis-datos", null).status)
+        assertEquals(HttpStatusCode.Unauthorized, close("1", null, "10.3.0.9").status)
+
+        // Lo que ve desde el celular: sus datos, nada todavía, y sus dos equipos con "Este equipo" marcado (primero).
+        val d: CliMyData = c.getWith("/v1/clientes/mis-datos", cel.token).body()
+        assertEquals("Luis Peña", d.name); assertEquals("809-555-0177", d.phone); assertFalse(d.verified)
+        assertEquals(0, d.ordersCount); assertTrue(d.orders.isEmpty() && d.favorites.isEmpty() && d.addresses.isEmpty())
+        assertEquals(listOf("Android · Chrome" to true, "Windows · Edge" to false), d.devices.map { it.name to it.current })
+        val pcId = d.devices.single { !it.current }.id
+        val celId = d.devices.single { it.current }.id
+        // Desde la computadora, la marcada es la computadora.
+        val fromPc: List<CliDevice> = c.getWith("/v1/clientes/equipos", pc.token).body()
+        assertEquals(pcId, fromPc.single { it.current }.id)
+
+        // El de ahora no se cierra aquí (es "Salir de mi cuenta").
+        val self = close("$celId", cel.token, "10.3.0.1")
+        assertEquals(HttpStatusCode.BadRequest, self.status); assertTrue("Salir de mi cuenta" in self.bodyAsText())
+        assertEquals(HttpStatusCode.OK, c.getWith("/v1/clientes/yo", cel.token).status)
+
+        // Otra cuenta no puede cerrar los equipos de Luis (ni con el número correcto): como si no existiera.
+        assertEquals(HttpStatusCode.NotFound, close("$pcId", otro.token, "10.3.0.3").status)
+        assertEquals(HttpStatusCode.OK, c.getWith("/v1/clientes/yo", pc.token).status)
+        assertEquals(HttpStatusCode.NotFound, close("abc", cel.token, "10.3.0.1").status)
+
+        // Luis cierra la computadora: esa sesión deja de servir; el celular sigue.
+        val closed = close("$pcId", cel.token, "10.3.0.1")
+        assertEquals(HttpStatusCode.OK, closed.status)
+        assertEquals(listOf(celId), closed.body<List<CliDevice>>().map { it.id })
+        assertEquals(HttpStatusCode.Unauthorized, c.getWith("/v1/clientes/yo", pc.token).status)
+        assertEquals(HttpStatusCode.OK, c.getWith("/v1/clientes/yo", cel.token).status)
+        // Otra vez el mismo: ya no está.
+        assertEquals(HttpStatusCode.NotFound, close("$pcId", cel.token, "10.3.0.1").status)
+
+        // Las sesiones vencidas no salen en la lista.
+        val pc2 = login("luis@correo.com", "10.3.0.4", windows)
+        DriverManager.getConnection(baseUrl.replace(Regex("/[A-Za-z0-9_]+\\?"), "/$dbName?")).use { cn ->
+            cn.prepareStatement("UPDATE cliente_sesion SET vence = now() - interval '1 day' WHERE ficha_hash = ?").use { it.setString(1, Secure.sha256(pc2.token)); it.executeUpdate() }
+        }
+        assertEquals(listOf(celId), c.getWith("/v1/clientes/equipos", cel.token).body<List<CliDevice>>().map { it.id })
+
+        // Límite: muchos intentos de cerrar seguidos (aunque cambie la dirección) se frenan.
+        var last: HttpResponse? = null
+        repeat(12) { last = close("999999$it", cel.token, "10.3.1.$it") }
+        assertEquals(HttpStatusCode.TooManyRequests, last!!.status)
     }
 
     @Test

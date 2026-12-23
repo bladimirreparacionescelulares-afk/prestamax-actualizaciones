@@ -2,7 +2,7 @@
 // Fase 1, la página de cada negocio (/pedidos/t/<enlace>; el enlace corto …/t/<enlace> lleva aquí): la tienda, el carrito
 // (#carrito), confirmar (#pagar), el seguimiento (/pedidos/t/<enlace>/p/<clave>) y privacidad, términos y ayuda.
 // Fase 2, la app (/pedidos): Inicio (favoritos, donde has pedido y "Pide otra vez"), Buscar, Mis pedidos y Cuenta (entrar,
-// crear cuenta, confirmar el correo, direcciones, descargar mis datos, borrar la cuenta). Se instala desde el navegador.
+// crear cuenta, confirmar el correo, direcciones, "Lo que guardamos de ti" con su PDF, borrar la cuenta). Se instala desde el navegador.
 // Fase 3: el directorio de los negocios en Inicio y Buscar (categorías, "Abiertos ahora", "Te llevan a <sector>" y buscar
 // productos), "Tarjeta ahora" (/pedidos/t/<enlace>/pago/<clave> es el resultado), "Usar mis puntos", "Con este pedido ganas N puntos"
 // y el fiao de los clientes vinculados.
@@ -1037,7 +1037,7 @@
   // ---------- Privacidad, términos y ayuda ----------
   function docs(biz) {
     var accountP = '<h2>Si tienes cuenta</h2><p>Tu cuenta de Vitrina Pedidos guarda tu nombre, teléfono, correo, tus direcciones, tus negocios favoritos y la lista de tus pedidos para que pidas más rápido. La contraseña se guarda protegida (nadie la puede leer). ' +
-      'En <b>Cuenta</b> puedes <b>descargar tus datos</b> o <b>borrar tu cuenta</b> cuando quieras. Al borrarla, cada negocio conserva los pedidos que le hiciste para su contabilidad.</p>';
+      'En <b>Cuenta → Lo que guardamos de ti</b> ves todo eso en una página clara, la puedes <b>guardar en PDF</b> y puedes cerrar tu cuenta en otros equipos. También puedes <b>borrar tu cuenta</b> cuando quieras. Al borrarla, cada negocio conserva los pedidos que le hiciste para su contabilidad.</p>';
     return {
       privacidad: ['Privacidad', '<p>Cuando haces un pedido, le damos a <b>' + esc(biz) + '</b> solo lo necesario para preparártelo y llevártelo: tu nombre, tu teléfono, la dirección con su referencia, tu ubicación si decides mandarla, lo que pediste, cómo vas a pagar y, si la pides, el RNC para tu factura.</p>' +
         '<h2>Para qué se usan</h2><ul><li>Preparar y entregar tu pedido y llamarte o escribirte si hace falta.</li><li>Cobrar y hacer la factura.</li><li>Evitar pedidos falsos (por ejemplo, limitar los pedidos de un número nuevo).</li></ul>' +
@@ -1054,6 +1054,7 @@
         '<h2>¿Cómo sé cómo va?</h2><p>Después de pedir ves la hora en que llega (por ejemplo “Llega entre 4:50 – 5:05 p. m.”) y una barra con los pasos: Recibido, Preparando, En camino y Entregado. La pantalla se actualiza sola. También está en <b>Mis pedidos</b>.</p>' +
         '<h2>¿La instalo en mi celular?</h2><p>Sí, sin Play Store: en Android abre el menú ⋮ del navegador y toca <b>Instalar app</b> (o <b>Agregar a la pantalla principal</b>). En iPhone toca <b>Compartir</b> y después <b>Agregar a inicio</b>. Queda como una app con el ícono de Vitrina Pedidos.</p>' +
         '<h2>¿Cómo salgo de la app?</h2><p>Pulsa <b>atrás</b> dos veces seguidas en Inicio, Buscar, Mis pedidos o Cuenta: la primera vez sale el aviso <b>Pulsa atrás otra vez para salir</b>. Dentro de la app, atrás te devuelve a la pantalla de antes y quedas donde estabas en la lista.</p>' +
+        '<h2>¿Qué guardan de mí?</h2><p>En <b>Cuenta → Lo que guardamos de ti</b> ves todo lo que guarda tu cuenta: tus datos, tus direcciones, tus pedidos, tus favoritos y los equipos donde la tienes abierta. Toca <b>📄 Guardar en PDF</b> para quedarte con una copia.</p>' +
         '<h2>Olvidé mi contraseña</h2><p>En <b>Cuenta → Entrar</b> toca <b>Olvidé mi contraseña</b>: te llega un código de 6 números al correo para poner otra.</p>' +
         '<h2>¿Por qué dice “aproximado”?</h2><p>Lo que se vende por libra se pesa al preparar: pides unas libras y pagas lo que pese de verdad. El negocio te dice el total final en la página de tu pedido.</p>' +
         '<h2>¿Otra pregunta?</h2><p>Escríbele al negocio por WhatsApp desde el botón 💬 de su página.</p>'],
@@ -1083,6 +1084,7 @@
     if (h === 'favoritos') return token ? showFavorites() : showLogin('entrar');
     if (h === 'rnc') return showRnc();
     if (h === 'direcciones') return token ? showAddresses() : showLogin('entrar');
+    if (h === 'mis-datos') return token ? showMyData() : showLogin('entrar');
     if (h.indexOf('direccion') === 0) return token ? showAddressForm(h.split('/')[1]) : showLogin('entrar');
     return showHome();
   }
@@ -1406,9 +1408,9 @@
       '<div id="pts"></div>' +
       '<div class="card menu">' + menuItem('/pedidos#direcciones', '📍', 'Mis direcciones', String((m.addresses || []).length)) +
       menuItem('/pedidos#favoritos', '♡', 'Negocios favoritos', String((m.favorites || []).length)) + menuItem('/pedidos#rnc', '🧾', 'Mi RNC para facturas', gload('rnc', null) ? '✓' : '') +
-      menuItem('/pedidos#ayuda', '❓', 'Ayuda: cómo pedir') + menuItem('/pedidos#privacidad', '🔒', 'Privacidad y términos') + '</div>' +
+      menuItem('/pedidos#ayuda', '❓', 'Ayuda: cómo pedir') + menuItem('/pedidos#privacidad', '📜', 'Privacidad y términos') + '</div>' +
       '<div id="editme"></div>' + installCard(true) +
-      '<div class="card menu">' + menuItem('', '✏️', 'Mis datos', 'Nombre y teléfono', 'data-a="editme"') + menuItem('', '⬇️', 'Descargar mis datos', 'Archivo', 'data-a="mydata"') +
+      '<div class="card menu">' + menuItem('', '✏️', 'Mis datos', 'Nombre y teléfono', 'data-a="editme"') + menuItem('/pedidos#mis-datos', '🔒', 'Lo que guardamos de ti', 'Ver') +
       '<button data-a="delask" class="danger"><span class="ic">🗑️</span><span class="tx">Borrar mi cuenta</span></button></div><div id="del"></div>' +
       '<button class="out" data-a="logout">Salir de mi cuenta</button>' + footer();
     cli('GET', '/puntos').then(function (list) {
@@ -1418,6 +1420,7 @@
         return '<a class="card" href="' + T + esc(p.slug) + '"><div class="sm b">' + esc(p.business) + '</div><div class="v">⭐ ' + esc(group(p.points)) + '</div><div class="mut sm">= ' + esc(whole(p.pointsMoney)) + '</div></a>';
       }).join('') + '</div>';
     }, function () { });
+    if (sget('editme')) { sset('editme', null); editMe(); } // "Cambiar" en Lo que guardamos de ti
     refreshMe().then(function (n) { if (n && (n.name !== m.name || n.verified !== m.verified || (n.addresses || []).length !== (m.addresses || []).length || (n.favorites || []).length !== (m.favorites || []).length) && location.hash === '#cuenta') showAccount(); });
   }
   function editMe() {
@@ -1426,14 +1429,72 @@
       '<div class="mut sm" style="margin-top:8px">El correo no se cambia aquí: es con el que entras.</div><button class="btn" data-a="saveme">Guardar</button></div>';
     el.scrollIntoView({ block: 'center' });
   }
-  function downloadData() {
-    fetch('/v1/clientes/mis-datos', { headers: { Authorization: 'Bearer ' + token } }).then(function (r) {
-      if (!r.ok) throw new Error('No se pudo bajar. Inténtalo otra vez.');
-      return r.blob();
-    }).then(function (b) {
-      var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'mis-datos-vitrina-pedidos.json'; document.body.appendChild(a); a.click(); a.remove();
-      toast('Listo: se bajó el archivo con tus datos');
-    }, function (e) { toast(e.message); });
+  // ---------- Lo que guardamos de ti (Ley 172-13: ver lo que guarda la cuenta y quedarse con una copia en PDF) ----------
+  var myData = null, closeAsk = 0;
+  function maskMail(e) { e = String(e || ''); var i = e.indexOf('@'); if (i < 1) return e; var u = e.slice(0, i); return u.slice(0, u.length <= 3 ? 1 : 3) + '•••' + e.slice(i); }
+  function longDay(ms) { try { return new Date(ms).toLocaleDateString('es-DO', { day: 'numeric', month: 'short', year: 'numeric' }).replace(/\./g, '').replace(/ de /g, ' '); } catch (e) { return ''; } }
+  function clock(ms) { try { return new Date(ms).toLocaleTimeString('es-DO', { hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } }
+  /** "hoy 6:53 a. m.", "ayer 4:10 p. m." o "20 dic". */
+  function lastUse(ms) {
+    var d = new Date(ms), t = new Date(), y = new Date(); y.setDate(t.getDate() - 1);
+    if (d.toDateString() === t.toDateString()) return 'hoy ' + clock(ms);
+    if (d.toDateString() === y.toDateString()) return 'ayer ' + clock(ms);
+    return new Date(ms).getFullYear() === t.getFullYear() ? day(ms) : longDay(ms);
+  }
+  function kv(k, v, cls) { return '<div class="kv' + (cls ? ' ' + cls : '') + '"><span>' + k + '</span><b>' + v + '</b></div>'; }
+  function showMyData() {
+    showNav('cuenta');
+    closeAsk = 0;
+    app.innerHTML = header('Lo que guardamos de ti', '', '#cuenta') + '<div id="md"><div class="loading">Cargando…</div></div>';
+    cli('GET', '/mis-datos').then(function (d) { myData = d; renderMyData(); },
+      function (e) { if (!token) return showLogin('entrar'); var el = document.getElementById('md'); if (el) el.innerHTML = '<div class="err-msg">' + esc(e.message) + '</div>'; });
+  }
+  function deviceRow(v) {
+    var phone = /^(Android|iPhone)/.test(v.name);
+    var sub = v.current ? 'Este equipo · en uso ahora' : 'Último uso: ' + lastUse(v.lastUse);
+    var ask = closeAsk === v.id;
+    return '<div class="dev' + (ask ? ' ask' : '') + '"><span class="de">' + (phone ? '📱' : '💻') + '</span><div class="sp" style="min-width:0"><div>' + esc(v.name) + '</div>' +
+      '<div class="mut sm">' + esc(sub) + '<span class="pronly"> · abierta desde ' + esc(longDay(v.since)) + '</span></div></div>' +
+      (v.current || ask ? '' : '<button class="xdev noprint" data-a="devask" data-id="' + v.id + '">Cerrar</button>') + '</div>' +
+      (ask ? '<div class="devq noprint"><b>¿Cerrar tu cuenta en ' + esc(v.name) + '?</b><div class="mut sm">Ese equipo sale de tu cuenta. Para volver a usarla allí hay que entrar otra vez con tu correo y tu contraseña.</div>' +
+        '<div class="row2"><button class="btn sm red" data-a="devclose" data-id="' + v.id + '">Sí, cerrar</button><button class="btnl" data-a="devno">No</button></div></div>' : '');
+  }
+  function renderMyData() {
+    var el = document.getElementById('md'); if (!el || !myData) return;
+    var d = myData, adr = d.addresses || [], fav = d.favorites || [], ords = d.orders || [];
+    var mailOk = d.verified ? ' <span class="ok">✓</span>' : ' <span class="mut sm">(sin confirmar)</span>';
+    var favNames = fav.map(function (f) { return f.name; });
+    var favText = !fav.length ? 'Ninguno' : favNames.slice(0, 3).join(', ') + (fav.length > 3 ? ' y ' + (fav.length - 3) + ' más' : '');
+    var ordText = !d.ordersCount ? 'Ninguno todavía' : d.ordersCount + (d.ordersCount === 1 ? ' pedido' : ' pedidos');
+    el.innerHTML = '<div class="pronly prhead"><b>Vitrina Pedidos</b> · copia del ' + esc(longDay(Date.now())) + ', ' + esc(clock(Date.now())) + '</div>' +
+      '<p class="mdintro">Esto es todo lo que Vitrina Pedidos guarda de tu cuenta. Solo se usa para que los negocios preparen y te lleven tus pedidos.</p>' +
+      '<div class="card mdc"><div class="mdh"><b>Tu cuenta</b><button class="lnk noprint" data-a="mdedit">Cambiar</button></div>' +
+      kv('Nombre', esc(d.name)) + kv('Teléfono', esc(d.phone)) +
+      kv('Correo', '<span class="noprint">' + esc(maskMail(d.email)) + '</span><span class="pronly">' + esc(d.email) + '</span>' + mailOk) +
+      kv('Desde', esc(longDay(d.since))) + '</div>' +
+      '<div class="card mdc"><div class="mdh"><b>Direcciones (' + adr.length + ')</b><a class="lnk noprint" href="/pedidos#direcciones">Ver</a></div>' +
+      (adr.length ? adr.map(function (a) {
+        var zone = a.zone && a.address.toLowerCase().indexOf(a.zone.toLowerCase()) < 0 ? a.zone : ''; // sin repetir el sector
+        return kv(esc(a.label), esc([a.address, zone].filter(Boolean).join(' · ')) +
+          '<span class="pronly mut sm">' + esc([a.reference ? 'Referencia: ' + a.reference : '', a.lat != null ? 'punto en el mapa guardado' : ''].filter(Boolean).join(' · ')) + '</span>');
+      }).join('') : '<div class="mut sm">No tienes direcciones guardadas.</div>') + '</div>' +
+      '<div class="card mdc"><div class="mdh"><b>Pedidos y favoritos</b></div>' +
+      '<a class="kv go" href="/pedidos#pedidos"><span>Pedidos</span><b>' + esc(ordText) + '</b><i class="noprint">›</i></a>' +
+      '<a class="kv go" href="/pedidos#favoritos"><span>Favoritos</span><b><span class="noprint">' + esc(favText) + '</span><span class="pronly">' + esc(favNames.join(', ') || 'Ninguno') + '</span></b><i class="noprint">›</i></a></div>' +
+      (ords.length ? '<div class="card mdc pronly"><div class="mdh"><b>Tus pedidos</b></div><table class="prt"><tr><th>Fecha</th><th>Negocio</th><th>Pedido</th><th>Total</th><th>Cómo quedó</th></tr>' +
+        ords.map(function (o) { curSym = o.currency || curSym; return '<tr><td>' + esc(longDay(o.at)) + '</td><td>' + esc(o.business) + '</td><td>#' + esc(o.number) + '</td><td>' + esc(whole(o.total)) + '</td><td>' + esc(o.status) + '</td></tr>'; }).join('') +
+        '</table>' + (d.ordersCount > ords.length ? '<div class="mut sm">Y ' + (d.ordersCount - ords.length) + ' más antiguos.</div>' : '') + '</div>' : '') +
+      '<div class="card mdc"><div class="mdh"><b>Equipos con tu cuenta abierta</b></div>' + (d.devices || []).map(deviceRow).join('') + '</div>' +
+      '<button class="btn dark noprint" data-a="mdpdf">📄 Guardar en PDF</button>' +
+      '<p class="mdnote">' + esc(d.note) + '</p>';
+  }
+  function printData() {
+    var t = document.title;
+    document.title = 'Lo que guardamos de ti - Vitrina Pedidos';
+    function back() { document.title = t; window.removeEventListener('afterprint', back); }
+    window.addEventListener('afterprint', back);
+    toast('Elige “Guardar como PDF” en la ventana que sale', 4000);
+    setTimeout(function () { try { window.print(); } catch (e) { toast('Este navegador no puede guardar en PDF'); } }, 300);
   }
   function showFavorites() {
     showNav('cuenta');
@@ -1552,7 +1613,12 @@
     else if (a === 'noinstall') { gsave('noinstall', true); var b = document.getElementById('install'); if (b) b.outerHTML = '<span id="install"></span>'; }
     else if (a === 'editme') editMe();
     else if (a === 'saveme') cli('POST', '/yo', { name: document.getElementById('e-name').value, phone: document.getElementById('e-phone').value }).then(function (m) { setMe(m); toast('Guardado'); showAccount(); }, function (er) { toast(er.message); });
-    else if (a === 'mydata') downloadData();
+    else if (a === 'mdedit') { sset('editme', 1); up('#cuenta'); }
+    else if (a === 'mdpdf') printData();
+    else if (a === 'devask') { closeAsk = +id; renderMyData(); }
+    else if (a === 'devno') { closeAsk = 0; renderMyData(); }
+    else if (a === 'devclose') cli('DELETE', '/equipos/' + id).then(function (list) { closeAsk = 0; if (myData) myData.devices = list; renderMyData(); toast('Listo: se cerró tu cuenta en ese equipo'); },
+      function (er) { closeAsk = 0; toast(er.message); cli('GET', '/equipos').then(function (list) { if (myData) { myData.devices = list; renderMyData(); } }, function () { }); });
     else if (a === 'rncsave') {
       var num = document.getElementById('rnc-num').value.trim(), nm = document.getElementById('rnc-name').value.trim();
       if (num.replace(/\D/g, '').length < 9) { toast('Revisa el RNC o la cédula'); return; }
