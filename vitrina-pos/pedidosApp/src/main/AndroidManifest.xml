@@ -53,6 +53,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Chrome pregunta aquí por la ubicación: la da la app con su propio permiso (ver PedidosDelegationService). -->
+        <service
+            android:name=".PedidosDelegationService"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.support.customtabs.trusted.TRUSTED_WEB_ACTIVITY_SERVICE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+
         <activity
             android:name=".PedidosWebActivity"
             android:exported="false"

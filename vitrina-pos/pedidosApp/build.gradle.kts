@@ -25,8 +25,8 @@ android {
         targetSdk = 35
         // Versión propia, aparte de la de Vitrina POS (AppInfo.kt). El flujo de GitHub la lee de aquí para la entrega
         // "pedidos-v<versión>": súbela solo cuando cambie algo de esta app (no de la página).
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
     }
     signingConfigs {
         if (ksFile != null && file(ksFile).exists()) create("release") {
@@ -55,6 +55,9 @@ dependencies {
     // Google: abre la página como Trusted Web Activity (pantalla de entrada, colores, enlaces). La 2.5.0 a propósito:
     // las 2.6 piden compilar con Android 16 (compileSdk 36) y un plugin de Android más nuevo que el del proyecto.
     implementation("com.google.androidbrowserhelper:androidbrowserhelper:2.5.0")
+    // "Usar mi ubicación": Chrome le pregunta la ubicación a la app (el permiso que el cliente le dio a Vitrina Pedidos)
+    // en vez de pedírsela a Chrome. Sin esto, aunque la app tuviera el permiso, la página decía que no se pudo.
+    implementation("com.google.androidbrowserhelper:locationdelegation:1.1.2")
     // FileProvider (la pantalla de entrada que se le pasa a Chrome y la foto de la cámara).
     implementation("androidx.core:core:1.13.1")
 }

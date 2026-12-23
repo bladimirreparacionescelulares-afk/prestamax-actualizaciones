@@ -58,7 +58,12 @@
   function whole(c) { return Math.round(c) % 100 === 0 ? (c < 0 ? '−' : '') + sym() + group(Math.abs(Math.round(c / 100))) : money(c); }
   function plain(c) { return group(Math.floor(Math.round(c) / 100)) + (Math.round(c) % 100 ? '.' + String(Math.round(c) % 100).padStart(2, '0') : ''); }
   function qtyText(q) { return (Math.round(q * 1000) / 1000).toString(); }
-  function toast(t, ms) { var d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(function () { d.remove(); }, ms || 2800); }
+  // Un aviso a la vez: el nuevo reemplaza al anterior (antes quedaban uno encima del otro y se veía doble).
+  function toast(t, ms) {
+    document.querySelectorAll('.toast').forEach(function (o) { o.remove(); });
+    var d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d);
+    setTimeout(function () { d.remove(); }, ms || 2800);
+  }
   function when(ms) { try { return new Date(ms).toLocaleString('es-DO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } }
   function day(ms) { try { return new Date(ms).toLocaleDateString('es-DO', { day: 'numeric', month: 'short' }).replace('.', ''); } catch (e) { return ''; } }
   /** "hace 2 días", "ayer", "hace 3 horas". */
@@ -124,6 +129,11 @@
   var installEvt = null;
   window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installEvt = e; var b = document.getElementById('install'); if (b) b.outerHTML = installCard(); });
   function isIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent); }
+  // Dentro de la app de Android (la Trusted Web Activity abre con este referrer; se recuerda para toda la visita).
+  function inApk() {
+    try { if (document.referrer.indexOf('android-app://com.vitrinapos.pedidos') === 0) sessionStorage.setItem('vp_apk', '1'); return sessionStorage.getItem('vp_apk') === '1'; }
+    catch (e) { return false; }
+  }
   function standalone() { return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
   function installCard(always) {
     if (standalone() || (!always && gload('noinstall', false))) return '<span id="install"></span>';
@@ -1567,9 +1577,20 @@
   }
   function locate(done) {
     if (!navigator.geolocation) { toast('Este celular no puede dar la ubicación'); return; }
-    keepFields(); toast('Buscando tu ubicación…');
-    navigator.geolocation.getCurrentPosition(function (p) { extra.lat = p.coords.latitude; extra.lng = p.coords.longitude; done(p.coords.latitude, p.coords.longitude); toast('Ubicación lista'); },
-      function () { toast('No se pudo: dale permiso de ubicación al navegador o escribe una buena referencia'); }, { enableHighAccuracy: true, timeout: 15000 });
+    keepFields(); toast('Buscando tu ubicación…', 20000);
+    function ok(p) { extra.lat = p.coords.latitude; extra.lng = p.coords.longitude; done(p.coords.latitude, p.coords.longitude); toast('Ubicación lista'); }
+    // Cada falla con su porqué: sin permiso, con la ubicación del celular apagada o sin señal a tiempo.
+    function fail(er) {
+      var code = er && er.code;
+      if (code === 1) toast(inApk() ? 'Sin permiso de ubicación: en Ajustes del celular → Apps → Vitrina Pedidos → Ubicación, elige "Permitir"' : 'Sin permiso de ubicación: dale permiso a esta página (el candado o los ⋮ de arriba → Permisos → Ubicación)', 6000);
+      else if (code === 2) toast('Enciende la ubicación del celular (GPS) y vuelve a intentar, o escribe una buena referencia', 6000);
+      else toast('La ubicación no llegó a tiempo. Vuelve a intentar o escribe una buena referencia', 6000);
+    }
+    // Primero la precisa; si no llega a tiempo, la aproximada (la de la red), que casi siempre llega.
+    navigator.geolocation.getCurrentPosition(ok, function (er) {
+      if (er && er.code === 1) return fail(er);
+      navigator.geolocation.getCurrentPosition(ok, fail, { enableHighAccuracy: false, timeout: 15000, maximumAge: 120000 });
+    }, { enableHighAccuracy: true, timeout: 12000 });
   }
   // Con la sesión abierta, los datos de la cuenta se refrescan al abrir (favoritos y direcciones al día).
   if (token && !inApp) refreshMe().then(function () { if (shop && !location.hash && !(parts[2])) keepPlace(showShop); });
