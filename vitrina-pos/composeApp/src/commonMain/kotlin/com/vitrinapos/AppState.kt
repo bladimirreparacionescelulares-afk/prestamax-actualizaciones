@@ -190,6 +190,8 @@ sealed interface Screen {
     data class DeliveryDetail(val id: Long) : Screen
     /** Vitrina Pedidos (81): "Vender en la app" (el enlace, el horario, las zonas y las formas de pago). */
     data object ShopSettings : Screen
+    /** Catálogo en línea: la página …/c/<enlace> con los productos (el enlace, el QR, qué se muestra y el color). */
+    data object CatalogSettings : Screen
     data class SupplierForm(val id: Long? = null) : Screen
     data object Quotes : Screen
     data class QuoteEditor(val id: Long? = null, val clientId: Long? = null) : Screen
@@ -1930,6 +1932,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         is Screen.DeliveryForm -> listOf(Permission.SELL, Permission.ORDER_PREPARE)
         // Vitrina Pedidos (81): la configuración de la página de pedidos (la ve quien tiene Configuración).
         Screen.ShopSettings -> listOf(Permission.SETTINGS)
+        Screen.CatalogSettings -> listOf(Permission.SETTINGS)
         Screen.Quotes, is Screen.QuoteEditor -> listOf(Permission.QUOTES)
         Screen.SalesHistory -> listOf(Permission.SALES_HISTORY)
         Screen.Receivables -> listOf(Permission.COLLECT, Permission.SALES_HISTORY, Permission.PERSONAL_DEBTS)

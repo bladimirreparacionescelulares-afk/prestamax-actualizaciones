@@ -48,6 +48,7 @@ object HelpLinks {
         Screen.OrderNew, is Screen.OrderSent, Screen.OrdersToCharge, is Screen.OrderDetail, Screen.OrdersToDeliver, Screen.OrderSettings -> "2.10"
         Screen.Deliveries, is Screen.DeliveryForm, is Screen.DeliveryDetail -> "2.11"
         Screen.ShopSettings -> "2.13"
+        Screen.CatalogSettings -> "2.16"
         Screen.Cash -> "3.1"
         Screen.Banks -> "3.4"
         is Screen.BankAccount -> "3.5"

@@ -125,6 +125,11 @@ internal fun settingsEntries(quotes: Boolean = true): List<SettingsEntry> = list
         "catalogo vitrina compartir codigo de barras escanear crear productos foto") { app ->
         if (app.settingsNow.shareCatalog) "Compartes tus productos nuevos (sin precios)" else "No compartes tus productos"
     },
+    // Catálogo en línea: la página …/c/<enlace> con los productos (Vender en internet).
+    SettingsEntry("catalogo-linea", Icons.Rounded.Storefront, Color(0xFF11796A), "Catálogo en línea", "Una página bonita con tus productos, para compartir", SETTINGS_GROUPS[0],
+        "catalogo en linea pagina web internet vitrina compartir whatsapp qr mostrador productos precios vender en internet", target = Screen.CatalogSettings) { app ->
+        com.vitrinapos.data.OnlineCatalog.config(app.settingsNow).let { c -> if (c.on) "Encendido" + (app.settingsNow.bookingSlug.takeIf { it.isNotBlank() }?.let { " · …/c/$it" } ?: "") else "Apagado" }
+    },
     SettingsEntry("modulos", Icons.Rounded.Extension, Color(0xFF6A1B9A), "Módulos", "Lo que se muestra según tu tipo de negocio", SETTINGS_GROUPS[0],
         "taller imei variantes lavadero masajes spa etiquetas tipo de negocio garantia diagnostico domicilio delivery mensajero envases cascos promociones 3x2 combo recetas produccion puntos") { app ->
         app.settingsNow.let { s ->

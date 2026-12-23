@@ -371,6 +371,8 @@ data class AppSettings(
     val extraModsSet: Boolean = false,
     /** Vitrina Pedidos (81): todo lo de "Vender en la app" en JSON (ver [ShopConfig] y [Shop.config]). */
     val shopConfig: String = "",
+    /** Catálogo en línea: la página …/c/<enlace> con los productos, en JSON (ver [OnlineCatalogConfig] y [OnlineCatalog.config]). */
+    val catalogConfig: String = "",
 ) {
     val labelPrinter: com.vitrinapos.labels.LabelPrinterConfig
         get() = com.vitrinapos.labels.LabelPrinterConfig(
@@ -618,6 +620,7 @@ data class AppSettings(
         "deliveryZones" to deliveryZones,
         "deliveryFeeTaxable" to deliveryFeeTaxable.toString(),
         "shopConfig" to shopConfig,
+        "catalogConfig" to catalogConfig,
     )
 
     companion object {
@@ -892,6 +895,7 @@ data class AppSettings(
                 modRecipes = b("modRecipes", ExtraModules.missingDefault(m["businessType"], ExtraModule.RECIPES, b("extraModsSet", false))),
                 extraModsSet = b("extraModsSet", false),
                 shopConfig = m["shopConfig"] ?: d.shopConfig,
+                catalogConfig = m["catalogConfig"] ?: d.catalogConfig,
             )
         }
     }

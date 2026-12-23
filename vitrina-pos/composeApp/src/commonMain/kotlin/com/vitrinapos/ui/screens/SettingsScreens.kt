@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.BakeryDining
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CardGiftcard
@@ -159,6 +160,8 @@ fun MoreScreen() {
         if (s.modDelivery) add(MoreItem(Icons.Rounded.DeliveryDining, "Pedidos a domicilio", "WhatsApp, mensajeros y su cuadre", Screen.Deliveries))
         // Vitrina Pedidos (81): el enlace para que los clientes pidan desde su celular.
         if (s.modDelivery) add(MoreItem(Icons.Rounded.DeliveryDining, "Vender en la app", "Tu enlace y tu QR: los clientes piden desde su celular", Screen.ShopSettings))
+        // Catálogo en línea: la página con los productos para compartir (solo para ver; preguntan por WhatsApp).
+        add(MoreItem(Icons.Rounded.Storefront, "Catálogo en línea", if (com.vitrinapos.data.OnlineCatalog.config(s).on) "Encendido · tu página con tus productos" else "Una página bonita con tus productos, para compartir", Screen.CatalogSettings))
         if (s.modCarwash) add(MoreItem(Icons.Rounded.LocalCarWash, "Lavadero", "Turnos, tickets, bahías y lavadores", Screen.WashHome))
         if (app.pharmaOn(s)) add(MoreItem(Icons.Rounded.EventBusy, "Vencimientos", "Lotes por vencer y vencidos", Screen.Expiry))
         if (app.pharmaOn(s)) add(MoreItem(Icons.Rounded.MenuBook, "Libro de controlados", "Recetas de psicotrópicos y estupefacientes", Screen.ControlledBook))

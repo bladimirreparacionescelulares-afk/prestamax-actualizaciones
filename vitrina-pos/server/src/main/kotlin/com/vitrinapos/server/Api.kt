@@ -163,6 +163,8 @@ class VitrinaServer(
 
     /** Catálogo Vitrina: códigos de barras compartidos (Escanear y crear). */
     val catalog by lazy { CatalogoVitrina(this) }
+    /** Catálogo en línea: la página …/c/<enlace> con los productos de cada negocio (solo para ver). */
+    val catalogo by lazy { Catalogo(this) }
 
     /** Temporadas: los diseños de fechas especiales que se programan en el panel (se quitan solos). */
     val temporadas by lazy { Temporadas(this) }
@@ -709,6 +711,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         reservasRoutes(s, reservas)
         // Vitrina Pedidos (fase 1): la página de pedidos de cada negocio (…/t/<enlace>).
         tiendaRoutes(tienda)
+        // Catálogo en línea: la página …/c/<enlace> con los productos del negocio (para compartir por WhatsApp o con un QR).
+        catalogoEnLineaRoutes(s.catalogo)
         // La app Vitrina Pedidos para Android: /.well-known/assetlinks.json (Chrome la abre sin barra de dirección).
         appPedidosRoutes()
         // Pantalla para los clientes (farmacia): la página de la TV (dirección/tv + código).
@@ -762,6 +766,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             clientesApi(tienda.clientes)
             pantallaApi(s, tv)
             catalogoApi(s)
+            catalogoEnLineaApi(s.catalogo)
             // Temporadas (diseños de fechas especiales): público y liviano, lo piden la app y Vitrina Pedidos.
             temporadasApi(s)
             // Página del pago del plan (abre el navegador del dueño) y la vuelta del banco o de PayPal.
