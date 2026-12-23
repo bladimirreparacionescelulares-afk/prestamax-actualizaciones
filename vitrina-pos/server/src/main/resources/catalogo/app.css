@@ -103,10 +103,10 @@ a { color: inherit; }
 .sh { position: relative; background: #fff; width: 100%; max-height: 92vh; overflow-y: auto; border-radius: 26px 26px 0 0; animation: up .25s ease; }
 .sh .x { position: absolute; right: 12px; top: 12px; z-index: 3; width: 36px; height: 36px; border-radius: 50%; border: 0; background: #ffffffe6; font-size: 15px; box-shadow: 0 2px 8px #0002; }
 .gal { position: relative; }
-.big { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; height: 300px; }
+.big { background: #f4f3ef; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; height: 300px; }
 .big::-webkit-scrollbar { display: none; }
 .big > div { flex: none; width: 100%; height: 100%; scroll-snap-align: start; display: flex; align-items: center; justify-content: center; }
-.big img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
+.big img { width: 100%; height: 100%; object-fit: contain; background: #f4f3ef; }
 .big .ini { font-size: 96px; }
 .dots { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
 .dots button { width: 7px; height: 7px; border-radius: 50%; background: #14191f44; border: 0; padding: 0; transition: width .2s; }
