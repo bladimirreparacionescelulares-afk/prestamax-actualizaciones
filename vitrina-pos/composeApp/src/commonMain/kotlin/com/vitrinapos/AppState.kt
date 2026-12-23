@@ -856,6 +856,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     var voucherAsk by mutableStateOf<Screen?>(null)
     /** Taller (85): "Milicen tiene 3 equipos en el taller" abierta al tocar Entregar (la orden que se iba a entregar). */
     var deliverAsk by mutableStateOf<Long?>(null)
+    /** Vender: la orden del taller cuyo recibo se escaneó (la tarjeta rápida "Recibo del taller escaneado"; el carrito no se toca). */
+    var scannedRepair by mutableStateOf<Long?>(null)
     /** Depósitos pagados en línea (ids de cobros) que se descuentan de esta venta. */
     val cartPrepaid = mutableStateListOf<Long>()
     /** Farmacia: lo que cubre el seguro en la venta del carrito (1.72). */

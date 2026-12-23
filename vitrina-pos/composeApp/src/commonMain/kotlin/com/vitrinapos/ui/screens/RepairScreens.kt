@@ -201,7 +201,19 @@ fun AppState.printRepairReceipt(r: RepairOrder) = print(repairReceipt(r)) { open
 fun AppState.repairReceipt(r: RepairOrder): Ticket = Ticket.forRepair(settingsNow, r, repo.branchById(r.branchId), repairStatusLink(r.number))
 
 /** Abre la orden si el texto es un código REP-0042 o el enlace del QR del recibo. Devuelve true si lo era. */
-suspend fun AppState.openRepairByCode(text: String): Boolean {
+suspend fun AppState.openRepairByCode(text: String): Boolean = findRepairByCode(text) { open(Screen.RepairDetail(it.id)) }
+
+/**
+ * Vender: el recibo escaneado (o REP-0042 escrito + Enter) muestra la tarjeta rápida de la orden en vez de abrirla; el
+ * carrito se queda como estaba. Devuelve true si el texto era de una orden (mismos avisos que [openRepairByCode]).
+ */
+suspend fun AppState.showRepairByCode(text: String): Boolean = findRepairByCode(text) { scannedRepair = it.id }
+
+/**
+ * Si el texto es un código REP-0042 o el enlace del QR del recibo: busca la orden y se la da a [found]. El recibo de otro
+ * negocio y el número que no existe se avisan. Devuelve true si el texto era de una orden.
+ */
+private suspend fun AppState.findRepairByCode(text: String, found: (RepairOrder) -> Unit): Boolean {
     if (!settingsNow.modTaller) return false
     val n = parseRepairCode(text) ?: return false
     // El enlace dice de qué negocio es: el recibo de otro taller no abre una orden de este con el mismo número.
@@ -209,7 +221,7 @@ suspend fun AppState.openRepairByCode(text: String): Boolean {
     val mine = graph.cloudBusinessId
     if (link != null && mine != null && link.biz != mine) { toast("Ese recibo es de otro negocio"); return true }
     val r = repo.repairByNumber(n)
-    if (r == null) toast("No existe la orden ${com.vitrinapos.data.repairCode(n)}") else open(Screen.RepairDetail(r.id))
+    if (r == null) toast("No existe la orden ${com.vitrinapos.data.repairCode(n)}") else found(r)
     return true
 }
 

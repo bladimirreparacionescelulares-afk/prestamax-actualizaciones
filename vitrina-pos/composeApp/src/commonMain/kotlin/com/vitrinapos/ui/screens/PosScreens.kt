@@ -219,7 +219,8 @@ fun PosScreen(wide: Boolean) {
         } else if (GiftCards.looksLikeCode(code) && products.none { it.code.equals(code.trim(), true) }) {
             app.open(Screen.GiftRedeem(GiftCards.normalize(code)))
         } else if (app.settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(code) != null && products.none { it.code.equals(code, true) }) {
-            scope.launch { app.openRepairByCode(code) }
+            // El recibo del taller (REP-0042 o el QR con el enlace): la tarjeta rápida de la orden; el carrito no se toca.
+            scope.launch { app.showRepairByCode(code) }
         } else if (Ticket.parseSaleCode(code) != null && products.none { it.code.equals(code.trim(), true) }) {
             scope.launch { app.openSaleByCode(code) }
         } else if (!app.addByCode(code, products)) {
@@ -273,10 +274,13 @@ fun PosScreen(wide: Boolean) {
     }
     // Al abrir Vender (o volver), después de agregar algo y al cerrar las ventanas: el cursor en el buscador.
     val dialogOpen = app.scaleProblem != null || app.scaleDup != null || app.scaleNoStock != null || app.weighing != null || app.packPicker != null ||
-        app.unitPicker != null || app.askPricePicker != null || app.variantPicker != null || app.typingWeight || equiv != null || app.unknownCode != null || app.holdAsk || app.heldResume != null
+        app.unitPicker != null || app.askPricePicker != null || app.variantPicker != null || app.typingWeight || equiv != null || app.unknownCode != null || app.holdAsk || app.heldResume != null ||
+        app.scannedRepair != null
     // Ventas en espera: "Poner en espera" (botón o F8) y, al retomar una con precios que cambiaron, qué precio queda.
     if (app.holdAsk) { if (app.cart.isEmpty()) app.holdAsk = false else HoldDialog(app) }
     HeldResumeDialog(app)
+    // El recibo del taller escaneado: la tarjeta rápida de la orden (entregar y cobrar, verla o enviarle una novedad).
+    RepairScanCardHost()
     // Cambiar por otro producto: "¿No va a escoger ahora?" (la ✕ del aviso o al salir de Vender con el cambio sin usar).
     VoucherAskDialog()
     androidx.compose.runtime.LaunchedEffect(app.cart.size, dialogOpen) {
@@ -370,7 +374,7 @@ fun PosScreen(wide: Boolean) {
                             app.open(Screen.GiftRedeem(GiftCards.normalize(q)))
                         } else if (app.settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(query) != null && products.none { it.code.equals(query.trim(), true) }) {
                             val q = query; query = ""
-                            scope.launch { app.openRepairByCode(q) }
+                            scope.launch { app.showRepairByCode(q) }
                         } else if (Ticket.parseSaleCode(query) != null && products.none { it.code.equals(query.trim(), true) }) {
                             val q = query; query = ""
                             scope.launch { app.openSaleByCode(q) }

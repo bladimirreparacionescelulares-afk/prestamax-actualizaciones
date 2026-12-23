@@ -93,7 +93,10 @@ fun ScannerScreen(mode: String) {
         if (mode == ScanMode.SALE && app.addScaleCode(code, products, p)) { unknown = null; last = null; return }
         if (p == null && app.settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(code) != null) {
             app.platform.scanFeedback(true)
-            scope.launch { if (app.openRepairByCode(code)) app.stack.remove(Screen.Scanner(mode)) }
+            // Escaneando para vender: se vuelve a Vender con la tarjeta rápida de la orden (el carrito no se toca).
+            scope.launch {
+                if (if (mode == ScanMode.SALE) app.showRepairByCode(code) else app.openRepairByCode(code)) app.stack.remove(Screen.Scanner(mode))
+            }
             return
         }
         if (p == null && com.vitrinapos.print.Ticket.parseSaleCode(code) != null) {
