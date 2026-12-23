@@ -444,7 +444,7 @@ private fun CardEditor(c: CustomerTv.Card, d: TvDraft, onChange: (TvDraft) -> Un
         CustomerTv.Card.OFFERS -> {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 CustomerTv.offersTitles.forEach { t ->
-                    FilterChip(CustomerTv.offersTitle(e, d.kind) == t, { extra(e.copy(offersTitle = t)) }, label = { Text(t) })
+                    com.vitrinapos.ui.components.FlatFilterChip(CustomerTv.offersTitle(e, d.kind) == t, { extra(e.copy(offersTitle = t)) }, label = { Text(t) })
                 }
             }
             pickButton(if (d.offerIds.isEmpty()) "Elegir productos" else "Cambiar productos (${d.offerIds.size})", Pick.OFFERS)
@@ -473,7 +473,7 @@ private fun CardEditor(c: CustomerTv.Card, d: TvDraft, onChange: (TvDraft) -> Un
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 com.vitrinapos.data.PaymentMethods.all.forEach { m ->
                     val on = e.pay.isEmpty() || m in e.pay
-                    FilterChip(on, {
+                    com.vitrinapos.ui.components.FlatFilterChip(on, {
                         val now = if (e.pay.isEmpty()) com.vitrinapos.data.PaymentMethods.all else e.pay
                         val next = if (on) now - m else now + m
                         if (next.isNotEmpty()) extra(e.copy(pay = if (next.size == com.vitrinapos.data.PaymentMethods.all.size) emptyList() else com.vitrinapos.data.PaymentMethods.all.filter { it in next }))

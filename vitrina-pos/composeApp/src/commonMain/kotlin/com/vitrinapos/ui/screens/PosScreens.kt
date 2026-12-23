@@ -928,6 +928,10 @@ private fun CartPanel(app: AppState) {
                     shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(horizontal = 8.dp),
                     colors = if (look != null) ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = look.buttonInk, disabledContainerColor = Color.Transparent, disabledContentColor = look.buttonInk.copy(alpha = 0.7f))
                     else ButtonDefaults.buttonColors(containerColor = AppTheme.extra.cta, contentColor = AppTheme.extra.onCta),
+                    // Con temporada el color va detrás (recortado a la forma) y el botón es transparente: la sombra que el botón
+                    // levanta con el mouse encima se veía por dentro, como un rectángulo oscuro (Mac). Sin sombra: con el mouse
+                    // encima solo se aclara parejo, siguiendo la forma.
+                    elevation = if (look != null) ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp) else ButtonDefaults.buttonElevation(),
                 ) { Text("Cobrar ${Money.format(totals.total + envNet, s.currencySymbol)}" + if (app.platform.isDesktop) " (F12)" else "", fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 17.sp) }
             }
             if (look != null) SeasonButtonBackground(look, enabled, Modifier.weight(0.58f)) { cobrar(Modifier.fillMaxWidth()) }
