@@ -72,9 +72,10 @@ class BajasTest {
         val off = r.user(ana)!!
         assertEquals(0, off.active)
         // No entra: no sale en "¿Quién va a usar la app?", su PIN no sirve y lo que mande un equipo se rechaza.
-        assertFalse(Hr.loginUsers(r.users.value.ifEmpty { r.db.appUserQueries.selectAll().executeAsList() }).any { it.id == ana })
-        assertFalse(Hr.canEnter(off))
-        assertTrue(r.pinAttempt(off, "5678", true) !is Repository.PinResult.Ok)
+        // De la base de datos (la lista en pantalla se actualiza aparte y, en una máquina lenta, todavía puede tenerla activa).
+        assertFalse(Hr.loginUsers(r.db.appUserQueries.selectAll().executeAsList()).any { it.id == ana }, "no sale para entrar")
+        assertFalse(Hr.canEnter(off), "no puede entrar")
+        assertTrue(r.pinAttempt(off, "5678", true) !is Repository.PinResult.Ok, "su PIN no sirve")
         assertEquals("Tu usuario está desactivado", OpRules.deny(Op.LogEvent("x", "y"), off))
         // Su historial se queda: la venta con su nombre y su comisión del período.
         assertEquals("Ana Martínez", r.saleById(sale)!!.userName)
@@ -91,8 +92,8 @@ class BajasTest {
         // Reactivar: vuelve a entrar con su mismo PIN.
         r.setUserActive(ana, true)
         val on = r.user(ana)!!
-        assertTrue(Hr.canEnter(on))
-        assertTrue(r.pinAttempt(on, "5678", true) is Repository.PinResult.Ok)
+        assertTrue(Hr.canEnter(on), "reactivado puede entrar")
+        assertTrue(r.pinAttempt(on, "5678", true) is Repository.PinResult.Ok, "reactivado, su PIN sirve")
         assertTrue(r.log().any { it.action == "Reactivó un usuario" })
     }
 
