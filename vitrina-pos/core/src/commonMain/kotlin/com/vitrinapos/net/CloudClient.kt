@@ -524,6 +524,10 @@ class CloudClient(
     suspend fun bookingBase(): String = get("/v1/reservas-base", kotlinx.serialization.builtins.MapSerializer(String.serializer(), String.serializer()))["url"].orEmpty()
         .ifBlank { baseUrl.trimEnd('/') + "/reservas" }
 
+    /** Catálogo en línea: "Cómo le va a tu catálogo" (visitas, toques a WhatsApp, los que fueron a pedir y lo más visto). */
+    suspend fun catalogStats(): com.vitrinapos.data.CatalogStats =
+        get("/v1/catalogo/estadisticas", com.vitrinapos.data.CatalogStats.serializer(), timeoutMs = 8_000, watch = false)
+
     /** Pide a la nube la llave de los enlaces del taller (la crea una sola vez; llega a los equipos con la configuración). */
     suspend fun ensureRepairKey() { send("POST", "/v1/taller/enlace", "{}", timeoutMs = 8_000, watch = false) }
 

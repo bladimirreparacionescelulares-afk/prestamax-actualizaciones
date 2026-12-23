@@ -176,7 +176,7 @@
   // - Al volver a una pantalla queda donde estaba: lo bajado, las filas de categorías corridas, la categoría y lo buscado.
   //   Se guarda por paso en esta pestaña (sessionStorage) y se pone otra vez cuando la lista termina de llegar.
   var TOPS = ['', '#buscar', '#pedidos', '#cuenta'];
-  var st = null, rendered = '', renderedHref = '', guardTimer = null, fwdFn = null;
+  var st = null, rendered = '', renderedHref = '', guardTimer = null, fwdFn = null, openFirst = 0;
   function hashOf(h) { return h === '#' ? '' : (h || ''); }
   function cleanPath(p) { return (p || '/').replace(/\/+$/, '') || '/'; }
   function keyNow() { return cleanPath(location.pathname) + hashOf(location.hash); }
@@ -548,12 +548,25 @@
     if (!shop) return loadShop().then(route, function (e) { showNav(null); app.innerHTML = '<div class="empty"><div style="font-size:44px">🏪</div><h2>' + esc(e.message) + '</h2><p class="mut">Pídele al negocio su enlace otra vez.</p><a class="btnl" href="/pedidos">Ir a Vitrina Pedidos</a></div>'; });
     if (h === '#carrito') return showCart();
     if (h === '#pagar') return showCheckout();
-    return showShop();
+    showShop();
+    if (openFirst) openFromLink();
+  }
+  /** Abre la hoja del producto de ?p= (si este negocio lo vende aquí; si no, queda su página) y lo quita de la dirección. */
+  function openFromLink() {
+    var id = openFirst; openFirst = 0;
+    try {
+      var u = new URL(location.href); u.searchParams.delete('p');
+      history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+      renderedHref = location.href;
+    } catch (e) { }
+    if (product(id)) openSheet(id);
   }
 
   function loadShop() {
-    var qs = null; try { qs = new URLSearchParams(location.search).get('q'); } catch (e) { }
+    var qs = null, qp = null; try { var sp = new URLSearchParams(location.search); qs = sp.get('q'); qp = sp.get('p'); } catch (e) { }
     if (qs) search = qs.slice(0, 60);
+    // ?p=<producto>: viene de "Pedir este" del catálogo en línea; al abrir la página se abre la hoja de ese producto.
+    if (qp && /^\d{1,15}$/.test(qp)) openFirst = +qp;
     return req('GET', '/datos').then(function (s) {
       shop = s; document.title = s.name + ' · Pedidos';
       cleanCart(); visit(s.slug);

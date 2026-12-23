@@ -154,7 +154,12 @@ class CatalogoTest {
         val d = c.catalog("bladitech")
         val names = d.items.map { it.name }
         assertTrue("Samsung Galaxy A15 128 GB" in names && "Reloj inteligente S8" in names)
-        assertFalse("Pantalla A10 original" in names, "categoría escondida"); assertFalse("Cambio de pantalla" in names, "servicio")
+        assertFalse("Pantalla A10 original" in names, "categoría escondida"); assertFalse("Cambio de pantalla" in names, "el servicio no va entre los productos")
+        // Los servicios van aparte, con su precio.
+        assertEquals(listOf("Cambio de pantalla"), d.services.map { it.name }); assertEquals(250_000, d.services.single().price); assertEquals("", d.services.single().kind)
+        assertEquals(servicio, d.services.single().id)
+        // Sin foto: el dibujito del producto (o de su categoría), no una letra.
+        assertEquals("⌚", d.items.single { it.id == reloj }.ic)
         assertFalse("Galaxy J7 viejo" in names, "inactivo")
         assertEquals(listOf("Celulares"), d.categories.map { it.name })
         // El texto viene como dato (la página lo pone con textContent).
@@ -163,6 +168,7 @@ class CatalogoTest {
         assertEquals(990_000, item.price); assertEquals(1_090_000, item.old); assertEquals(celulares, item.cat)
         assertEquals("Pantalla de 6.5\" y 128 GB", item.desc)
         assertEquals(listOf("/v1/c/bladitech/foto/p_a15.jpg"), item.photos)
+        assertEquals("/v1/c/bladitech/mini/p_a15.jpg", item.mini)
         assertTrue(d.items.single { it.id == reloj }.out, "agotado sale marcado")
         val funda = d.items.single { it.name == "Funda A15" }
         assertEquals(listOf("Negro", "Azul"), funda.opts.map { it.name }); assertEquals(listOf(negro, azul), funda.opts.map { it.id })
@@ -175,6 +181,9 @@ class CatalogoTest {
         // Las fotos: solo las de los productos que se ven (ni documentos ni otras).
         assertEquals(HttpStatusCode.OK, c.get("/v1/c/bladitech/foto/p_a15.jpg").status)
         assertEquals(HttpStatusCode.NotFound, c.get("/v1/c/bladitech/foto/hd_cedula.jpg").status)
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/c/bladitech/mini/hd_cedula.jpg").status, "la foto chica, con la misma regla")
+        // Una foto que no se puede leer como imagen: se sirve la de siempre.
+        assertEquals(HttpStatusCode.OK, c.get("/v1/c/bladitech/mini/p_a15.jpg").status)
         assertTrue(raw.contains("\"id\":$raro"))
 
         // Sin precios y sin agotados.
@@ -186,6 +195,7 @@ class CatalogoTest {
         assertNull(np.items.firstOrNull { it.id == reloj }, "agotado escondido")
         assertTrue(np.items.any { it.name == "Funda A15 · Negro" && it.opts.isEmpty() }, "la variante agotada no sale")
         assertEquals("", np.whatsapp)
+        assertEquals("consultar", np.services.single().kind, "sin precios, los servicios dicen Consultar"); assertEquals(0, np.services.single().price)
         assertFalse("990000" in c.get("/v1/c/bladitech/datos").bodyAsText())
 
         // Apagado otra vez: desaparece.
@@ -213,6 +223,143 @@ class CatalogoTest {
         // Un negocio sin horario de Vitrina Pedidos: no sale "Abierto".
         assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("shopConfig" to ""))).status)
         assertEquals("", c.catalog("super-la-esquina").hours)
+    }
+
+    /**
+     * Lo que más le importa al dueño: cada negocio muestra solo lo suyo, por sus categorías y como lo deja desde Vitrina. Un
+     * colmado no muestra "Repuestos" si no tiene esa área o categoría con productos, ni lo que el dueño escondió.
+     */
+    @Test
+    fun cadaNegocioSoloLoSuyo() = testApplication {
+        val c = api()
+        val tech = c.business("bladi@tech.com", "Bladi Tech", "PHONES")
+        val colmado = c.business("colmado@esquina.com", "Colmado La Esquina", "COLMADO")
+        fun p(n: String, price: Long, cat: Long?, stock: Double = 5.0) = ProductDraft(null, n, "", cat, null, price / 2, price, stock, 0.0, "und", true, true, null, "")
+        // Bladi Tech: celulares, repuestos y un servicio.
+        val celulares = c.id(tech, Op.SaveCategory(null, "Celulares", 0xFF0E7C6B))
+        val repuestos = c.id(tech, Op.SaveCategory(null, "Repuestos", 0xFF0E7C6B))
+        c.id(tech, Op.SaveProduct(p("Samsung Galaxy A15", 990_000, celulares), "Dueño"))
+        c.id(tech, Op.SaveProduct(p("Batería A10", 95_000, repuestos), "Dueño"))
+        c.id(tech, Op.SaveProduct(p("Cambio de batería", 50_000, null).copy(isService = true, trackStock = false), "Dueño"))
+        // El colmado: granos, bebidas, un área de repuestos (escondida), un producto escondido, una categoría escondida y servicios apagados.
+        val repo = server.tenants.repo(colmado.biz)
+        val areaColmado = repo.applyLocal(Op.SaveArea(null, "Colmado", 0xFF0E7C6B, "")).jsonPrimitive.long
+        val areaRepuestos = repo.applyLocal(Op.SaveArea(null, "Repuestos", 0xFF0E7C6B, "")).jsonPrimitive.long
+        repo.applyLocal(Op.SaveSettings(mapOf("areasOn" to "true")))
+        val granos = c.id(colmado, Op.SaveCategory(null, "Granos", 0xFF0E7C6B))
+        val bebidas = c.id(colmado, Op.SaveCategory(null, "Bebidas", 0xFF0E7C6B))
+        val limpieza = c.id(colmado, Op.SaveCategory(null, "Limpieza", 0xFF0E7C6B))
+        val vacia = c.id(colmado, Op.SaveCategory(null, "Carnes", 0xFF0E7C6B))
+        val motos = c.id(colmado, Op.SaveCategory(null, "Piezas de motor", 0xFF0E7C6B))
+        c.id(colmado, Op.SaveProduct(p("Arroz Selecto 10 lb", 59_000, granos).copy(areaId = areaColmado), "Dueño"))
+        c.id(colmado, Op.SaveProduct(p("Habichuelas rojas", 9_500, granos), "Dueño"))
+        val malta = c.id(colmado, Op.SaveProduct(p("Malta Morena", 4_500, bebidas), "Dueño"))
+        val escondido = c.id(colmado, Op.SaveProduct(p("Ron de la casa", 45_000, bebidas), "Dueño"))
+        c.id(colmado, Op.SaveProduct(p("Cloro 1 galón", 12_000, limpieza), "Dueño"))
+        c.id(colmado, Op.SaveProduct(p("Bujía de motor", 30_000, motos).copy(areaId = areaRepuestos), "Dueño"))
+        c.id(colmado, Op.SaveProduct(p("Hielo", 5_000, null), "Dueño"))
+        c.id(colmado, Op.SaveProduct(p("Recarga de gas", 2_000, null).copy(isService = true, trackStock = false), "Dueño"))
+        assertEquals(HttpStatusCode.OK, c.op(tech, Op.SaveSettings(mapOf("bookingSlug" to "bladitech"))).status)
+        assertEquals(HttpStatusCode.OK, c.op(colmado, Op.SaveSettings(mapOf("bookingSlug" to "la-esquina"))).status)
+        c.config(tech, OnlineCatalogConfig(on = true))
+        c.config(colmado, OnlineCatalogConfig(on = true, hiddenAreas = listOf(areaRepuestos), hiddenProducts = listOf(escondido), hiddenCats = listOf(limpieza), services = false))
+
+        val t = c.catalog("bladitech")
+        assertEquals(listOf("Celulares", "Repuestos"), t.categories.map { it.name })
+        assertEquals(setOf("Samsung Galaxy A15", "Batería A10"), t.items.map { it.name }.toSet())
+        assertEquals(listOf("Cambio de batería"), t.services.map { it.name })
+
+        val e = c.catalog("la-esquina")
+        // Solo sus categorías con algo que se ve: ni "Repuestos" (de otro negocio), ni la de su área escondida, ni la escondida, ni la vacía.
+        assertEquals(listOf("Bebidas", "Granos"), e.categories.map { it.name })
+        assertEquals(setOf("Arroz Selecto 10 lb", "Habichuelas rojas", "Malta Morena", "Hielo"), e.items.map { it.name }.toSet())
+        assertTrue(e.categories.none { it.id == vacia || it.id == motos || it.id == limpieza })
+        assertTrue(e.categories.none { it.name == "Repuestos" }, "los repuestos son de otro negocio")
+        assertEquals(1, e.categories.single { it.id == bebidas }.count, "el escondido no cuenta")
+        assertTrue(e.services.isEmpty(), "servicios apagados")
+        assertNull(e.items.firstOrNull { it.cat == null && it.name != "Hielo" })
+        // Nada del otro negocio, ni por su número.
+        assertFalse(c.get("/v1/c/la-esquina/datos").bodyAsText().contains("Samsung"))
+        assertEquals(HttpStatusCode.BadRequest, c.post("/v1/c/la-esquina/evento") { setBody("""{"k":"vista","p":$escondido}"""); header("X-Forwarded-For", "10.0.0.9") }.status)
+        // El dueño vuelve a mostrar el área: "Piezas de motor" sale (con su producto); la malta escondida ahora.
+        c.config(colmado, OnlineCatalogConfig(on = true, hiddenProducts = listOf(malta)))
+        val e2 = c.catalog("la-esquina")
+        assertEquals(listOf("Bebidas", "Granos", "Limpieza", "Piezas de motor"), e2.categories.map { it.name })
+        assertTrue(e2.items.none { it.id == malta }); assertTrue(e2.items.any { it.id == escondido })
+        assertEquals(listOf("Recarga de gas"), e2.services.map { it.name })
+        // Con las áreas apagadas en el negocio, las áreas escondidas no cuentan.
+        c.config(colmado, OnlineCatalogConfig(on = true, hiddenAreas = listOf(areaRepuestos)))
+        repo.applyLocal(Op.SaveSettings(mapOf("areasOn" to "false")))
+        assertTrue(c.catalog("la-esquina").items.any { it.name == "Bujía de motor" })
+    }
+
+    @Test
+    fun serviciosFotosChicasEstadisticasYPortada() = testApplication {
+        val c = api()
+        val s = c.business("spa@relax.com", "Relax Spa y Lavado", "SPA")
+        fun p(n: String, price: Long) = ProductDraft(null, n, "", null, null, price / 2, price, 0.0, 0.0, "und", true, false, null, "", isService = true)
+        val masaje = c.id(s, Op.SaveProduct(p("Masaje relajante", 150_000).copy(description = "60 minutos\nCon aceites"), "Dueño"))
+        c.id(s, Op.SaveProduct(p("Diagnóstico", 100).copy(askPrice = com.vitrinapos.data.AskPrice(true)), "Dueño"))
+        c.id(s, Op.SaveProduct(p("Lavado completo", 50_000).copy(washPrices = com.vitrinapos.data.WashPrices(mapOf("CARRO" to 50_000, "YIPETA" to 70_000))), "Dueño"))
+        c.id(s, Op.SaveProduct(p("10 masajes", 900_000).copy(sessions = 10), "Dueño"))
+        val foto = c.id(s, Op.SaveProduct(ProductDraft(null, "Aceite de coco", "", null, null, 10_000, 30_000, 4.0, 0.0, "und", true, true, "p_grande.png", ""), "Dueño"))
+        val repo = server.tenants.repo(s.biz)
+        // Una foto grande de verdad (1200 x 800): la foto chica sale de 480 px.
+        val big = java.awt.image.BufferedImage(1200, 800, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        javax.imageio.ImageIO.write(big, "png", File(repo.imagesDir.apply { mkdirs() }, "p_grande.png"))
+        File(repo.imagesDir, "portada_1.jpg").writeBytes(ByteArray(100) { 3 })
+        File(repo.imagesDir, "portada_2.jpg").writeBytes(ByteArray(100) { 4 })
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("bookingSlug" to "relax"))).status)
+        c.config(s, OnlineCatalogConfig(on = true, cover = "portada_1.jpg"))
+
+        val d = c.catalog("relax")
+        assertEquals(listOf("Diagnóstico", "Lavado completo", "Masaje relajante"), d.services.map { it.name }, "los paquetes de sesiones no salen")
+        val m = d.services.single { it.id == masaje }
+        assertEquals("60 minutos", m.sub); assertEquals(150_000, m.price); assertEquals("💆", m.ic)
+        assertEquals("consultar", d.services.single { it.name == "Diagnóstico" }.kind)
+        d.services.single { it.name == "Lavado completo" }.let { assertEquals("desde", it.kind); assertEquals(50_000, it.price) }
+        // La foto chica: JPEG de 480 px, guardada en disco para la próxima vez.
+        val item = d.items.single { it.id == foto }
+        assertEquals("/v1/c/relax/mini/p_grande.png", item.mini)
+        val r = c.get(item.mini)
+        assertEquals(HttpStatusCode.OK, r.status)
+        val img = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(r.body<ByteArray>()))
+        assertEquals(480, img.width); assertEquals(320, img.height)
+        assertTrue(File(File(repo.imagesDir.parentFile, Catalogo.MINI_DIR), "p_grande.png.jpg").isFile)
+        assertEquals(HttpStatusCode.OK, c.get(item.mini).status)
+
+        // "Cómo le va a tu catálogo": solo cuentas (con límite de tamaño y de lo que se entiende).
+        suspend fun ev(body: String) = c.post("/v1/c/relax/evento") { setBody(body); header("X-Forwarded-For", "10.0.0.7") }.status
+        assertEquals(HttpStatusCode.NoContent, ev("""{"k":"visita"}"""))
+        assertEquals(HttpStatusCode.NoContent, ev("""{"k":"visita"}"""))
+        assertEquals(HttpStatusCode.NoContent, ev("""{"k":"whatsapp"}"""))
+        assertEquals(HttpStatusCode.NoContent, ev("""{"k":"pedir"}"""))
+        assertEquals(HttpStatusCode.NoContent, ev("""{"k":"vista","p":$foto}"""))
+        assertEquals(HttpStatusCode.NoContent, ev("""{"k":"vista","p":$foto}"""))
+        assertEquals(HttpStatusCode.NoContent, ev("""{"k":"vista","p":$masaje}"""))
+        assertEquals(HttpStatusCode.BadRequest, ev("""{"k":"vista","p":999999}"""))
+        assertEquals(HttpStatusCode.BadRequest, ev("""{"k":"borrar"}"""))
+        assertEquals(HttpStatusCode.PayloadTooLarge, ev("""{"k":"visita","x":"${"a".repeat(400)}"}"""))
+        assertEquals(HttpStatusCode.NotFound, c.post("/v1/c/no-existe/evento") { setBody("""{"k":"visita"}""") }.status)
+        // La app los lee con la sesión del equipo (sin ella, no).
+        assertEquals(HttpStatusCode.Unauthorized, c.get("/v1/catalogo/estadisticas").status)
+        val st = json.decodeFromString(com.vitrinapos.data.CatalogStats.serializer(), c.get("/v1/catalogo/estadisticas") { header("Authorization", "Bearer ${s.token}") }.bodyAsText())
+        assertEquals(2, st.visits); assertEquals(1, st.whatsapp); assertEquals(1, st.orders); assertEquals(3, st.views)
+        assertEquals(listOf(foto, masaje), st.top.map { it.id }); assertEquals(2, st.top.first().n); assertEquals("Aceite de coco", st.top.first().name)
+        // Lo de hace más de 90 días se borra solo.
+        server.control.catalogHit(s.biz, java.sql.Date.valueOf("2020-01-01"), "visitas", null)
+        server.control.catalogPurge(java.sql.Date.valueOf(com.vitrinapos.data.Time.local(com.vitrinapos.data.Time.now()).date.toString()).let { java.sql.Date(it.time - 90L * 86_400_000L) })
+        assertEquals(2, json.decodeFromString(com.vitrinapos.data.CatalogStats.serializer(),
+            c.get("/v1/catalogo/estadisticas?dias=90") { header("Authorization", "Bearer ${s.token}") }.bodyAsText()).visits)
+
+        // La portada vieja se borra al cambiarla (si nada más la usa); la que también es el logo, no.
+        assertEquals(HttpStatusCode.OK, c.get("/v1/c/relax/foto/portada_1.jpg").status)
+        c.config(s, OnlineCatalogConfig(on = true, cover = "portada_2.jpg"))
+        assertFalse(File(repo.imagesDir, "portada_1.jpg").exists(), "la portada vieja se borró")
+        assertTrue(File(repo.imagesDir, "portada_2.jpg").exists())
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("logoPath" to "portada_2.jpg"))).status)
+        c.config(s, OnlineCatalogConfig(on = true, cover = ""))
+        assertTrue(File(repo.imagesDir, "portada_2.jpg").exists(), "la usa el logo: no se borra")
     }
 
     @Test

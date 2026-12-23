@@ -1063,12 +1063,16 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 }
                 // Vitrina Pedidos (fase 3): al vincular una cuenta, la nube pone su nombre, teléfono y correo (solo de quien ha pedido aquí).
                 val op2 = (op as? Op.LinkShopCustomer)?.let { s.tienda.pagos.enrichLink(repo, it) } ?: op
+                // Catálogo en línea: la portada de antes (si se cambia o se quita, se borra del servidor).
+                val oldCover = if ((op as? Op.SaveSettings)?.values?.containsKey(com.vitrinapos.data.OnlineCatalog.SETTING) == true)
+                    com.vitrinapos.data.OnlineCatalog.config(repo.currentSettings()).cover else ""
                 // La operación es de la sucursal del equipo que la hizo (la decide el dueño, no el equipo).
                 val (result, repeated) = repo.applyLocalOnce(Rules.stamp(op2, user, ctx.device.id), user?.name ?: "Dueño", ctx.device.name, ctx.device.branchId, opId = r.opId)
                 // Vitrina Pedidos (fase 3): el directorio se pone al día con lo que guarda el negocio.
                 if (!repeated) s.tienda.directorio.touch(biz, repo, op)
                 if (newRnc != null) { if (newRnc.isBlank()) s.control.clearReceptor(biz) else s.control.setReceptor(newRnc, biz) }
                 if (newSlug != null) { if (newSlug.isBlank()) s.control.clearBookingSlug(biz) else s.control.setBookingSlug(newSlug, biz) }
+                if (oldCover.isNotBlank() && !repeated) s.catalogo.coverChanged(biz, repo, oldCover)
                 if (Modules.FISCAL in ent.modules) s.fiscalPoke(biz)
                 if (op is Op.CreateOrder) s.orderExpiry.touch(biz, repo)
                 // Catálogo Vitrina: un producto nuevo hecho a mano con código de barras (si el negocio comparte). Nunca detiene la operación.

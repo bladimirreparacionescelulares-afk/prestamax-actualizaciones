@@ -94,12 +94,22 @@ class CatalogoShots {
             p("Bocina portátil JBL Go", 210_000, audio, photo = "bocina")
             p("Cable USB-C 1 m", 15_000, carg, photo = "cable")
             p("Xiaomi Redmi 13C 128 GB", 795_000, cel)
-            p("iPhone 12 64 GB (usado)", 1_850_000, cel)
+            val iphone = p("iPhone 12 64 GB (usado)", 1_850_000, cel)
             listOf("A10", "A12", "A13", "A14", "A21s", "A22", "A32", "A51", "Redmi 9", "Redmi 10", "Moto G8", "Moto G20").forEach { m ->
                 p("Pantalla $m original", 180_000 + m.length * 7_000L, rep)
                 p("Funda $m transparente", 30_000, fundas)
                 p("Batería $m", 95_000, rep)
             }
+            // Servicios del taller: con precio, con "Consultar" (precio al vender) y uno sin categoría.
+            fun svc(n: String, price: Long, desc: String, ask: Boolean = false) = repo.applyLocal(Op.SaveProduct(ProductDraft(null, n, (code++).toString(), null, null, 0, price,
+                0.0, 0.0, "und", true, false, null, desc, isService = true, askPrice = if (ask) com.vitrinapos.data.AskPrice(true) else null), "Dueño"))
+            svc("Cambio de pantalla", 150_000, "Listo en 1 hora · Garantía 30 días")
+            svc("Cambio de batería", 50_000, "Listo en 30 minutos")
+            svc("Equipo mojado", 100, "Diagnóstico gratis", ask = true)
+            p("Soporte de carro para celular", 35_000, 0).let { id -> repo.driver.execute(null, "UPDATE product SET categoryId = NULL WHERE id = ?", 1) { bindLong(0, id) } }
+            // Todo se creó hace un mes, menos el iPhone (sale "Nuevo").
+            repo.driver.execute(null, "UPDATE product SET createdAt = ?", 1) { bindLong(0, Time.now() - 40L * 86_400_000L) }
+            repo.driver.execute(null, "UPDATE product SET createdAt = ? WHERE id = ?", 2) { bindLong(0, Time.now() - 86_400_000L); bindLong(1, iphone) }
             repo.applyLocal(Op.SavePromo(PromoDraft(name = "Funda + protector", kind = Promotions.COMBO, items = listOf(ComboItem(funda, 1), ComboItem(protector, 1)), amount = 55_000), "Dueño"))
             val h = Time.local(Time.now()).hour
             val hours = List(7) { if (h < 18) "00:00-19:00" else "00:00-23:59" }
@@ -124,19 +134,47 @@ class CatalogoShots {
                         await p.goto(base + '/c/bladitech'); await p.waitForTimeout(1500);
                         await shot(p, 'catalogo-celular');
                         await shot(p, 'catalogo-celular-completo', true);
+                        // Al bajar: la barra fija con el logo y el buscador, y las categorías debajo.
+                        await p.evaluate(() => window.scrollTo(0, 1100)); await p.waitForTimeout(600);
+                        await shot(p, 'barra-fija-celular');
+                        await p.evaluate(() => window.scrollTo(0, 0)); await p.waitForTimeout(300);
                         await p.click('.pc:has-text("Samsung Galaxy A15")'); await p.waitForTimeout(700);
                         await shot(p, 'producto-celular');
+                        await p.evaluate(() => { const s = document.querySelector('.sh'); s.scrollTop = s.scrollHeight; }); await p.waitForTimeout(400);
+                        await shot(p, 'producto-te-puede-interesar-celular');
                         await p.goBack(); await p.waitForTimeout(400);
-                        await p.fill('.search input', 'audifono'); await p.waitForTimeout(400);
+                        await p.click('.cat:has-text("Repuestos")'); await p.waitForTimeout(300);
+                        await p.click('.catbar .vt button[data-m="list"]'); await p.waitForTimeout(400);
+                        await shot(p, 'lista-celular');
+                        await p.click('.catbar .vt button[data-m="grid"]'); await p.waitForTimeout(200);
+                        await p.click('.cat:has-text("Servicios")'); await p.waitForTimeout(400);
+                        await shot(p, 'servicios-celular');
+                        await p.click('.svc:has-text("Cambio de pantalla")'); await p.waitForTimeout(600);
+                        await shot(p, 'servicio-ficha-celular');
+                        await p.goBack(); await p.waitForTimeout(300);
+                        await p.click('.cat:has-text("Todo")'); await p.waitForTimeout(300);
+                        await p.fill('.search input', 'bateria'); await p.waitForTimeout(400);
                         await shot(p, 'buscar-celular');
                         // Abierta directo con el enlace de un producto (#p/…).
                         p = await page(412, 892);
-                        const id = await (await fetch(base + '/v1/c/bladitech/datos')).json().then(d => d.items.find(i => i.name.startsWith('Audífonos')).id);
+                        const d = await (await fetch(base + '/v1/c/bladitech/datos')).json();
+                        const id = d.items.find(i => i.name.startsWith('Audífonos')).id;
                         await p.goto(base + '/c/bladitech#p/' + id); await p.waitForTimeout(1200);
                         await shot(p, 'producto-enlace-directo-celular');
+                        // "Pedir este" abre ese producto en Vitrina Pedidos.
+                        await p.click('.b2'); await p.waitForTimeout(2500);
+                        await shot(p, 'pedir-este-abre-pedidos-celular');
+                        console.log('Pedidos abrió:', p.url(), await p.locator('#ov').count());
                         p = await page(1440, 1000);
                         await p.goto(base + '/c/bladitech'); await p.waitForTimeout(1500);
                         await shot(p, 'catalogo-pc');
+                        await shot(p, 'catalogo-pc-completo', true);
+                        await p.click('.side button:has-text("Repuestos")'); await p.waitForTimeout(300);
+                        await p.click('.vt.wide button[data-m="list"]'); await p.waitForTimeout(400);
+                        await shot(p, 'lista-pc');
+                        await p.click('.vt.wide button[data-m="grid"]'); await p.waitForTimeout(200);
+                        await p.click('.side button:has-text("Servicios")'); await p.waitForTimeout(300);
+                        await shot(p, 'servicios-pc');
                         await p.click('.side button:has-text("Celulares")'); await p.waitForTimeout(300);
                         await p.click('.pc:has-text("Samsung Galaxy A15")'); await p.waitForTimeout(700);
                         await shot(p, 'producto-pc');
