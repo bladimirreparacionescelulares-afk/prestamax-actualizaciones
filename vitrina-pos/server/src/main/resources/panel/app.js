@@ -637,7 +637,7 @@ function renderDetail(id) {
 
   const doPay = (months) => {
     const to = Math.max(Date.now(), b.paidUntil || 0) + months * 30 * DAY;
-    act(id, () => post(`/negocios/${id}/pagado`, { until: to }), "Pago registrado hasta el " + dY(to));
+    act(id, () => post(`/negocios/${id}/pagado`, { until: to, months, amount: total * months }), "Pago registrado hasta el " + dY(to));
   };
   $("pay").addEventListener("click", () => {
     modal(`<h2>Registrar pago</h2><p class="mu">${esc(b.name)} · ${rd(total)} al mes. Se suman a partir de hoy o de la fecha pagada, la que sea más tarde.</p>

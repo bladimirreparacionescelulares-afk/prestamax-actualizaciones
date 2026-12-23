@@ -78,6 +78,7 @@ object HelpLinks {
         Screen.LoyaltySettings -> "7.7"
         Screen.WholesaleSettings -> "2.17"
         Screen.StaffCardSettings, Screen.MiCarnet, Screen.Authorizations -> "1.10"
+        Screen.PayPlan, Screen.MyPlan -> "1.11"
         Screen.ScaleLabels -> "5.2"
         Screen.ScaleDevice -> "5.3"
         Screen.ScaleSend -> "5.7"

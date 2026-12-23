@@ -124,7 +124,8 @@ internal fun MyPlanBody(
                 }, color = Color.White.copy(alpha = 0.92f), fontSize = 14.sp,
             )
             if (plan.state == "TRIAL" || plan.state == "ACTIVE") {
-                val total = if (trial) 14f else 31f
+                // Lo pagado la última vez (1 mes, 3 meses o 1 año): con un año pagado la barra no sale llena todo el año.
+                val total = if (trial) 14f else billing?.payments?.let { lastApproved(it) }?.let { it.months * 30.44f } ?: 31f
                 Box(Modifier.padding(top = 12.dp, bottom = 6.dp).fillMaxWidth().height(9.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f))) {
                     Box(Modifier.fillMaxWidth((left / total).coerceIn(0.03f, 1f)).height(9.dp).clip(CircleShape).background(Color(0xFFFFD166)))
                 }

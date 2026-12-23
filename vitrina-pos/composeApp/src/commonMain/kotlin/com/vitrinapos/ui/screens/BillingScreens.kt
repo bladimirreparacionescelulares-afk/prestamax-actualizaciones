@@ -1,6 +1,10 @@
 package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.text.withStyle
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.platform.testTag
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -99,7 +103,7 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
     var view by remember { mutableStateOf<BillingView?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var months by remember { mutableIntStateOf(1) }
+    var months by remember { mutableIntStateOf(12) }
     var method by remember { mutableStateOf<String?>(null) }
     var transferStep by remember { mutableStateOf(startTransfer) }
     var reference by remember { mutableStateOf("") }
@@ -139,7 +143,12 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
     LaunchedEffect(reload) {
         if (cloud == null) { error = "Este equipo no está conectado a la nube."; return@LaunchedEffect }
         runCatching { withContext(app.platform.io) { cloud.billing() } }
-            .onSuccess { v -> view = v; error = null; if (method == null) method = v.methods.firstOrNull() }
+            .onSuccess { v ->
+                view = v; error = null
+                if (method == null) method = v.methods.firstOrNull()
+                // Sale marcado 1 año (el que más ahorra); si no está, la primera opción.
+                if (v.options.none { it.months == months }) months = v.options.firstOrNull()?.months ?: 1
+            }
             .onFailure { error = cloudError(it) }
     }
     val picker = rememberImagePicker { temp ->
@@ -155,8 +164,8 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
 
     if (askSource) PhotoSourceSheet(onDismiss = { askSource = false }, onCamera = { askSource = false; picker.takePhoto() }, onGallery = { askSource = false; picker.pickFromGallery() })
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(if (transferStep) "Transferencia o depósito" else "Pagar tu plan",
-            subtitle = view?.let { "Plan ${it.planName}" + if (transferStep) " · ${monthsText(months)}" else "" },
+        ScreenHeader(if (transferStep) "Transferencia o depósito" else "Mi plan",
+            subtitle = if (transferStep) view?.let { "Plan ${it.planName} · ${monthsText(months)}" } else "Pagar el plan",
             onBack = { if (transferStep) transferStep = false else app.back() })
         Column(
             Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 640.dp).align(Alignment.CenterHorizontally),
@@ -170,36 +179,29 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
                 }
                 v == null -> Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp); Spacer(Modifier.width(10.dp)); Text("Cargando…") }
                 !transferStep -> {
-                    Text(
-                        "${planStateLine(v)}", color = ex.muted, fontSize = 14.sp,
-                    )
-                    // Meses
-                    Row(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer).padding(4.dp)) {
-                        v.options.forEach { o ->
-                            val sel = months == o.months
-                            Surface(onClick = { months = o.months }, shape = CircleShape, color = if (sel) MaterialTheme.colorScheme.surface else Color.Transparent, shadowElevation = if (sel) 1.dp else 0.dp) {
-                                Row(Modifier.padding(horizontal = 14.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(monthsText(o.months), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = if (sel) MaterialTheme.colorScheme.onSurface else ex.muted)
-                                    if (o.months == 12 && o.saving > 0) Text("  2 meses gratis", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                        }
-                    }
-                    Text("¿Cómo vas a pagar?", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+                    // Arriba, cómo está el plan: al día (verde) o vencido (rojo), lo último que se pagó y cuánto falta.
+                    PlanStatusCard(v)
+                    Text(if (v.state == "ACTIVE") "¿Quieres adelantar tu próximo pago?" else "¿Por cuánto tiempo vas a pagar?",
+                        fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(top = 4.dp))
+                    PeriodCards(v.options, months) { months = it }
+                    Text("¿Cómo vas a pagar?", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(top = 4.dp))
                     if (v.methods.isEmpty()) AppCard(color = ex.warnSoft) { Text("Todavía no hay formas de pago en línea. Escríbenos para pagar tu plan.", fontSize = 14.sp) }
                     val opt = v.options.firstOrNull { it.months == months }
                     v.methods.forEach { m -> MethodOption(m, method == m, if (m == "paypal") opt?.usd ?: 0 else 0, v.cardBy) { method = m } }
                     paidOk?.let { p ->
                         AppCard(color = ex.okSoft) {
                             Text("¡Pago recibido!", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = ex.ok)
-                            Text("Tu plan quedó pagado hasta el ${p.until?.let { Time.shortDate(it) }.orEmpty()}. Te llegó el recibo por correo.", fontSize = 14.sp)
+                            Text("Tu plan quedó pagado hasta el ${p.until?.let { planDate(it) }.orEmpty()}. Te llegó el recibo por correo.", fontSize = 14.sp)
                         }
                     }
-                    if (opt != null) AppCard {
+                    if (opt != null) AppCard(modifier = Modifier.fillMaxWidth().testTag("resumen-pago")) {
                         val planPart = opt.amount - v.extras.sumOf { it.second } * (if (months == 12) 10 else months)
-                        SumRow("Plan ${v.planName} · ${monthsText(months)}", rd(planPart))
-                        v.extras.forEach { (name, price) -> SumRow("$name (extra)", rd(price * (if (months == 12) 10 else months))) }
-                        androidx.compose.material3.HorizontalDivider(color = ex.line, modifier = Modifier.padding(vertical = 6.dp))
+                        SumRow("Plan ${v.planName} · ${monthsText(months)}", rd(planPart), bold = true)
+                        v.extras.forEach { (name, price) ->
+                            androidx.compose.material3.HorizontalDivider(color = ex.line)
+                            SumRow("$name (extra)", rd(price * (if (months == 12) 10 else months)))
+                        }
+                        androidx.compose.material3.HorizontalDivider(thickness = 2.dp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Total", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, modifier = Modifier.weight(1f))
                             Text(rd(opt.amount), fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
@@ -208,7 +210,8 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
                             Text("En dólares (tasa RD$${"%.2f".format(v.rate / 100.0)})", modifier = Modifier.weight(1f), color = ex.muted, fontSize = 14.sp)
                             Text(usdText(opt.usd), fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         }
-                        Text("Quedará pagado hasta el ${Time.shortDate(opt.until)}.${if (opt.saving > 0) " Ahorras ${rd(opt.saving)}." else ""}", fontSize = 12.sp, color = ex.muted, modifier = Modifier.padding(top = 4.dp))
+                        Text("Quedará pagado hasta el ${planDate(opt.until)}" + (if (opt.saving > 0) " · ahorras ${Money.whole(opt.saving, "RD$")}" else ""),
+                            fontSize = 12.5.sp, color = ex.muted, modifier = Modifier.padding(top = 4.dp))
                     }
                     if ((method == "tarjeta" || method == "paypal") && opt != null) {
                         if (waitingId != null) AppCard(color = MaterialTheme.colorScheme.primaryContainer) {
@@ -230,7 +233,7 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
                         }
                     }
                     if (method == "transferencia" && opt != null) Button(onClick = { transferStep = true }, Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) {
-                        Text("Pagar por transferencia", fontSize = 16.sp)
+                        Text("Pagar por transferencia", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                     PaymentHistory(v.payments) { p ->
                         // Baja la foto del comprobante que se mandó y la muestra en grande.
@@ -275,17 +278,6 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
     }
 }
 
-private fun planStateLine(v: BillingView): String {
-    val until = v.until?.let { Time.shortDate(it) }
-    return when (v.state) {
-        "TRIAL" -> "Prueba gratis" + (until?.let { " hasta el $it" } ?: "")
-        "ACTIVE" -> "Pagado hasta el ${until.orEmpty()}"
-        "GRACE" -> "Venció el ${until.orEmpty()}: tienes ${v.graceDays} días de gracia"
-        "READ_ONLY" -> "Venció: paga para volver a vender"
-        else -> ""
-    } + " · ${rd(v.monthly)} al mes"
-}
-
 @Composable
 private fun MethodOption(m: String, selected: Boolean, usd: Long = 0, cardBy: String = "", onClick: () -> Unit) {
     val (icon, title, detail) = when (m) {
@@ -308,15 +300,146 @@ private fun MethodOption(m: String, selected: Boolean, usd: Long = 0, cardBy: St
                 Text(title, fontWeight = FontWeight.Bold)
                 Text(detail, fontSize = 12.5.sp, color = AppTheme.extra.muted)
             }
+            if (selected) Icon(Icons.Rounded.Check, null, tint = primary, modifier = Modifier.padding(start = 8.dp).size(20.dp))
         }
     }
 }
 
 @Composable
-private fun SumRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Text(label, Modifier.weight(1f), color = AppTheme.extra.muted, fontSize = 14.sp)
-        Text(value, color = AppTheme.extra.muted, fontSize = 14.sp)
+private fun SumRow(label: String, value: String, bold: Boolean = false) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text(label, Modifier.weight(1f), fontSize = 14.sp)
+        Text(value, fontSize = 14.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
+    }
+}
+
+/** "18 dic 2027" (con el año: el plan se puede pagar por un año). */
+internal fun planDate(ms: Long) = "${Time.shortDate(ms)} ${Time.local(ms).year}"
+
+/** Cómo se hizo un pago, en una o dos palabras (para "Cómo" en la tarjeta del plan). */
+internal fun payMethodShort(p: PaymentInfo) = when {
+    p.auto -> "Automático"
+    else -> when (p.method) {
+        "azul", "tarjeta-azul", "tarjeta-cardnet" -> "Tarjeta"
+        "paypal" -> "PayPal"
+        "practica" -> "Práctica"
+        "manual" -> "Pago directo"
+        else -> "Transferencia"
+    }
+}
+
+/** El último pago aprobado (el que dice "pagado por 1 año"); null si todavía no hay. */
+internal fun lastApproved(payments: List<PaymentInfo>): PaymentInfo? =
+    payments.filter { it.state == "aprobado" }.maxByOrNull { it.resolvedAt ?: it.at }
+
+/**
+ * La tarjeta de arriba de Mi plan (la maqueta aprobada): verde "AL DÍA" con lo pagado y los días que quedan, roja "VENCIDO"
+ * cuando ya no se puede vender, ámbar en los días de gracia y la de la prueba gratis.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun PlanStatusCard(v: BillingView) {
+    val last = lastApproved(v.payments)
+    val until = v.until
+    val left = daysLeft(until)
+    val white = Color.White
+    val (colors, pill) = when (v.state) {
+        "ACTIVE" -> listOf(Color(0xFF0B4A40), Color(0xFF136E5F), Color(0xFF1C9682)) to Triple("● AL DÍA", Color(0xFF3DDC97), Color(0xFF07382E))
+        "TRIAL" -> listOf(Color(0xFF0B4A40), Color(0xFF136E5F), Color(0xFF1C9682)) to Triple("PRUEBA GRATIS", white.copy(alpha = 0.2f), white)
+        "GRACE" -> listOf(Color(0xFF7A3E06), Color(0xFFB8620C), Color(0xFFDB8A1F)) to Triple("VENCIDO · DÍAS DE GRACIA", white, Color(0xFF9A4F08))
+        "SUSPENDED" -> listOf(Color(0xFF33373D), Color(0xFF4B5058), Color(0xFF666C75)) to Triple("SUSPENDIDO", white, Color(0xFF33373D))
+        else -> listOf(Color(0xFF6E1A12), Color(0xFFB8321F), Color(0xFFDD6340)) to Triple("VENCIDO", white, Color(0xFFB8321F))
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(androidx.compose.ui.graphics.Brush.linearGradient(colors))
+            .padding(horizontal = 20.dp, vertical = 18.dp).testTag("plan-estado-${v.state.lowercase()}"),
+    ) {
+        Text(pill.first, color = pill.third, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp,
+            modifier = Modifier.clip(CircleShape).background(pill.second).padding(horizontal = 10.dp, vertical = 3.dp))
+        val title = "Plan ${v.planName}" + when {
+            v.state == "ACTIVE" && last != null -> " · pagado por ${monthsText(last.months)}"
+            v.state == "TRIAL" -> " · prueba gratis"
+            else -> ""
+        }
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // En el celular, más pequeño: "Plan Pro · pagado por 1 año" cabe en una línea.
+            val big = if (maxWidth < 420.dp) 20.sp else 24.sp
+            Text(title, color = white, fontSize = big, fontWeight = FontWeight.ExtraBold, lineHeight = big * 1.2f, modifier = Modifier.padding(top = 8.dp))
+        }
+        val bold = androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold)
+        val days = if (left == 1) "te queda 1 día" else "te quedan $left días"
+        val line = androidx.compose.ui.text.buildAnnotatedString {
+            when (v.state) {
+                "ACTIVE" -> { append("Pagado hasta el "); until?.let { withStyle(bold) { append(planDate(it)) } }; append(" · $days") }
+                "TRIAL" -> { append("Termina el "); until?.let { withStyle(bold) { append(planDate(it)) } }; append(" · $days") }
+                "GRACE" -> {
+                    append("Venció el "); until?.let { withStyle(bold) { append(planDate(it)) } }
+                    append(" · puedes vender hasta el "); until?.let { withStyle(bold) { append(planDate(it + v.graceDays * 86_400_000L)) } }
+                }
+                "SUSPENDED" -> append("Este negocio está suspendido. Comunícate con Vitrina POS.")
+                else -> { append("Venció"); until?.let { append(" el "); withStyle(bold) { append(planDate(it)) } }; append(" · puedes consultar, pero no vender") }
+            }
+        }
+        Text(line, color = white.copy(alpha = 0.92f), fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp))
+        if (v.state == "ACTIVE" || v.state == "TRIAL") {
+            // La barra: lo que queda de lo último pagado (o de los 14 días de prueba).
+            val total = when {
+                v.state == "TRIAL" -> 14f
+                last != null -> (last.months * 30.44f).coerceAtLeast(1f)
+                else -> 31f
+            }
+            Box(Modifier.padding(top = 14.dp).fillMaxWidth().height(8.dp).clip(CircleShape).background(white.copy(alpha = 0.22f))) {
+                Box(Modifier.fillMaxWidth((left / total).coerceIn(0.03f, 1f)).height(8.dp).clip(CircleShape).background(white))
+            }
+        }
+        if (v.state != "SUSPENDED") androidx.compose.foundation.layout.FlowRow(
+            Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(26.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            @Composable fun fact(label: String, value: String) = Column {
+                Text(label, color = white.copy(alpha = 0.85f), fontSize = 13.sp)
+                Text(value, color = white, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+            }
+            if (last != null) fact("Último pago", "${monthsText(last.months)} · ${if (v.state == "ACTIVE") planDate(last.resolvedAt ?: last.at) else Time.shortDate(last.resolvedAt ?: last.at)}")
+            when (v.state) {
+                "ACTIVE" -> if (last != null) { fact("Monto", Money.whole(last.amount, "RD$")); fact("Cómo", payMethodShort(last)) }
+                "TRIAL" -> fact("Después", "${Money.whole(v.monthly, "RD$")} al mes")
+                else -> fact("Te faltan", "Pagar para seguir")
+            }
+        }
+    }
+}
+
+/** 1 mes · 3 meses · 1 año, en tarjetas con el precio, lo que sale al mes y "2 MESES GRATIS" en la del año. */
+@Composable
+internal fun PeriodCards(options: List<PayOption>, selected: Int, onPick: (Int) -> Unit) {
+    val primary = MaterialTheme.colorScheme.primary
+    val ex = AppTheme.extra
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        options.forEach { o ->
+            val sel = o.months == selected
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
+                // En el celular las tarjetas son angostas: el precio se achica para que se vea completo (RD$34,900).
+                val price = when { maxWidth < 112.dp -> 15.sp; maxWidth < 130.dp -> 16.5.sp; else -> 19.sp }
+                Surface(
+                    onClick = { onPick(o.months) }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().testTag("periodo-${o.months}"),
+                    color = if (sel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(if (sel) 2.dp else 1.dp, if (sel) primary else ex.line),
+                ) {
+                    Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 18.dp, bottom = 14.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(monthsText(o.months), fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = TextAlign.Center)
+                        Text(Money.whole(o.amount, "RD$"), fontWeight = FontWeight.ExtraBold, fontSize = price, maxLines = 1, softWrap = false,
+                            modifier = Modifier.padding(top = 2.dp), textAlign = TextAlign.Center)
+                        Text("${Money.whole(o.amount / o.months.coerceAtLeast(1) / 100 * 100, "RD$")} al mes", fontSize = 12.sp, color = ex.muted, textAlign = TextAlign.Center,
+                            lineHeight = 15.sp)
+                    }
+                }
+                if (o.saving > 0) Text(
+                    if (o.months == 12) "2 MESES GRATIS" else "AHORRAS ${Money.whole(o.saving, "RD$")}",
+                    color = Color(0xFF3A2A00), fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false,
+                    modifier = Modifier.align(Alignment.TopCenter).offset(y = (-10).dp).clip(CircleShape).background(Color(0xFFF2B705)).padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
     }
 }
 

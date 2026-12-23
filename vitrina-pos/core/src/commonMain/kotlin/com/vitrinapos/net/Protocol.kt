@@ -176,6 +176,16 @@ data class ApiResponse(
     val level: Int = 0,
     /** Red del local: la versión de la app del principal ("1.82.0"; vacía en un principal de antes). */
     val version: String = "",
+    /**
+     * Solo en la nube, con los cambios: el plan del negocio como está ahora (estado, hasta cuándo, módulos). Así un pago
+     * aprobado, o un plan que venció, se ve en el equipo sin esperar a renovar la ficha. null en un servidor de antes.
+     */
+    val entitlements: Entitlements? = null,
+    /**
+     * Número del plan en la nube: sube cada vez que el panel o un pago lo cambian. El equipo lo devuelve al esperar cambios
+     * (&plan=N); si ya es otro, la nube responde enseguida con el plan nuevo.
+     */
+    val planRev: Long = 0,
 )
 
 /**

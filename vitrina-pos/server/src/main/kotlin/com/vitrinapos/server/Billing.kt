@@ -128,7 +128,7 @@ class Billing(private val s: VitrinaServer) {
             extras.map { (m, p) -> (MODULE_NAMES[m] ?: m) to p }, options, methods(), accounts(), graceDays(), control.paymentsOf(business),
             if (paypalReady()) rate() else 0, Payments.providerName(cardProvider()),
             autoRenew = runCatching { auto.info(business) }.getOrNull(), autoAvailable = canSaveCard() || canSavePaypal(),
-            cardChange = if (canChangeCardFree()) "sin-cobro" else "proximo-pago")
+            cardChange = if (canChangeCardFree()) "sin-cobro" else "proximo-pago", entitlements = e)
     }
 
     // ---------- Guardar la tarjeta para renovar solo (Cobros 2) ----------

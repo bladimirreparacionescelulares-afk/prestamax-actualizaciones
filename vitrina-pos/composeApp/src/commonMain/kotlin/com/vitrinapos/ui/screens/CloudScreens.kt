@@ -1,6 +1,10 @@
 package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Receipt
@@ -891,6 +895,21 @@ fun PlanBanner() {
     val cloud = app.graph.cloud ?: return
     val p = cloud.plan.collectAsState().value ?: return
     val ex = AppTheme.extra
+    // Se acaba de aprobar el pago con la app abierta: en vez del aviso rojo, uno verde que se quita solo (o al tocarlo).
+    val paid = cloud.paidNotice.collectAsState().value
+    if (paid != null && p.state == "ACTIVE") {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ex.okSoft)
+                .then(Modifier.border(1.dp, ex.ok.copy(alpha = 0.35f), RoundedCornerShape(14.dp)))
+                .clickable { cloud.dismissPaidNotice() }.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp).testTag("aviso-pago-recibido"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("✅ ¡Pago recibido! Tu plan está al día" + (if (paid > 0) " hasta el ${planDate(paid)}." else "."),
+                color = ex.ok, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(vertical = 6.dp))
+            Icon(androidx.compose.material.icons.Icons.Rounded.Close, "Quitar el aviso", tint = ex.ok.copy(alpha = 0.7f), modifier = Modifier.padding(6.dp).size(18.dp))
+        }
+        return
+    }
     // Aviso 7 días antes de que termine la prueba o lo pagado, con el botón para pagar (2.8).
     val left = p.until?.let { kotlin.math.ceil((it - Time.now()) / 86_400_000.0).toInt() } ?: 99
     val what = if (p.state == "TRIAL") "Tu prueba gratis" else "Tu plan"

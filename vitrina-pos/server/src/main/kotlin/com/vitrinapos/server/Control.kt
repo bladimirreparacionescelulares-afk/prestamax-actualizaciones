@@ -1,5 +1,6 @@
 package com.vitrinapos.server
 
+import kotlinx.coroutines.flow.update
 import com.vitrinapos.net.*
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
@@ -143,6 +144,17 @@ class ControlStore(
 
     /** Borra lo guardado en memoria (para quien cambia la base por fuera, como las pruebas). */
     fun forgetCache() = cache.clear()
+
+    // ---------- Aviso de plan cambiado ----------
+    // Un pago aprobado, el panel que cambia el plan, la fecha pagada, la prueba, los módulos o la suspensión: los equipos del
+    // negocio que esperan cambios (/v1/cambios) responden enseguida con el plan nuevo, sin esperar a renovar su ficha.
+
+    private val planRevs = java.util.concurrent.ConcurrentHashMap<Long, kotlinx.coroutines.flow.MutableStateFlow<Long>>()
+
+    /** Sube cada vez que cambia algo del plan de [businessId]. */
+    fun planRevision(businessId: Long): kotlinx.coroutines.flow.StateFlow<Long> = planRevs.getOrPut(businessId) { kotlinx.coroutines.flow.MutableStateFlow(0L) }
+
+    fun planTouched(businessId: Long) { planRevs[businessId]?.update { it + 1 } }
 
     // ---------- Migraciones ----------
 
@@ -318,7 +330,18 @@ class ControlStore(
         if (c.u("UPDATE pago SET estado = 'aprobado', nota = ?, hasta = ?, resuelto = now() WHERE id = ? AND estado = 'pendiente'", note.take(300), Timestamp(until), id) != 1) return@tx false
         c.u("UPDATE suscripcion SET pagado_hasta = ? WHERE negocio_id = ?", Timestamp(until), business)
         true
-    }
+    }.also { if (it) planTouched(business) }
+
+    /**
+     * El panel registra un pago hecho por fuera (efectivo, transferencia que no pasó por la app): queda anotado como pago
+     * aprobado ("Registrado en el panel") y el plan pagado hasta [until], juntos. Así Mi plan dice cuánto se pagó (1 año…).
+     */
+    fun registerPayment(business: Long, plan: String, months: Int, amount: Long, until: Long): Long = tx { c ->
+        val id = c.q("INSERT INTO pago(negocio_id, plan_id, meses, monto, metodo, estado, nota, hasta, resuelto) VALUES (?, ?, ?, ?, 'manual', 'aprobado', 'Registrado en el panel', ?, now()) RETURNING id",
+            business, plan, months, amount, Timestamp(until)) { it.getLong(1) }.first()
+        c.u("UPDATE suscripcion SET pagado_hasta = ? WHERE negocio_id = ?", Timestamp(until), business)
+        id
+    }.also { planTouched(business) }
 
     /** Resuelve un pago pendiente. Devuelve false si ya estaba resuelto (dos clics o dos avisos del banco). */
     fun resolvePayment(id: Long, approved: Boolean, note: String, until: Long?): Boolean =
@@ -501,7 +524,7 @@ class ControlStore(
         c.u("UPDATE restablecimiento SET usado = TRUE WHERE cuenta_id = ? AND NOT usado", accountId)
     }
 
-    fun setSuspended(businessId: Long, suspended: Boolean) = u("UPDATE negocio SET suspendido = ? WHERE id = ?", suspended, businessId)
+    fun setSuspended(businessId: Long, suspended: Boolean) = u("UPDATE negocio SET suspendido = ? WHERE id = ?", suspended, businessId).also { planTouched(businessId) }
 
     fun subscription(businessId: Long): Subscription? = cached("suscripcion:$businessId") { loadSubscription(businessId) }
 
@@ -510,10 +533,10 @@ class ControlStore(
             Subscription(it.getString(1), it.getTimestamp(2)?.time, it.getTimestamp(3)?.time, it.getString(4))
         }.firstOrNull()
 
-    fun setPlan(businessId: Long, planId: String) = u("UPDATE suscripcion SET plan_id = ? WHERE negocio_id = ?", planId, businessId)
-    fun setPaidUntil(businessId: Long, until: Long) = u("UPDATE suscripcion SET pagado_hasta = ? WHERE negocio_id = ?", Timestamp(until), businessId)
+    fun setPlan(businessId: Long, planId: String) = u("UPDATE suscripcion SET plan_id = ? WHERE negocio_id = ?", planId, businessId).also { planTouched(businessId) }
+    fun setPaidUntil(businessId: Long, until: Long) = u("UPDATE suscripcion SET pagado_hasta = ? WHERE negocio_id = ?", Timestamp(until), businessId).also { planTouched(businessId) }
     fun extendTrial(businessId: Long, days: Int) =
-        u("UPDATE suscripcion SET prueba_hasta = GREATEST(COALESCE(prueba_hasta, now()), now()) + make_interval(days => ?) WHERE negocio_id = ?", days, businessId)
+        u("UPDATE suscripcion SET prueba_hasta = GREATEST(COALESCE(prueba_hasta, now()), now()) + make_interval(days => ?) WHERE negocio_id = ?", days, businessId).also { planTouched(businessId) }
 
     fun extraModules(businessId: Long): List<String> = cached("extras:$businessId") { loadExtraModules(businessId) }
 
@@ -521,13 +544,13 @@ class ControlStore(
         q("SELECT modulo FROM modulo_extra WHERE negocio_id = ? AND (hasta IS NULL OR hasta > now()) ORDER BY modulo", businessId) { it.getString(1) }
 
     fun addExtraModule(businessId: Long, module: String, monthly: Long) =
-        u("INSERT INTO modulo_extra(negocio_id, modulo, precio_mensual) VALUES (?, ?, ?) ON CONFLICT (negocio_id, modulo) DO UPDATE SET hasta = NULL, precio_mensual = EXCLUDED.precio_mensual", businessId, module, monthly)
+        u("INSERT INTO modulo_extra(negocio_id, modulo, precio_mensual) VALUES (?, ?, ?) ON CONFLICT (negocio_id, modulo) DO UPDATE SET hasta = NULL, precio_mensual = EXCLUDED.precio_mensual", businessId, module, monthly).also { planTouched(businessId) }
 
     /** Precio mensual de cada módulo extra activo (centavos). */
     fun extraPrices(businessId: Long): Map<String, Long> =
         q("SELECT modulo, precio_mensual FROM modulo_extra WHERE negocio_id = ? AND (hasta IS NULL OR hasta > now())", businessId) { it.getString(1) to it.getLong(2) }.toMap()
 
-    fun removeExtraModule(businessId: Long, module: String) = u("UPDATE modulo_extra SET hasta = now() WHERE negocio_id = ? AND modulo = ?", businessId, module)
+    fun removeExtraModule(businessId: Long, module: String) = u("UPDATE modulo_extra SET hasta = now() WHERE negocio_id = ? AND modulo = ?", businessId, module).also { planTouched(businessId) }
 
     // ---------- Equipos ----------
 

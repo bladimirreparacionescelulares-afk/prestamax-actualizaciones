@@ -81,9 +81,45 @@ class CloudClient(
     private val _status = MutableStateFlow(NetStatus(LinkState.CONNECTING))
     val status: StateFlow<NetStatus> = _status
 
-    /** Plan, módulos y estado del pago del negocio (se actualiza con cada ficha). */
+    /**
+     * Plan, módulos y estado del pago del negocio. Se pone al día con cada ficha, con los cambios de la nube (cada vez que
+     * llegan, o enseguida si se aprueba un pago) y al abrir Pagar tu plan.
+     */
     private val _plan = MutableStateFlow<Entitlements?>(repo.metaGet("cloud.plan")?.let { runCatching { json.decodeFromString(Entitlements.serializer(), it) }.getOrNull() })
     val plan: StateFlow<Entitlements?> = _plan
+
+    /**
+     * El plan acaba de quedar al día (se aprobó el pago con la app abierta): hasta cuándo quedó pagado. Inicio lo dice en
+     * verde ("¡Pago recibido!") en vez del aviso rojo; se quita solo a los [PAID_NOTICE_MS] o al tocarlo. null = no hay aviso.
+     */
+    private val _paidNotice = MutableStateFlow<Long?>(null)
+    val paidNotice: StateFlow<Long?> = _paidNotice
+    private var paidNoticeJob: Job? = null
+
+    fun dismissPaidNotice() { paidNoticeJob?.cancel(); _paidNotice.value = null }
+
+    /** El número del plan que dio la nube con los últimos cambios (null: un servidor de antes, que no lo manda). */
+    @Volatile private var planRev: Long? = null
+
+    private fun notePlan(resp: ApiResponse) {
+        val e = resp.entitlements ?: return
+        planRev = resp.planRev
+        notePlan(e)
+    }
+
+    /** El plan que mandó la nube: si cambió, se guarda (también en el equipo, para abrir sin internet) y se avisa del pago. */
+    fun notePlan(e: Entitlements?) {
+        if (e == null) return
+        val old = _plan.value
+        if (e == old) return
+        _plan.value = e
+        repo.metaPut("cloud.plan", json.encodeToString(Entitlements.serializer(), e))
+        if (old != null && paidJustNow(old, e, Time.now())) {
+            paidNoticeJob?.cancel()
+            _paidNotice.value = e.until ?: 0L
+            paidNoticeJob = scope.launch { delay(PAID_NOTICE_MS); _paidNotice.value = null }
+        }
+    }
 
     /**
      * Versión mínima obligatoria que pide la nube (llega con los cambios). Se guarda en el equipo para seguir
@@ -143,8 +179,10 @@ class CloudClient(
                     while (isActive) {
                         // Espera cambios de la nube (responde en cuanto hay algo nuevo, o a los 25 s).
                         val since = lastSeq
-                        val resp = json.decodeFromString(ApiResponse.serializer(), send("GET", "/v1/cambios?desde=$since&esperar=1", null, timeoutMs = 35_000, watch = false, holder = Watch().also { poll = it }))
+                        val rev = planRev?.let { "&plan=$it" }.orEmpty()
+                        val resp = json.decodeFromString(ApiResponse.serializer(), send("GET", "/v1/cambios?desde=$since&esperar=1$rev", null, timeoutMs = 35_000, watch = false, holder = Watch().also { poll = it }))
                         noteRequired(resp.required)
+                        notePlan(resp)
                         if (apply(resp, since) || resp.more) pull()
                         setOnline()
                         if (repo.pendingSales.value > 0) flushOrHold()
@@ -254,8 +292,7 @@ class CloudClient(
         }
         deviceToken = r.token
         deviceTokenExp = r.expires
-        _plan.value = r.entitlements
-        repo.metaPut("cloud.plan", json.encodeToString(Entitlements.serializer(), r.entitlements))
+        notePlan(r.entitlements)
         repo.metaPut("cloud.deviceName", r.deviceName)
         // La sucursal de este equipo la decide el dueño en la nube.
         if (repo.metaGet("branchId") != r.branchId.toString()) repo.metaPut("branchId", r.branchId.toString())
@@ -335,6 +372,7 @@ class CloudClient(
             if (since == 0L) recent = true
             val resp = get("/v1/cambios?desde=$since" + if (recent) "&reciente=1" else "", ApiResponse.serializer())
             noteRequired(resp.required)
+            notePlan(resp)
             val again = apply(resp, since)
             if (!again && !resp.more) break
         }
@@ -588,7 +626,7 @@ class CloudClient(
     }
 
     /** Plan, montos, formas de pago y pagos del negocio (2.8). */
-    suspend fun billing(): BillingView = get("/v1/cobro", BillingView.serializer())
+    suspend fun billing(): BillingView = get("/v1/cobro", BillingView.serializer()).also { notePlan(it.entitlements) }
 
     /** Pago por transferencia con la foto del comprobante: queda en revisión. */
     /** Pagar el plan en línea (tarjeta o PayPal): devuelve la página que se abre en el navegador. */
@@ -736,6 +774,22 @@ class CloudClient(
         const val PROBE_MS = 2_500
         /** Espera máxima para encontrar la dirección del servidor. */
         const val DNS_MS = 4_000L
+
+        /** Cuánto se queda el aviso verde "¡Pago recibido!" en Inicio (también se quita al tocarlo). */
+        const val PAID_NOTICE_MS = 10 * 60_000L
+
+        /**
+         * ¿Se acaba de pagar? El plan pasó a "al día" con una fecha pagada más tarde, y antes se veía un aviso: vencido, en
+         * días de gracia, o la prueba o lo pagado a 7 días o menos de terminar. Cambiar de plan o sumar módulos no cuenta.
+         */
+        fun paidJustNow(old: Entitlements, new: Entitlements, now: Long): Boolean {
+            if (new.state != "ACTIVE" || (new.until ?: 0) <= (old.until ?: 0)) return false
+            return when (old.state) {
+                "GRACE", "READ_ONLY" -> true
+                "TRIAL", "ACTIVE" -> (old.until ?: Long.MAX_VALUE) - now <= 7 * 86_400_000L
+                else -> false
+            }
+        }
 
         private val dns = Executors.newCachedThreadPool { r -> Thread(r, "vitrina-dns").apply { isDaemon = true } }
 

@@ -19,6 +19,7 @@ fecha = Diciembre 2026
 - 1.8-areas-del-negocio.md
 - 1.9-pantalla-tactil-y-teclado.md
 - 1.10-carnet-de-permisos.md
+- 1.11-mi-plan-y-pagar.md
 
 2 | #e0612f | Vender y cobrar | carrito, pago combinado, tickets
 - 2.1-vender.md

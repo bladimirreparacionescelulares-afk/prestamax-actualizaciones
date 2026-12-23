@@ -122,7 +122,8 @@ internal class AdminFiscal(val on: Boolean, val env: String, val pending: Int, v
 @Serializable data class PlanModule(val module: String, val include: Boolean)
 /** Un módulo para el editor de planes del panel: clave, nombre y si va siempre (no se puede quitar). */
 @Serializable data class PlanChange(val plan: String)
-@Serializable data class PaidUntil(val until: Long)
+/** El panel registra un pago: hasta cuándo queda pagado, cuántos meses y cuánto (months 0 = solo la fecha, como antes). */
+@Serializable data class PaidUntil(val until: Long, val months: Int = 0, val amount: Long = 0)
 @Serializable data class TrialDays(val days: Int)
 @Serializable data class Suspend(val suspended: Boolean)
 @Serializable data class ModuleChange(val module: String, val add: Boolean, val monthly: Long = 0)
@@ -1091,9 +1092,16 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val since = call.request.queryParameters["desde"]?.toLongOrNull() ?: 0
                 // Pedidos que pasaron su hora: se vencen antes de mandar los cambios (la caja lo ve al momento).
                 s.orderExpiry.touch(ctx.claims.business, repo)
-                if (call.request.queryParameters["esperar"] == "1" && repo.maxSeq() <= since && !s.stopping.value) {
-                    // Espera sin ocupar ningún hilo (se suspende) hasta un cambio, 25 s o que el servidor se apague.
-                    withTimeoutOrNull(25_000) { kotlinx.coroutines.flow.combine(repo.changeSignal, s.stopping) { seq, stop -> seq > since || stop }.first { it } }
+                // El número del plan que tiene el equipo (&plan=N): si el plan cambió desde entonces, se responde sin esperar.
+                val plan = s.control.planRevision(ctx.claims.business)
+                val rev = plan.value
+                val known = call.request.queryParameters["plan"]?.toLongOrNull()
+                if (call.request.queryParameters["esperar"] == "1" && repo.maxSeq() <= since && !s.stopping.value && (known == null || known == rev)) {
+                    // Espera sin ocupar ningún hilo (se suspende) hasta un cambio, un cambio del plan (un pago aprobado), 25 s
+                    // o que el servidor se apague.
+                    withTimeoutOrNull(25_000) {
+                        kotlinx.coroutines.flow.combine(repo.changeSignal, s.stopping, plan) { seq, stop, r -> seq > since || stop || r != rev }.first { it }
+                    }
                 }
                 val limit = 400L
                 // Primera descarga de un equipo: sin el historial viejo (2.7f). Lo pide después, al abrirlo.
@@ -1104,7 +1112,12 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                     val u = repo.db.appUserQueries.selectById(m).executeAsOneOrNull()
                     MemberPrivacy.filter(page.changes, m, personal = u != null && Rules.can(u, com.vitrinapos.data.Permission.PERSONAL_DEBTS))
                 } ?: page.changes
-                call.respond(ApiResponse(epoch = s.epoch(repo), last = page.last, more = page.more, changes = changes, result = JsonNull, required = s.minVersionInfo()))
+                // El plan como está ahora (sale de lo guardado en memoria: no cuesta nada): el equipo lo ve al momento. El número
+                // se lee antes que el plan: si cambia entre los dos, la próxima espera responde enseguida.
+                val planRev = plan.value
+                val ent = runCatching { s.entitlements(ctx.claims.business) }.getOrNull()
+                call.respond(ApiResponse(epoch = s.epoch(repo), last = page.last, more = page.more, changes = changes, result = JsonNull, required = s.minVersionInfo(),
+                    entitlements = ent, planRev = planRev))
             }
             post("/errores") {
                 // Errores con los que se cerró la app en este equipo (2.7g · D3); los manda al volver a abrirla.
@@ -1485,7 +1498,9 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             post("/negocios/{id}/pagado") {
                 s.requireAdmin(call)
                 val id = call.parameters["id"]!!.toLong(); val r = call.receive<PaidUntil>()
-                s.control.setPaidUntil(id, r.until); s.control.adminLog("Registró un pago", "negocio $id hasta ${r.until}")
+                if (r.months > 0) s.control.registerPayment(id, s.entitlements(id).plan, r.months, r.amount.coerceAtLeast(0), r.until)
+                else s.control.setPaidUntil(id, r.until)
+                s.control.adminLog("Registró un pago", "negocio $id hasta ${r.until}" + if (r.months > 0) " · ${r.months} meses" else "")
                 call.respond(s.entitlements(id))
             }
             post("/negocios/{id}/prueba") {

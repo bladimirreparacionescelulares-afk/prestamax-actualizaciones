@@ -173,6 +173,8 @@ data class BillingView(
     val autoAvailable: Boolean = false,
     /** Cómo se cambia la tarjeta: "sin-cobro" (se guarda sin cobrar nada) o "proximo-pago" (se guarda en el próximo pago). */
     val cardChange: String = "",
+    /** El plan como está ahora (para que el equipo se ponga al día al abrir Pagar tu plan). null en un servidor de antes. */
+    val entitlements: Entitlements? = null,
 )
 
 /**
