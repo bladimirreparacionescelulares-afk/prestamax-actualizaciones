@@ -15,7 +15,10 @@ object QuotePdf {
     fun quoteCode(number: Long) = "COT-" + number.toString().padStart(4, '0')
 
     fun doc(s: AppSettings, quote: Quote, items: List<QuoteItem>, client: Client?): DocPdf.Doc {
-        val rows = items.map { DocPdf.Row(it.code, it.name, it.qty, it.price, (it.qty * it.price).roundToLong(), exempt = it.taxable == 0L, rate = SalePdf.rateOf(s, it.taxable, it.taxRate)) }
+        // Venta al por mayor (86): "(mayor) · detalle 50.00" en las líneas que bajaron.
+        val rows = items.map { DocPdf.Row(it.code, it.name + if (it.wholesale > 0 && it.retailPrice > it.price) "  (mayor)  ·  detalle ${Money.plain(it.retailPrice)}" else "",
+            it.qty, it.price, (it.qty * it.price).roundToLong(), exempt = it.taxable == 0L, rate = SalePdf.rateOf(s, it.taxable, it.taxRate)) }
+        val saved = items.sumOf { if (it.wholesale > 0 && it.retailPrice > it.price) ((it.retailPrice - it.price) * it.qty).roundToLong() else 0L }
         val byRate = SalePdf.byRate(s, items.map { com.vitrinapos.data.LineInput(it.qty, it.price, it.taxable == 1L, it.taxRate) }, quote.discount, quote.taxIncluded == 1L)
         val exempt = rows.filter { it.exempt }.sumOf { it.amount }
         val validUntil = quote.createdAt + quote.validDays * 86_400_000L
@@ -24,11 +27,12 @@ object QuotePdf {
             "Precios en ${s.currencySymbol.trim()}, ${if (quote.taxIncluded == 1L) "con ${s.taxName} incluido" else "más ${s.taxName}"}.".takeIf { quote.tax > 0 },
             terms.takeIf { it.isNotBlank() },
             "(E) Exento de ${s.taxName}.".takeIf { exempt > 0 },
+            "Ahorra ${Money.plain(saved)} por comprar al por mayor.".takeIf { saved > 0 },
         ).joinToString("\n")
         return DocPdf.Doc(
-            title = "COTIZACIÓN",
+            title = if (quote.wholesale == 1L) "COTIZACIÓN POR MAYOR" else "COTIZACIÓN",
             number = "No. ${quoteCode(quote.number)}",
-            shortTitle = "Cotización ${quoteCode(quote.number)}",
+            shortTitle = (if (quote.wholesale == 1L) "Cotización por mayor " else "Cotización ") + quoteCode(quote.number),
             partyLabel = "PREPARADA PARA",
             partyName = quote.clientName.ifBlank { "Cliente" },
             partyLines = listOfNotNull(

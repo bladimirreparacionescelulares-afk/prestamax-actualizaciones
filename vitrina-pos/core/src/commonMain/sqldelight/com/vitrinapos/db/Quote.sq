@@ -14,7 +14,10 @@ CREATE TABLE quote (
   saleId INTEGER,
   createdAt INTEGER NOT NULL,
   updatedAt INTEGER NOT NULL,
-  userName TEXT NOT NULL DEFAULT ''
+  userName TEXT NOT NULL DEFAULT '',
+  -- Venta al por mayor (86): 1 = cotización por mayor y quién lo dejó (el cliente por mayor, el encargado o vacío).
+  wholesale INTEGER NOT NULL DEFAULT 0,
+  wholesaleBy TEXT NOT NULL DEFAULT ''
 );
 
 -- taxRate: tasa de ITBIS que se usó en la línea (18, 16); NULL = exenta o anterior a la 49 (usa la tasa del negocio).
@@ -28,7 +31,10 @@ CREATE TABLE quoteItem (
   price INTEGER NOT NULL,
   taxable INTEGER NOT NULL,
   imagePath TEXT,
-  taxRate REAL
+  taxRate REAL,
+  -- Venta al por mayor (86): como en saleItem (0 = detalle, 1 = % general, 2 = precio fijo) y el precio de detalle.
+  wholesale INTEGER NOT NULL DEFAULT 0,
+  retailPrice INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX quoteItem_quote ON quoteItem(quoteId);
@@ -60,7 +66,10 @@ lastId:
 SELECT last_insert_rowid();
 
 insertItem:
-INSERT INTO quoteItem(quoteId, productId, name, code, qty, price, taxable, imagePath, taxRate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO quoteItem(quoteId, productId, name, code, qty, price, taxable, imagePath, taxRate, wholesale, retailPrice) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+setWholesale:
+UPDATE quote SET wholesale = ?, wholesaleBy = ? WHERE id = ?;
 
 itemsByQuote:
 SELECT * FROM quoteItem WHERE quoteId = ? ORDER BY id;

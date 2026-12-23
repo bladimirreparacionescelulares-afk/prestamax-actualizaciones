@@ -1384,8 +1384,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             op.id
                         }
                         for (l in op.lines) {
-                            db.quoteQueries.insertItem(quoteId, l.productId, l.name, l.code, l.qty, l.price, if (l.taxable) 1 else 0, l.imagePath, Itbis.used(l.taxable, l.taxRate, settings.value.taxRate))
+                            // Venta al por mayor (86): la línea dice si bajó a por mayor y su precio de detalle.
+                            val w = l.wholesale.takeIf { it in Wholesale.GENERAL_LINE..Wholesale.FIXED_LINE } ?: 0
+                            db.quoteQueries.insertItem(quoteId, l.productId, l.name, l.code, l.qty, l.price, if (l.taxable) 1 else 0, l.imagePath, Itbis.used(l.taxable, l.taxRate, settings.value.taxRate),
+                                w.toLong(), if (w > 0) l.retailPrice.coerceAtLeast(l.price) else 0)
                         }
+                        db.quoteQueries.setWholesale(if (op.wholesale) 1 else 0, if (op.wholesale) op.wholesaleBy.trim().take(60) else "", quoteId)
                         JsonPrimitive(quoteId)
                     }
                     is Op.SetQuoteStatus -> {
@@ -2977,6 +2981,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 db.branchQueries.ensureRow("$id:$opBranch", id, opBranch, stock)
                 if (stock != 0.0) logMove(id, MoveType.INITIAL, stock, note, now, op.user)
                 if (it.packQty != null && it.packQty >= 2) db.productQueries.setPacks(Packs.encode(listOf(packOf(it, it.price ?: 0))), id)
+                // Venta al por mayor (86): las columnas "Por mayor", "Precio por mayor" y "Por mayor desde".
+                if (it.wholesaleMode != null || it.wholesaleMin != null) {
+                    val w = WholesaleInfo(it.wholesaleMode ?: Wholesale.GENERAL, if (it.wholesaleMode == Wholesale.FIXED) it.wholesalePrice ?: 0 else 0,
+                        if (it.wholesaleMode == Wholesale.NONE) 0.0 else it.wholesaleMin ?: 0.0)
+                    if (Wholesale.problem(it.price ?: 0, w) == null) db.productQueries.setWholesale(w.mode.toLong(), w.price, w.min, id)
+                }
                 (areaOf(it.area) ?: category(it.category)?.let { c -> db.categoryQueries.selectAll().executeAsList().firstOrNull { x -> x.id == c }?.areaId })
                     ?.let { a -> db.areaQueries.setProductArea(a, now, id) }
                 undo += ImportUndo(id, created = true)
@@ -3006,14 +3016,18 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val newScale = if (nowWeighed && ProductImport.scaleChange(p, it) != null) freeScale(it, p.id) else null
             // Deja de venderse por peso: se le quita el número (como en su ficha).
             val dropScale = !nowWeighed && Scale.isWeight(p.unit) && p.scaleCode.isNotBlank()
-            val changed = name != p.name || price != p.price || cost != p.cost || cat != p.categoryId || min != p.minStock || taxable != p.taxable || newRate != p.taxRate || newPacks != null || delta != 0.0 || newArea != null ||
+            // Venta al por mayor (86): cómo se vende por mayor, si la fila lo trae (y es válido con el precio que queda).
+            val newWholesale = ProductImport.wholesaleChange(p, it)?.takeIf { w -> Wholesale.problem(price, w) == null }
+            val changed = newWholesale != null || name != p.name || price != p.price || cost != p.cost || cat != p.categoryId || min != p.minStock || taxable != p.taxable || newRate != p.taxRate || newPacks != null || delta != 0.0 || newArea != null ||
                 unit != p.unit || newScale != null
             if (!changed) { if (nowWeighed) weighed += p.id; skipped++; continue }
             val taxChanged = taxable != p.taxable || newRate != p.taxRate
             undo += ImportUndo(p.id, created = false, name = p.name, cost = p.cost, price = p.price, categoryId = p.categoryId, minStock = p.minStock, stockDelta = delta,
                 packs = newPacks?.let { p.packs }, taxable = if (taxChanged) p.taxable else null, taxRate = if (taxChanged) p.taxRate else null,
                 areaChanged = newArea != null, areaId = p.areaId,
-                unit = p.unit.takeIf { unit != p.unit }, scaleCode = p.scaleCode.takeIf { newScale != null || dropScale }, weighQuick = p.weighQuick.takeIf { becameWeighed })
+                unit = p.unit.takeIf { unit != p.unit }, scaleCode = p.scaleCode.takeIf { newScale != null || dropScale }, weighQuick = p.weighQuick.takeIf { becameWeighed },
+                wholesaleMode = p.wholesaleMode.takeIf { newWholesale != null }, wholesalePrice = p.wholesalePrice, wholesaleMin = p.wholesaleMin)
+            newWholesale?.let { w -> db.productQueries.setWholesale(w.mode.toLong(), w.price, w.min, p.id) }
             newArea?.let { a -> db.areaQueries.setProductArea(a, now, p.id) }
             db.productQueries.update(name, p.code, cat, p.supplierId, cost, price, min, unit, taxable, p.trackStock, p.imagePath, p.description, now, p.id)
             if (becameWeighed) db.productQueries.setWeigh(p.weighTare, p.weighMin, 1, p.id)
@@ -4194,6 +4208,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     // Vuelve a venderse por unidad: sin número de báscula (como en su ficha), aunque se le haya puesto después.
                     if (u.scaleCode == null && u.unit != null && !Scale.isWeight(u.unit) && p.scaleCode.isNotBlank()) db.productQueries.setScale("", p.shelfDays, p.id)
                     u.weighQuick?.let { q -> db.productQueries.setWeigh(p.weighTare, p.weighMin, q, p.id) }
+                    u.wholesaleMode?.let { m -> db.productQueries.setWholesale(m, u.wholesalePrice, u.wholesaleMin, p.id) }
                     u.packs?.let { v -> db.productQueries.setPacks(v, p.id) }
                     u.taxable?.let { t -> db.productQueries.setTax(t, u.taxRate, now, p.id) }
                     if (u.areaChanged) db.areaQueries.setProductArea(u.areaId, now, p.id)
@@ -8151,9 +8166,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     suspend fun saleItems(id: Long): List<SaleItem> = withContext(io) { db.saleQueries.itemsBySale(id).executeAsList() }
 
-    /** Venta al por mayor (85): "Por detalle" y "Por mayor" de un periodo (de una sucursal, o de todas con null). */
-    suspend fun wholesaleSplit(from: Long, to: Long, branch: Long? = null): Pair<Wholesale.Part, Wholesale.Part> = withContext(io) {
-        Wholesale.split(db.saleQueries.wholesaleLines(from, to).executeAsList().filter { branch == null || it.branchId == branch }.map {
+    /**
+     * Venta al por mayor (85): "Por detalle" y "Por mayor" de un periodo (de una sucursal, o de todas con null). Con un
+     * [area], solo las líneas de esa área (la del producto al venderlo, como en los demás reportes por área).
+     */
+    suspend fun wholesaleSplit(from: Long, to: Long, branch: Long? = null, area: Long? = null): Pair<Wholesale.Part, Wholesale.Part> = withContext(io) {
+        val s = currentSettings()
+        val areas = if (area != null) db.areaQueries.selectAll().executeAsList() else emptyList()
+        Wholesale.split(db.saleQueries.wholesaleLines(from, to).executeAsList().filter { (branch == null || it.branchId == branch) &&
+            (area == null || Areas.ofLine(it.areaId, s, areas) == area) }.map {
             Wholesale.SoldLine(it.saleId, it.saleWholesale == 1L, it.total, it.tax, it.gross, it.giftPaid, it.qty, it.price, it.cost, it.lineWholesale > 0)
         })
     }
@@ -8181,7 +8202,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     suspend fun saveQuote(
         id: Long?, client: Client?, clientName: String, lines: List<CartLine>, discount: Long, validDays: Int, notes: String, status: String,
-    ): Long = run(Op.SaveQuote(id, client?.id, clientName, lines, discount, validDays, notes, status, userName)).asId()
+        wholesale: Boolean = false, wholesaleBy: String = "",
+    ): Long = run(Op.SaveQuote(id, client?.id, clientName, lines, discount, validDays, notes, status, userName, wholesale, wholesaleBy)).asId()
 
     suspend fun setQuoteStatus(id: Long, status: String) { run(Op.SetQuoteStatus(id, status)) }
 
@@ -8201,6 +8223,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 productId = p?.id, name = qi.name, code = qi.code, qty = qi.qty, price = qi.price,
                 cost = Math.round((p?.cost ?: 0) * (k?.qty ?: 1.0)), taxable = qi.taxable == 1L, imagePath = p?.imagePath ?: qi.imagePath,
                 trackStock = p?.trackStock == 1L, taxRate = qi.taxRate, packQty = k?.qty ?: 1.0,
+                // Venta al por mayor (86): la línea sigue por mayor (con su precio de detalle para volver si se quita).
+                wholesale = qi.wholesale.toInt(), retailPrice = qi.retailPrice,
             )
         }
     }

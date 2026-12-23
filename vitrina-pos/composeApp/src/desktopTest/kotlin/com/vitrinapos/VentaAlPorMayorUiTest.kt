@@ -29,6 +29,7 @@ import com.vitrinapos.data.ProductDraft
 import com.vitrinapos.data.Roles
 import com.vitrinapos.data.Wholesale
 import com.vitrinapos.data.WholesaleInfo
+import com.vitrinapos.data.saveDelivery
 import com.vitrinapos.platform.DesktopPlatform
 import com.vitrinapos.print.Ticket
 import com.vitrinapos.ui.ScanWedge
@@ -60,7 +61,7 @@ class VentaAlPorMayorUiTest {
             r.saveSettings(r.settings.value.copy(
                 businessName = "Colmado La Esquina", businessType = BusinessType.COLMADO.name, onboarded = true, currencySymbol = "RD$", requireCash = false,
                 modTaller = false, modImei = false, modVariants = false, taxRate = 18.0, pricesIncludeTax = true, taxId = "131000002", phone = "809-555-0000",
-                wholesaleOn = on, wholesalePct = 10, wholesaleRound = 1,
+                wholesaleOn = on, wholesalePct = 10, wholesaleRound = 1, modQuotes = true, modDelivery = true,
             ))
             r.metaPut("deviceName", "Caja 1")
             r.saveUser(null, "Bladimir", "2468", Roles.ADMIN, true)
@@ -315,6 +316,72 @@ class VentaAlPorMayorUiTest {
         r.close()
     }
 
+    /** Cotizaciones por mayor (86): el botón con permiso y con PIN, el cliente por mayor, "desde N", el PDF y convertir en venta. */
+    @Test
+    fun cotizacionPorMayor() = runDesktopComposeUiTest(1280, 1100) {
+        val g = graph("mayor-cotizacion")
+        val r = g.repo
+        val arroz = g.p("Arroz Selecto 5 lb")
+        val q1 = runBlocking { r.saveQuote(null, null, "Juan", listOf(CartLine.of(arroz, 5.0), CartLine.of(g.p("Café Santo Domingo 1 lb"), 2.0)), 0, 15, "", com.vitrinapos.data.QuoteStatus.DRAFT) }
+        val app = start(g) { it.open(Screen.QuoteEditor(q1)) }
+        waitTag("editor-mayor")
+        assertTrue(has(hasText("Precios de detalle")))
+        onNodeWithTag("chip-mayor").performClick(); settle()
+        waitTag("cotizacion-ahorra-mayor")
+        waitText("Ahorra RD$25.00 por comprar al por mayor")
+        waitTag("linea-no-mayor")
+        click("Guardar")
+        until("guardada por mayor") { runBlocking { r.quoteById(q1) }!!.wholesale == 1L }
+        val q = runBlocking { r.quoteById(q1)!! }
+        val items = runBlocking { r.quoteItems(q1) }
+        assertEquals(4_500, items[0].price); assertEquals(1, items[0].wholesale)
+        val doc = com.vitrinapos.pdf.QuotePdf.doc(r.settings.value, q, items, null)
+        assertEquals("COTIZACIÓN POR MAYOR", doc.title)
+        assertTrue(doc.rows[0].name.contains("(mayor)")); assertFalse(doc.rows[1].name.contains("(mayor)"))
+        assertTrue("Ahorra 25.00 por comprar al por mayor." in doc.notes, doc.notes)
+        // Convertir en venta: el carrito sigue por mayor.
+        click("Convertir en venta")
+        until("en el cobro") { app.current == Screen.Checkout }
+        assertTrue(app.cartWholesale); assertEquals(4_500, app.cart[0].price)
+        g.repo.close()
+    }
+
+    @Test
+    fun cotizacionConPinClienteYDesdeN() = runDesktopComposeUiTest(1280, 1100) {
+        val g = graph("mayor-cotizacion-pin")
+        val r = g.repo
+        val arroz = g.p("Arroz Selecto 5 lb")
+        val pepe = g.client("Colmado Don Pepe")
+        val q1 = runBlocking { r.saveQuote(null, null, "Juan", listOf(CartLine.of(arroz, 5.0)), 0, 15, "", com.vitrinapos.data.QuoteStatus.DRAFT) }
+        val q2 = runBlocking { r.saveQuote(null, pepe, pepe.name, listOf(CartLine.of(arroz, 2.0)), 0, 15, "", com.vitrinapos.data.QuoteStatus.DRAFT) }
+        val q3 = runBlocking { r.saveQuote(null, null, "Pedro", listOf(CartLine.of(arroz, 12.0)), 0, 15, "", com.vitrinapos.data.QuoteStatus.DRAFT) }
+        // La vendedora no tiene el permiso: el PIN del encargado.
+        val app = start(g, who = "Ana") { it.open(Screen.QuoteEditor(q1)) }
+        waitTag("editor-mayor")
+        onNodeWithTag("chip-mayor").performClick(); settle()
+        waitTag("mayor-pin")
+        assertTrue(has(hasText("Cotizar al por mayor")))
+        onNodeWithTag("mayor-pin-campo").performTextInput("2468"); settle()
+        onNodeWithTag("mayor-pin-aceptar").performClick(); settle()
+        waitText("Cotización por mayor · lo dejó Bladimir")
+        click("Guardar")
+        until("guardada") { runBlocking { r.quoteById(q1) }!!.wholesaleBy == "Bladimir" }
+        assertEquals(4_500, runBlocking { r.quoteItems(q1) }.single().price)
+        // El cliente por mayor lo enciende solo.
+        app.back(); settle(); app.open(Screen.QuoteEditor(q2)); settle()
+        waitText("Cliente por mayor · RNC 131456782")
+        click("Guardar")
+        until("cliente por mayor") { runBlocking { r.quoteById(q2) }!!.wholesaleBy == Wholesale.BY_CLIENT }
+        assertEquals(4_500, runBlocking { r.quoteItems(q2) }.single().price)
+        // "Desde 12": baja sola esa línea, sin el botón.
+        app.back(); settle(); app.open(Screen.QuoteEditor(q3)); settle()
+        waitTag("linea-mayor")
+        click("Guardar")
+        until("desde 12") { runBlocking { r.quoteItems(q3) }.single().wholesale == 1L }
+        assertEquals(0, runBlocking { r.quoteById(q3) }!!.wholesale)
+        g.repo.close()
+    }
+
     // ---------------- Capturas (como la maqueta: computadora y celular) ----------------
 
     @OptIn(ExperimentalComposeUiApi::class)
@@ -332,7 +399,7 @@ class VentaAlPorMayorUiTest {
     }
 
     /** Las que van en la Guía de uso (2.17). */
-    private val forGuide = setOf("mayor-configuracion-pc", "mayor-ficha-cel", "mayor-cliente-cel", "mayor-vender-pc", "mayor-pin-cel", "mayor-venta-pc")
+    private val forGuide = setOf("mayor-configuracion-pc", "mayor-ficha-cel", "mayor-cliente-cel", "mayor-vender-pc", "mayor-pin-cel", "mayor-venta-pc", "mayor-cotizacion-cel")
 
     private fun shoot(g: AppGraph, name: String, celH: Int = 892, setup: (AppState, Boolean) -> Unit) {
         val app = @Composable { phone: Boolean -> App(g) { a -> a.repo.currentUser.value = user(g, "Bladimir"); setup(a, phone) } }
@@ -378,6 +445,13 @@ class VentaAlPorMayorUiTest {
         WholesalePreview.bulkDialog = true
         try { shoot(g, "mayor-varios", 1100) { a, _ -> a.clearCart(); a.selectTab(Screen.More); a.open(Screen.WholesaleSettings) } }
         finally { WholesalePreview.bulkDialog = false }
+        // La cotización por mayor y el pedido a domicilio por mayor.
+        val qid = runBlocking { r.saveQuote(null, pepe, pepe.name, Wholesale.reprice(sample, byId, c, true, "RD$", regroup = false), 0, 15, "", com.vitrinapos.data.QuoteStatus.SENT,
+            wholesale = true, wholesaleBy = Wholesale.BY_CLIENT) }
+        shoot(g, "mayor-cotizacion", 1500) { a, _ -> a.clearCart(); a.selectTab(Screen.More); a.open(Screen.QuoteEditor(qid)) }
+        val did = runBlocking { r.saveDelivery(com.vitrinapos.data.Op.SaveDelivery(null, "u-shot", pepe.id, "", address = "Calle Duarte #45, Villa Mella",
+            lines = Wholesale.reprice(sample.take(3), byId, c, true, "RD$", regroup = false), wholesale = true)) }
+        shoot(g, "mayor-domicilio", 1500) { a, _ -> a.clearCart(); a.selectTab(Screen.More); a.open(Screen.DeliveryForm(did)) }
         // El ticket de la venta (pantalla de la venta).
         val last = r.db.saleQueries.selectRecent(5).executeAsList().first { it.wholesale == 1L }
         shoot(g, "mayor-venta", 1400) { a, _ -> a.clearCart(); a.selectTab(Screen.More); a.open(Screen.SaleDetail(last.id)) }

@@ -30,6 +30,12 @@ enum class ImportField(val label: String, val keys: List<String>) {
     /** Se vende por peso (pesable, a granel): "S"/"N", "Sí"/"No", "X", 1/0. */
     WEIGHED("Se vende por peso", listOf("pesable", "granel", "a granel", "balanza", "por peso", "peso", "pesado", "vende por peso", "se vende por peso", "es pesable",
         "pesable s/n", "pesable (s/n)", "es pesado", "usa balanza", "usa bascula")),
+    /** Venta al por mayor (86): el precio fijo por mayor. Va antes de "Por mayor" ("Precio por mayor" es el precio, no cómo se vende). */
+    WHOLESALE_PRICE("Precio por mayor", listOf("precio por mayor", "precio mayor", "precio al por mayor", "precio mayorista", "p. mayor", "p mayor", "precio fijo por mayor")),
+    /** Venta al por mayor: "Por mayor desde N unidades". */
+    WHOLESALE_MIN("Por mayor desde", listOf("por mayor desde", "mayor desde", "desde (por mayor)", "cantidad por mayor", "minimo por mayor", "mínimo por mayor", "desde cuantas por mayor")),
+    /** Venta al por mayor: cómo se vende por mayor ("general", "fijo" o "no"). */
+    WHOLESALE_MODE("Por mayor", listOf("por mayor", "venta por mayor", "se vende por mayor", "tipo por mayor", "modo por mayor")),
     IGNORE("No importar", emptyList());
 }
 
@@ -70,6 +76,10 @@ data class ImportItem(
     val service: Boolean = false,
     /** Su número en la báscula de etiquetas (1 a 9999; "" = no trae). Solo entra si se vende por peso (su unidad es lb, kg u oz). */
     val scaleCode: String = "",
+    /** Venta al por mayor (86): cómo se vende por mayor ([Wholesale.GENERAL], FIXED o NONE; null = no se cambia), el precio fijo y "desde N". */
+    val wholesaleMode: Int? = null,
+    val wholesalePrice: Long? = null,
+    val wholesaleMin: Double? = null,
 )
 
 enum class ImportStatus { NEW, UPDATE, SAME, ERROR }
@@ -88,6 +98,8 @@ data class ImportUndo(
     val areaChanged: Boolean = false, val areaId: Long? = null,
     /** Por peso: la unidad, el número de báscula y "Mostrar en Pesables" de antes (null = la importación no los cambió). */
     val unit: String? = null, val scaleCode: String? = null, val weighQuick: Long? = null,
+    /** Venta al por mayor (86): cómo se vendía por mayor antes (null = la importación no lo cambió). */
+    val wholesaleMode: Long? = null, val wholesalePrice: Long = 0, val wholesaleMin: Double = 0.0,
 )
 
 object ProductImport {
@@ -169,7 +181,16 @@ object ProductImport {
             val taxCell = cell(ImportField.TAXABLE)
             val tax = taxCell.takeIf { it.isNotEmpty() }?.let(::parseTax)
             val e7 = if (taxCell.isNotEmpty() && tax == null) "ITBIS no válido: $taxCell (usa 18, 16 o exento)" else null
-            val err = listOfNotNull(e1, e2, e3, e4, e5, e6, e7).firstOrNull()
+            // Venta al por mayor: "general" / "fijo" / "no"; con precio por mayor y sin decir cómo, es precio fijo.
+            val (wPrice, e8) = money(ImportField.WHOLESALE_PRICE); val (wMin, e9) = qty(ImportField.WHOLESALE_MIN)
+            val modeCell = cell(ImportField.WHOLESALE_MODE)
+            val mode = parseWholesaleMode(modeCell) ?: if (modeCell.isEmpty() && (wPrice ?: 0) > 0) Wholesale.FIXED else null
+            val e10 = when {
+                modeCell.isNotEmpty() && parseWholesaleMode(modeCell) == null -> "Por mayor no válido: $modeCell (usa general, fijo o no)"
+                mode == Wholesale.FIXED && (wPrice ?: 0) <= 0 -> "Falta el precio por mayor (precio fijo)"
+                else -> null
+            }
+            val err = listOfNotNull(e1, e2, e3, e4, e5, e6, e7, e8, e9, e10).firstOrNull()
             // Por peso: "LIBRA", "Lbs" → lb; marcado pesable sin unidad de peso → la unidad elegida; con lb, kg u oz ya es por peso.
             val weighedCell = cell(ImportField.WEIGHED)
             val unit = ImportWeighed.unitFor(cell(ImportField.UNIT), ImportWeighed.parseYes(weighedCell), weighedCell, weightUnit)
@@ -179,6 +200,7 @@ object ProductImport {
                 packPrice = packPrice, packCode = cell(ImportField.PACK_CODE).removeSuffix(".0"),
                 taxable = tax?.first, taxRate = tax?.second, area = cell(ImportField.AREA).take(40),
                 scaleCode = ImportWeighed.scaleNumber(cell(ImportField.SCALE_CODE))?.toString().orEmpty(),
+                wholesaleMode = mode, wholesalePrice = wPrice?.takeIf { mode == Wholesale.FIXED }, wholesaleMin = wMin,
             ) to err
         }
 
@@ -225,6 +247,9 @@ object ProductImport {
             if (it.area.isNotBlank() && areaNames != null && areaNames.none { a -> a.equals(it.area.trim(), true) })
                 return@mapIndexedNotNull bad("El área ${it.area.trim()} no existe: créala en Configuración → Áreas del negocio")
             val p = match(it, products, byCode, byName)
+            // Venta al por mayor (86): el precio fijo por mayor tiene que quedar debajo del precio.
+            if (it.wholesaleMode == Wholesale.FIXED) Wholesale.problem(it.price?.takeIf { v -> v > 0 } ?: p?.price ?: 0, WholesaleInfo(Wholesale.FIXED, it.wholesalePrice ?: 0))
+                ?.let { return@mapIndexedNotNull bad(it) }
             if (p == null) {
                 if (it.name.isBlank()) return@mapIndexedNotNull bad(NO_NAME)
                 if ((it.price ?: 0) <= 0 && policy != ImportPolicy.TEMPLATE) return@mapIndexedNotNull bad(NO_PRICE)
@@ -253,7 +278,35 @@ object ProductImport {
         taxChange(p, it, business)?.let { (a, b) -> add("ITBIS ${Itbis.label(a)} → ${Itbis.label(b)}") }
         unitChange(p, it)?.let { (a, b) -> add("Unidad $a → $b") }
         scaleChange(p, it)?.let { (a, b) -> add("Báscula ${a.ifBlank { "sin número" }} → $b") }
+        wholesaleChange(p, it)?.let { add("Por mayor: ${wholesaleLabel(it.mode, it.price, it.min, sym)}") }
     }
+
+    /** Venta al por mayor (86): "general", "fijo" o "no" (también "%", "sí", "precio fijo", "no se vende"). Null si no se entiende o está vacío. */
+    fun parseWholesaleMode(raw: String): Int? = when (norm(raw).replace(Regex("[^a-z%]"), "")) {
+        "general", "%", "%general", "usarel%general", "si", "s", "x", "1", "porcentaje", "normal" -> Wholesale.GENERAL
+        "fijo", "preciofijo", "fija", "f" -> Wholesale.FIXED
+        "no", "n", "0", "nosevende", "nosevendepormayor", "ninguno" -> Wholesale.NONE
+        else -> null
+    }
+
+    /** Lo que sale en el archivo exportado: "general", "fijo" o "no". */
+    fun exportWholesaleMode(p: Product): String = when (p.wholesaleMode.toInt()) { Wholesale.FIXED -> "fijo"; Wholesale.NONE -> "no"; else -> "general" }
+
+    /** Cómo queda por mayor si la fila lo cambia (null = la fila no trae nada de por mayor o es igual). */
+    fun wholesaleChange(p: Product, it: ImportItem): WholesaleInfo? {
+        if (it.wholesaleMode == null && it.wholesaleMin == null) return null
+        val mode = it.wholesaleMode ?: p.wholesaleMode.toInt()
+        val price = if (mode == Wholesale.FIXED) it.wholesalePrice ?: p.wholesalePrice else 0
+        val min = if (mode == Wholesale.NONE) 0.0 else it.wholesaleMin ?: p.wholesaleMin
+        val now = WholesaleInfo(mode, price, min)
+        return now.takeIf { now != WholesaleInfo(p.wholesaleMode.toInt(), if (p.wholesaleMode.toInt() == Wholesale.FIXED) p.wholesalePrice else 0, p.wholesaleMin) }
+    }
+
+    private fun wholesaleLabel(mode: Int, price: Long, min: Double, sym: String): String = when (mode) {
+        Wholesale.FIXED -> "precio fijo ${Money.plain(price).removeSuffix(".00")}"
+        Wholesale.NONE -> "no se vende"
+        else -> "% general"
+    } + (if (mode != Wholesale.NONE && min > 0) " desde ${min.fmtQty()}" else "")
 
     /** La unidad de antes y la nueva, si la fila la cambia ("und" → "lb"). Se compara ya normalizada: "Libras" y "lb" son lo mismo. */
     fun unitChange(p: Product, it: ImportItem): Pair<String, String>? {
@@ -289,6 +342,18 @@ object ProductImport {
 
     /** Con las áreas encendidas, el archivo lleva también la columna "Área". */
     fun exportHeader(areas: Boolean) = if (areas) exportHeader + "Área" else exportHeader
+
+    /** Venta al por mayor (86): las columnas de por mayor, al final (solo con la venta al por mayor encendida). */
+    val wholesaleHeader = listOf("Por mayor", "Precio por mayor", "Por mayor desde")
+
+    fun exportHeader(areas: Boolean, wholesale: Boolean) = exportHeader(areas) + if (wholesale) wholesaleHeader else emptyList()
+
+    /** Las celdas de por mayor de un producto: "general" / "fijo" / "no", el precio fijo y "desde N" (vacío = no). */
+    fun exportWholesale(p: Product, prices: Boolean): List<String> = listOf(
+        exportWholesaleMode(p),
+        if (prices && p.wholesaleMode.toInt() == Wholesale.FIXED && p.wholesalePrice > 0) Money.plain(p.wholesalePrice).replace(",", "") else "",
+        if (p.wholesaleMode.toInt() != Wholesale.NONE && p.wholesaleMin > 0) p.wholesaleMin.fmtQty() else "",
+    )
 
     fun exportRow(p: Product, category: String, prices: Boolean, stock: Boolean, packs: Boolean, business: Double = Itbis.NORMAL, area: String? = null): List<String> {
         fun m(v: Long) = Money.plain(v).replace(",", "")

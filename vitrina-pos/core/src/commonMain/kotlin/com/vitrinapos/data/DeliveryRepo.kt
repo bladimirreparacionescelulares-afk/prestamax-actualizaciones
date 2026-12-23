@@ -67,6 +67,7 @@ internal fun Repository.saveDeliveryLocal(op: Op.SaveDelivery, now: Long): Long 
             courier?.id, courier?.name.orEmpty(), op.userId, by, op.deviceId, now, now)
         val id = db.deliveryQueries.lastId().executeAsOne()
         tagBranch("delivery", id)
+        if (op.wholesale) db.deliveryQueries.setWholesale(1, id)
         return id
     }
     val d = deliveryOrFail(op.id)
@@ -76,6 +77,7 @@ internal fun Repository.saveDeliveryLocal(op: Op.SaveDelivery, now: Long): Long 
     checkShopEdit(d.id, total)
     db.deliveryQueries.edit(op.origin, client?.id, name, phone, address, op.reference.trim().take(160), op.mapLink.trim().take(400), op.zone.trim().take(60), items, weigh,
         op.fee, total, op.pay, op.changeFor, acc, op.payRef.trim().take(40), op.note.trim().take(300), courier?.id, courier?.name.orEmpty(), now, d.id)
+    db.deliveryQueries.setWholesale(if (op.wholesale) 1 else 0, d.id)
     return d.id
 }
 
@@ -181,6 +183,8 @@ internal fun Repository.chargeDeliveryLocal(op: Op.ChargeDelivery, now: Long): L
         Delivery.saleLines(lines, d.fee, d.zone, s.deliveryFeeTaxable), d.clientId, d.clientName, 0, method, if (method == PaymentMethods.CREDIT) 0 else received,
         null, Delivery.saleDevice(d.courierId), d.userId, d.userName.ifBlank { op.user.ifBlank { userName } }, now, offline = true, allowNoStock = true, pays = pays,
         prepaid = listOfNotNull(app?.paymentId), pointsUsed = app?.points ?: 0, pointsPay = app?.pointsMoney ?: 0,
+        // Venta al por mayor (86): el pedido que se tomó por mayor queda como venta por mayor (reportes, ticket, sin puntos).
+        wholesale = d.wholesale == 1L, wholesaleBy = if (d.wholesale == 1L) "Pedido a domicilio #${d.number}" else "",
     )
     val saleId = insertDeliverySale(sale)
     val row = db.saleQueries.selectById(saleId).executeAsOne()

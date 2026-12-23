@@ -190,7 +190,7 @@ UPDATE sale SET wholesale = ? WHERE id = ?;
 -- Venta al por mayor (85): las líneas de las ventas de un periodo, para "Por detalle" y "Por mayor" en Reportes.
 wholesaleLines:
 SELECT s.id AS saleId, s.branchId, s.wholesale AS saleWholesale, s.total, s.tax, s.gross, s.giftPaid,
-       i.qty, i.price, i.cost, i.wholesale AS lineWholesale
+       i.qty, i.price, i.cost, i.wholesale AS lineWholesale, i.areaId
 FROM saleItem i JOIN sale s ON s.id = i.saleId
 WHERE s.createdAt >= ? AND s.createdAt < ? AND s.status = 'OK';
 

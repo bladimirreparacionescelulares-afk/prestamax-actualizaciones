@@ -57,7 +57,9 @@ CREATE TABLE delivery (
   deviceId TEXT NOT NULL DEFAULT '',
   branchId INTEGER NOT NULL DEFAULT 1,
   createdAt INTEGER NOT NULL,
-  updatedAt INTEGER NOT NULL
+  updatedAt INTEGER NOT NULL,
+  -- Venta al por mayor (86): 1 = el pedido se tomó por mayor (su venta queda como venta por mayor).
+  wholesale INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX delivery_status ON delivery(status);
 CREATE INDEX delivery_courier ON delivery(courierId);
@@ -190,3 +192,6 @@ INSERT INTO courier(userId, fee, byZone, canCard, canCredit, shareLocation, crea
 
 courierUpdate:
 UPDATE courier SET fee = ?, byZone = ?, canCard = ?, canCredit = ?, shareLocation = ?, updatedAt = ? WHERE userId = ?;
+
+setWholesale:
+UPDATE delivery SET wholesale = ? WHERE id = ?;

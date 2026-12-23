@@ -46,14 +46,14 @@ class PdfDocsTest {
             "Mica privacidad iPhone 13", "Servicio de diagnóstico", "Forro MagSafe iPhone 13 transparente", "Memoria microSD 128 GB")
         val items = List(60) { i ->
             QuoteItem(i.toLong(), 1, null, names[i % names.size], "COD-${100 + i}", (1 + i * 7 % 5).toDouble(), listOf(450000L, 95000L, 145000L, 30000L)[i % 4],
-                if (i % names.size == 5) 0 else 1, null, null)
+                if (i % names.size == 5) 0 else 1, null, null, 0, 0)
         }
         val gross = items.sumOf { Math.round(it.qty * it.price) }
         val discount = 150000L
         val exempt = items.filter { it.taxable == 0L }.sumOf { Math.round(it.qty * it.price) }
         val total = gross - discount
         val tax = Math.round((total - exempt * total.toDouble() / gross) * 18 / 118)
-        val q = Quote(1, 42, null, "Comercial Tecnológica del Este SRL", gross, discount, tax, total, 1, 15, "", "BORRADOR", null, 1_795_000_000_000, 1_795_000_000_000, "María Pérez")
+        val q = Quote(1, 42, null, "Comercial Tecnológica del Este SRL", gross, discount, tax, total, 1, 15, "", "BORRADOR", null, 1_795_000_000_000, 1_795_000_000_000, "María Pérez", 0, "")
         val logo = System.getProperty("logo")?.let(::File)
         val file = File(dir, "cot.pdf")
         platform.writePdf(file) { c -> QuotePdf.draw(c, s, q, items, null, logo) }

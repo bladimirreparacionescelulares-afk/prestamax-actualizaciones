@@ -758,6 +758,8 @@ fun DeliveryFormScreen(id: Long?) {
     var edit by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
     val uid = remember { UUID.randomUUID().toString() }
+    // Venta al por mayor (86): el pedido por mayor, igual que el carrito (su venta queda como venta por mayor).
+    val wholesale = rememberWholesaleEdit(existing?.wholesale == 1L)
     val client = clients.firstOrNull { it.id == clientId }
     val zones = Delivery.zones(s.deliveryZones)
     val total = Delivery.total(lines, fee ?: 0, zone, s)
@@ -819,12 +821,14 @@ fun DeliveryFormScreen(id: Long?) {
             // Productos.
             AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
                 Text("Productos", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(vertical = 4.dp))
+                if (s.wholesaleOn) WholesaleEditBar(app, wholesale, client, lines, what = "pedido", pinTitle = "Vender al por mayor")
                 lines.forEachIndexed { i, l ->
                     Row(Modifier.fillMaxWidth().clickable { edit = i }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(l.qty.fmtQty(), fontWeight = FontWeight.Bold, color = ex.muted, modifier = Modifier.width(46.dp))
                         Column(Modifier.weight(1f)) {
                             Text(l.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             if (i in weigh) Text("se pesa al preparar · aprox.", fontSize = 12.sp, color = ex.muted)
+                            WholesaleLineTag(app, l, wholesale.on)
                         }
                         Text((if (i in weigh) "~" else "") + Money.plain(Math.round(l.qty * l.price)), fontWeight = FontWeight.Bold)
                     }
@@ -881,7 +885,7 @@ fun DeliveryFormScreen(id: Long?) {
                                 id = existing?.id, uid = uid, clientId = clientId, clientName = client?.name ?: name, phone = client?.phone?.ifBlank { phone } ?: phone,
                                 address = address, reference = reference, mapLink = mapLink, zone = zone, lines = lines.toList(), weigh = weigh.toList(), fee = fee ?: 0,
                                 pay = pay, changeFor = if (pay == DeliveryPay.CASH) changeFor ?: 0 else 0, accountId = accountId, payRef = payRef, origin = origin, note = note,
-                                courierId = courierId,
+                                courierId = courierId, wholesale = wholesale.on && app.wholesaleOn(),
                             ))
                         }.onSuccess { newId ->
                             val n = app.repo.deliveryById(newId)?.number

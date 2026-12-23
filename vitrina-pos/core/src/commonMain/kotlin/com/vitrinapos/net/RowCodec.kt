@@ -175,8 +175,10 @@ object RowCodec {
         t(
             "quote", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "gross" to L, "discount" to L, "tax" to L, "total" to L,
             "taxIncluded" to L, "validDays" to L, "notes" to S, "status" to S, "saleId" to L, "createdAt" to L, "updatedAt" to L, "userName" to S,
+            "wholesale" to L, "wholesaleBy" to S,
         ),
-        t("quoteItem", "id" to L, "quoteId" to L, "productId" to L, "name" to S, "code" to S, "qty" to D, "price" to L, "taxable" to L, "imagePath" to S, "taxRate" to D),
+        t("quoteItem", "id" to L, "quoteId" to L, "productId" to L, "name" to S, "code" to S, "qty" to D, "price" to L, "taxable" to L, "imagePath" to S, "taxRate" to D,
+            "wholesale" to L, "retailPrice" to L),
         t("stockMove", "id" to L, "productId" to L, "type" to S, "qty" to D, "note" to S, "createdAt" to L, "userName" to S, "unitCost" to L, "balance" to D, "branchId" to L),
         t(
             "purchase", "id" to L, "number" to L, "supplierId" to L, "supplierName" to S, "supplierRnc" to S, "ncf" to S, "docDate" to L,
@@ -225,7 +227,8 @@ object RowCodec {
             "reference" to S, "mapLink" to S, "zone" to S, "items" to S, "weigh" to S, "fee" to L, "total" to L, "pay" to S, "changeFor" to L, "accountId" to L,
             "payRef" to S, "note" to S, "courierId" to L, "courierName" to S, "preparedBy" to S, "preparedAt" to L, "outAt" to L, "deliveredAt" to L, "method" to S,
             "paid" to L, "received" to L, "cardAuth" to S, "cardLast4" to S, "photo" to S, "saleId" to L, "saleNumber" to L, "returnReason" to S, "returnedAt" to L,
-            "handoverId" to L, "lat" to D, "lng" to D, "locAt" to L, "userId" to L, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
+            "handoverId" to L, "lat" to D, "lng" to D, "locAt" to L, "userId" to L, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L,
+            "wholesale" to L),
         t("deliveryHandover", "id" to L, "courierId" to L, "courierName" to S, "amount" to L, "count" to L, "sessionId" to L, "note" to S, "userName" to S,
             "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
         t("courier", "id" to L, "userId" to L, "fee" to L, "byZone" to L, "canCard" to L, "canCredit" to L, "shareLocation" to L, "createdAt" to L, "updatedAt" to L),

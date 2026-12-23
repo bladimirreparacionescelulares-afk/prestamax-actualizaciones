@@ -395,6 +395,8 @@ sealed class Op {
     data class SaveQuote(
         val id: Long?, val clientId: Long?, val clientName: String, val lines: List<CartLine>,
         val discount: Long, val validDays: Int, val notes: String, val status: String, val user: String,
+        /** Venta al por mayor (86): cotización por mayor y quién lo dejó (como en [RecordSale]); las líneas dicen cuáles bajaron. */
+        val wholesale: Boolean = false, val wholesaleBy: String = "",
     ) : Op()
 
     @Serializable @SerialName("quoteStatus")
@@ -1376,6 +1378,8 @@ sealed class Op {
         val fee: Long = 0, val pay: String = DeliveryPay.CASH, val changeFor: Long = 0, val accountId: Long? = null, val payRef: String = "",
         val origin: String = DeliveryOrigin.WHATSAPP, val note: String = "", val courierId: Long? = null,
         override val userId: Long? = null, override val user: String = "", val deviceId: String = "", val at: Long? = null,
+        /** Venta al por mayor (86): el pedido se tomó por mayor; al entregarlo, su venta queda como venta por mayor. */
+        val wholesale: Boolean = false,
     ) : DeliveryOp()
 
     /** Al preparar: el peso de verdad de lo que se pesa (posición de la línea → cantidad). Cambia el total. */

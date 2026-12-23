@@ -555,10 +555,15 @@ fun WholesaleBadge(modifier: Modifier = Modifier, text: String = "Por mayor") {
 @Composable
 fun WholesaleChip(app: AppState, modifier: Modifier = Modifier) {
     if (!app.wholesaleOn(app.settings)) return
+    WholesaleChipView(app.cartWholesale, modifier) { app.toggleWholesale() }
+}
+
+/** El botón "🏷️ Por mayor" (encendido en azul con borde). Lo usan el carrito, la cotización y el pedido a domicilio. */
+@Composable
+fun WholesaleChipView(on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val (blue, soft) = wholesaleBlue()
-    val on = app.cartWholesale
     Row(modifier.clip(RoundedCornerShape(50)).background(if (on) soft else MaterialTheme.colorScheme.surface)
-        .border(if (on) 2.dp else 1.dp, if (on) blue else AppTheme.extra.line, RoundedCornerShape(50)).clickable(onClickLabel = "Por mayor") { app.toggleWholesale() }
+        .border(if (on) 2.dp else 1.dp, if (on) blue else AppTheme.extra.line, RoundedCornerShape(50)).clickable(onClickLabel = "Por mayor", onClick = onClick)
         .padding(horizontal = 12.dp, vertical = 6.dp).testTag(if (on) "chip-mayor-on" else "chip-mayor"), verticalAlignment = Alignment.CenterVertically) {
         Text("🏷️", fontSize = 13.sp)
         Spacer(Modifier.width(5.dp))
@@ -587,7 +592,7 @@ fun WholesaleCartHeader(app: AppState) {
 /** La etiqueta de una línea: "Por mayor" o "Precio fijo" (azul), o "· no se vende por mayor". */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun WholesaleLineTag(app: AppState, line: CartLine) {
+fun WholesaleLineTag(app: AppState, line: CartLine, wholeSale: Boolean = app.cartWholesale) {
     if (!app.wholesaleOn(app.settings)) return
     val sym = app.settings.currencySymbol
     if (line.wholesale > 0) {
@@ -596,7 +601,7 @@ fun WholesaleLineTag(app: AppState, line: CartLine) {
             Text(m(Math.round(line.retailPrice * line.qty), sym), fontSize = 12.sp, color = AppTheme.extra.muted,
                 style = TextStyle(textDecoration = TextDecoration.LineThrough), maxLines = 1, softWrap = false, modifier = Modifier.align(Alignment.CenterVertically))
         }
-    } else if (app.cartWholesale) {
+    } else if (wholeSale) {
         val p = line.productId?.let { id -> app.repo.products.value.firstOrNull { it.id == id } }
         if (Wholesale.notSold(line, p, true, app.wholesaleCfg(app.settings)))
             Text("No se vende por mayor", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 2.dp).testTag("linea-no-mayor"))
@@ -629,21 +634,27 @@ fun WholesaleTileHint(app: AppState, p: Product, size: androidx.compose.ui.unit.
 @Composable
 fun WholesaleAuthDialog(app: AppState) {
     if (!app.wholesaleAsk) return
+    WholesalePinSheet(app, onDismiss = { app.wholesaleAsk = false }) { app.wholesaleAuthorized(it) }
+}
+
+/** La ventana del PIN del encargado (con el permiso "Vender al por mayor"). [title]: "Vender al por mayor" o "Cotizar al por mayor". */
+@Composable
+fun WholesalePinSheet(app: AppState, title: String = "Vender al por mayor", onDismiss: () -> Unit, onAuthorized: (String) -> Unit) {
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberSafeScope()
-    MayorSheet({ app.wholesaleAsk = false }, "mayor-pin") { _ ->
-        Text("Vender al por mayor", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+    MayorSheet(onDismiss, "mayor-pin") { _ ->
+        Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
         Text("Tú no tienes permiso. Pide a un encargado que ponga su PIN.", fontSize = 14.sp, color = AppTheme.extra.muted, lineHeight = 19.sp)
         TextInput(pin, { pin = it.filter(Char::isDigit).take(8); error = null }, "PIN del encargado", Modifier.fillMaxWidth().testTag("mayor-pin-campo"),
             keyboard = KeyboardType.NumberPassword, visual = PasswordVisualTransformation(), error = error)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = { app.wholesaleAsk = false }, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(12.dp)) { Text("Cancelar", fontWeight = FontWeight.Bold) }
+            OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(12.dp)) { Text("Cancelar", fontWeight = FontWeight.Bold) }
             Button(onClick = {
                 scope.launch {
                     val (r, name) = app.repo.authorizeFor(pin, Permission.WHOLESALE)
                     when (r) {
-                        is com.vitrinapos.data.Repository.PinResult.Ok -> { app.toast("Autorizado por $name"); app.wholesaleAuthorized(name ?: "") }
+                        is com.vitrinapos.data.Repository.PinResult.Ok -> { app.toast("Autorizado por $name"); onAuthorized(name?.ifBlank { null } ?: "Encargado") }
                         is com.vitrinapos.data.Repository.PinResult.Locked -> { error = "Demasiados intentos. Espera unos minutos."; pin = "" }
                         is com.vitrinapos.data.Repository.PinResult.Wrong -> { error = "PIN incorrecto. Quedan ${r.attemptsLeft} intentos."; pin = "" }
                     }
@@ -655,14 +666,90 @@ fun WholesaleAuthDialog(app: AppState) {
     }
 }
 
+// ---------------- Cotizaciones y pedidos a domicilio ----------------
+
+/**
+ * La venta al por mayor fuera del carrito (cotizaciones y pedidos a domicilio, 86): toda la lista por mayor y quién lo dejó.
+ * Funciona igual que el carrito: el botón con su permiso (o el PIN del encargado), el cliente por mayor lo enciende solo y
+ * "desde N" baja solo esa línea. Cada línea queda como se puso (sin repartir en ofertas ni presentaciones).
+ */
+@androidx.compose.runtime.Stable
+class WholesaleEdit internal constructor(private val onState: androidx.compose.runtime.MutableState<Boolean>, private val byState: androidx.compose.runtime.MutableState<String>,
+                                         private val askState: androidx.compose.runtime.MutableState<Boolean>) {
+    var on: Boolean get() = onState.value; set(v) { onState.value = v }
+    var by: String get() = byState.value; set(v) { byState.value = v }
+    internal var ask: Boolean get() = askState.value; set(v) { askState.value = v }
+    /** Carga lo guardado (la cotización o el pedido que se abre). */
+    fun load(on: Boolean, by: String) { this.on = on; this.by = if (on) by else "" }
+}
+
+/** [on]/[by]: con lo que abre (un pedido guardado por mayor). */
+@Composable
+fun rememberWholesaleEdit(on: Boolean = false, by: String = ""): WholesaleEdit = remember {
+    WholesaleEdit(mutableStateOf(on), mutableStateOf(if (on) by else ""), mutableStateOf(false))
+}
+
+/**
+ * La fila "🏷️ Por mayor" de una cotización o un pedido a domicilio, y lo que hace sola: pone o quita los precios por mayor
+ * de [lines] cada vez que cambian, sigue al cliente por mayor y pide el PIN si hace falta. Sin la venta al por mayor
+ * encendida no se ve ni cambia nada. [enabled] = false (una cotización ya vendida): solo se ve.
+ */
+@Composable
+fun WholesaleEditBar(app: AppState, edit: WholesaleEdit, client: com.vitrinapos.db.Client?, lines: androidx.compose.runtime.snapshots.SnapshotStateList<CartLine>,
+                     what: String = "cotización", enabled: Boolean = true, pinTitle: String = "Cotizar al por mayor") {
+    val s = app.settings
+    if (!s.wholesaleOn) return
+    // El cliente por mayor lo enciende solo (sin permiso: el dueño lo marcó); al cambiarlo por otro, se apaga.
+    var seen by remember { mutableStateOf<Pair<Long?, Boolean>?>(null) }
+    androidx.compose.runtime.LaunchedEffect(client?.id, client?.wholesale) {
+        val key = client?.id to (client?.wholesale == 1L)
+        val first = seen == null
+        seen = key
+        if (!enabled) return@LaunchedEffect
+        if (client?.wholesale == 1L) { edit.on = true; edit.by = Wholesale.BY_CLIENT }
+        else if (!first && edit.by == Wholesale.BY_CLIENT) { edit.on = false; edit.by = "" }
+    }
+    // Los precios: lo mismo que hace el carrito, sin repartir las sueltas.
+    androidx.compose.runtime.LaunchedEffect(lines, edit, enabled) {
+        if (!enabled) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { lines.toList() to edit.on }.collect { (now, on) ->
+            val cfg = app.wholesaleCfg()
+            val next = Wholesale.reprice(now, app.repo.products.value.associateBy { it.id }, cfg, on, app.settingsNow.currencySymbol, regroup = false)
+            if (next !== now && lines.toList() == now) {
+                if (next.size == now.size) next.forEachIndexed { i, l -> if (lines[i] != l) lines[i] = l } else { lines.clear(); lines.addAll(next) }
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth().testTag("editor-mayor"), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(when {
+                client?.wholesale == 1L && edit.on -> listOfNotNull("Cliente por mayor", client.docId.takeIf { it.isNotBlank() }?.let { "RNC $it" }).joinToString(" · ")
+                edit.on && edit.by.isNotBlank() && edit.by != Wholesale.BY_CLIENT -> "${what.replaceFirstChar { it.uppercase() }} por mayor · lo dejó ${edit.by}"
+                edit.on -> "${what.replaceFirstChar { it.uppercase() }} por mayor"
+                lines.any { it.wholesale > 0 } -> "Lo que llega a \"desde N\" baja solo"
+                else -> "Precios de detalle"
+            }, fontSize = 12.5.sp, color = AppTheme.extra.muted, maxLines = 2)
+        }
+        WholesaleChipView(edit.on) {
+            if (!enabled) return@WholesaleChipView
+            when {
+                edit.on -> { edit.on = false; edit.by = "" }
+                app.can(Permission.WHOLESALE) -> { edit.on = true; edit.by = "" }
+                else -> edit.ask = true
+            }
+        }
+    }
+    if (edit.ask) WholesalePinSheet(app, pinTitle, onDismiss = { edit.ask = false }) { who -> edit.ask = false; edit.on = true; edit.by = who }
+}
+
 // ---------------- Reportes ----------------
 
 /** Reportes → Ventas: "Por detalle" y "Por mayor", cada uno con su ganancia (con la venta al por mayor encendida o si hubo). */
 @Composable
-fun WholesaleReportCards(from: Long, to: Long, branch: Long?, refresh: Any?, wide: Boolean) {
+fun WholesaleReportCards(from: Long, to: Long, branch: Long?, refresh: Any?, wide: Boolean, area: Long? = null) {
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
-    val split by androidx.compose.runtime.produceState<Pair<Wholesale.Part, Wholesale.Part>?>(null, from, to, branch, refresh) { value = app.repo.wholesaleSplit(from, to, branch) }
+    val split by androidx.compose.runtime.produceState<Pair<Wholesale.Part, Wholesale.Part>?>(null, from, to, branch, refresh, area) { value = app.repo.wholesaleSplit(from, to, branch, area) }
     val (detail, mayor) = split ?: return
     if (!app.wholesaleOn(app.settings) && mayor.sold == 0L) return
     val profits = app.can(Permission.REPORTS)

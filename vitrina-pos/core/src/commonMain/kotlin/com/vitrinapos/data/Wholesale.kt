@@ -128,7 +128,9 @@ object Wholesale {
      * a repartir para que el cliente pague lo menos. Las líneas con precio cambiado a mano quedan como están. Volver a
      * llamarlo con lo mismo da lo mismo (el carrito lo llama después de cada cambio).
      */
-    fun reprice(lines: List<CartLine>, byId: Map<Long, Product>, c: Config, wholeSale: Boolean, sym: String = "", now: Long = Time.now()): List<CartLine> {
+    fun reprice(lines: List<CartLine>, byId: Map<Long, Product>, c: Config, wholeSale: Boolean, sym: String = "", now: Long = Time.now(),
+                /** Repartir las sueltas en ofertas y presentaciones (el carrito sí; la cotización y el pedido a domicilio no: allá cada línea queda como se puso). */
+                regroup: Boolean = true): List<CartLine> {
         if (!c.on && lines.none { it.wholesale > 0 }) return lines
         val units = HashMap<Long, Double>()
         lines.forEach { l -> if (l.productId != null && handled(l)) units[l.productId] = (units[l.productId] ?: 0.0) + l.units }
@@ -138,7 +140,7 @@ object Wholesale {
             val p = l.productId?.let { byId[it] }
             if (p == null || !handled(l)) { out += l; continue }
             val on = applies(p, units[p.id] ?: 0.0, wholeSale, c)
-            if (Packs.autoSplits(p) && loose(l, p, now)) {
+            if (regroup && Packs.autoSplits(p) && loose(l, p, now)) {
                 if (!split.add(p.id)) continue
                 out += splitLoose(p, lines.filter { handled(it) && loose(it, p, now) }.sumOf { it.units }, on, c, sym, now)
                 continue
@@ -340,6 +342,8 @@ object Wholesale {
         is Op.SaveProduct -> op.draft.wholesale?.let { it.mode != GENERAL || it.min > 0 } == true
         is Op.SaveClient -> op.wholesale == true
         is Op.RecordSale -> op.wholesale || op.lines.any { it.wholesale > 0 }
+        is Op.SaveQuote -> op.wholesale || op.lines.any { it.wholesale > 0 }
+        is Op.SaveDelivery -> op.wholesale || op.lines.any { it.wholesale > 0 }
         else -> false
     }
 

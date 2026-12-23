@@ -210,6 +210,8 @@ object OpRules {
         // Venta al por mayor (85): el botón "Por mayor" pide su permiso (o el PIN de un encargado, o un cliente por mayor).
         if (op is Op.RecordSale && op.wholesale && op.wholesaleBy.isBlank() && !can(user, Permission.WHOLESALE))
             return "No tienes permiso para vender al por mayor (${Permission.WHOLESALE.title})"
+        if (op is Op.SaveQuote && op.wholesale && op.wholesaleBy.isBlank() && !can(user, Permission.WHOLESALE))
+            return "No tienes permiso para cotizar al por mayor (${Permission.WHOLESALE.title})"
         if (op is Op.RecordSale && (op.paymentMethod == PaymentMethods.CREDIT || op.pays.any { it.method == PaymentMethods.CREDIT }) && !can(user, Permission.SELL_CREDIT))
             return "No tienes permiso para vender a crédito"
         return null

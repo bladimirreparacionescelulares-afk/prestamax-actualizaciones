@@ -258,7 +258,9 @@ fun ImportProductsScreen() {
                                     // Plantillas: sin archivo, una lista de productos comunes de su tipo de negocio.
                                     if (app.planHas(com.vitrinapos.data.PlanModules.SCAN)) OutlinedButton(onClick = { app.open(com.vitrinapos.Screen.LoadTemplate()) }, shape = RoundedCornerShape(12.dp)) { Text("Catálogo listo") }
                                 }
-                                Hint("Vitrina reconoce sola las columnas: código, nombre o descripción, costo, precio, existencia, categoría, mínimo, unidad, ITBIS y las presentaciones. Los nombres pueden variar (\"Descripción\", \"P.Venta\", \"Exist.\", \"Depto\"…).")
+                                Hint("Vitrina reconoce sola las columnas: código, nombre o descripción, costo, precio, existencia, categoría, mínimo, unidad, ITBIS y las presentaciones" +
+                                    (if (app.settings.wholesaleOn) ", y la venta al por mayor (\"Por mayor\": general, fijo o no; \"Precio por mayor\" y \"Por mayor desde\")" else "") +
+                                    ". Los nombres pueden variar (\"Descripción\", \"P.Venta\", \"Exist.\", \"Depto\"…).")
                                 if (recent.isNotEmpty()) {
                                     Text("Importaciones de las últimas 24 horas", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
                                     recent.forEach { r ->
@@ -455,8 +457,12 @@ private fun ImportDone(r: com.vitrinapos.data.Repository.ImportResult, wide: Boo
 }
 
 private fun exportTemplate(app: com.vitrinapos.AppState, files: com.vitrinapos.platform.FileExchange) {
-    val rows = listOf(ProductImport.exportHeader, listOf("7460170303012", "Menta Halls", "Dulces", "0.60", "3.00", "1200", "100", "und", "SI", "300", "250.00", "", "2 por 5; 4 por 10"))
-    files.saveAs("Plantilla de productos.xlsx", MIMES_SHEET, { it.write(Sheets.writeXlsx(listOf("Productos" to rows), numeric = setOf(3, 4, 5, 6, 9, 10), widths = templateWidths)) }) { ok -> if (ok) app.toast("Plantilla guardada") }
+    // Venta al por mayor (86): con ella encendida, la plantilla trae también "Por mayor", "Precio por mayor" y "Por mayor desde".
+    val w = app.settingsNow.wholesaleOn
+    val rows = listOf(ProductImport.exportHeader(false, w), listOf("7460170303012", "Menta Halls", "Dulces", "0.60", "3.00", "1200", "100", "und", "SI", "300", "250.00", "", "2 por 5; 4 por 10") +
+        (if (w) listOf("general", "", "100") else emptyList()))
+    files.saveAs("Plantilla de productos.xlsx", MIMES_SHEET, { it.write(Sheets.writeXlsx(listOf("Productos" to rows), numeric = setOf(3, 4, 5, 6, 9, 10) + (if (w) setOf(14, 15) else emptySet()),
+        widths = templateWidths + (if (w) listOf(11, 16, 15) else emptyList()))) }) { ok -> if (ok) app.toast("Plantilla guardada") }
 }
 
 private val templateWidths = listOf(18, 36, 16, 10, 10, 11, 9, 8, 7, 14, 14, 18, 18)
@@ -491,8 +497,11 @@ fun ExportProductsScreen() {
     fun export() {
         // Con las áreas encendidas, la última columna es "Área" (se puede volver a importar).
         val on = app.areasOn()
-        val rows = listOf(ProductImport.exportHeader(on)) + list.map {
-            ProductImport.exportRow(it, catName[it.categoryId].orEmpty(), prices, stock, packs, app.settingsNow.taxRate, area = if (on) app.areaOf(it)?.name.orEmpty() else null)
+        // Venta al por mayor (86): con ella encendida, al final "Por mayor", "Precio por mayor" y "Por mayor desde" (se vuelven a importar).
+        val w = app.settingsNow.wholesaleOn
+        val rows = listOf(ProductImport.exportHeader(on, w)) + list.map {
+            ProductImport.exportRow(it, catName[it.categoryId].orEmpty(), prices, stock, packs, app.settingsNow.taxRate, area = if (on) app.areaOf(it)?.name.orEmpty() else null) +
+                (if (w) ProductImport.exportWholesale(it, prices) else emptyList())
         }
         val day = Time.date(Time.now()).replace("/", "-")
         when (format) {

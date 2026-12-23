@@ -1,5 +1,13 @@
 package com.vitrinapos.ui.screens
 
+import com.vitrinapos.data.Wholesale
+
+import androidx.compose.ui.platform.testTag
+
+import androidx.compose.ui.draw.clip
+
+import androidx.compose.foundation.background
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -186,6 +194,8 @@ fun QuoteEditorScreen(id: Long?, presetClientId: Long?) {
     var editLine by remember { mutableStateOf<Int?>(null) }
     var linkDraft by remember { mutableStateOf<PayLinkDraft?>(null) }
     linkDraft?.let { d -> PayLinkDialog(d) { linkDraft = null } }
+    // Venta al por mayor (86): la cotización por mayor, igual que el carrito.
+    val wholesale = rememberWholesaleEdit()
 
     LaunchedEffect(id) {
         if (id != null) {
@@ -193,7 +203,9 @@ fun QuoteEditorScreen(id: Long?, presetClientId: Long?) {
             number = q.number
             client = q.clientId?.let { app.repo.clientById(it) }
             clientName = q.clientName
-            lines.clear(); lines.addAll(app.repo.quoteToCart(id))
+            val items = app.repo.quoteToCart(id)
+            wholesale.load(q.wholesale == 1L, q.wholesaleBy)
+            lines.clear(); lines.addAll(items)
             discount = q.discount; validDays = q.validDays.toInt(); notes = q.notes; status = q.status; createdAt = q.createdAt
         } else if (presetClientId != null) {
             client = app.repo.clientById(presetClientId)
@@ -204,7 +216,8 @@ fun QuoteEditorScreen(id: Long?, presetClientId: Long?) {
     val sold = status == QuoteStatus.SOLD
 
     suspend fun persist(newStatus: String = status): Long {
-        val saved = app.repo.saveQuote(quoteId, client, clientName.ifBlank { client?.name ?: "Cliente" }, lines.toList(), discount, validDays, notes, newStatus)
+        val saved = app.repo.saveQuote(quoteId, client, clientName.ifBlank { client?.name ?: "Cliente" }, lines.toList(), discount, validDays, notes, newStatus,
+            wholesale = wholesale.on && app.wholesaleOn(), wholesaleBy = wholesale.by)
         quoteId = saved
         status = newStatus
         if (number == null) number = app.repo.quoteById(saved)?.number
@@ -248,6 +261,8 @@ fun QuoteEditorScreen(id: Long?, presetClientId: Long?) {
                 DropdownField("Estado", status, QuoteStatus.all.filter { it != QuoteStatus.SOLD || sold }, { QuoteStatus.label(it) }, { status = it ?: QuoteStatus.DRAFT }, Modifier.weight(1f), noneLabel = null)
             }
 
+            // Venta al por mayor (86): "🏷️ Por mayor" (con su permiso o el PIN del encargado; el cliente por mayor lo enciende solo).
+            if (s.wholesaleOn) AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) { WholesaleEditBar(app, wholesale, client, lines, enabled = !sold) }
             SectionTitle("Productos · ${lines.size}")
             if (lines.isEmpty()) {
                 Text("Agrega los productos que vas a cotizar.", color = AppTheme.extra.muted)
@@ -261,6 +276,7 @@ fun QuoteEditorScreen(id: Long?, presetClientId: Long?) {
                             Column(Modifier.weight(1f)) {
                                 Text(l.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
                                 Text("${Money.format(l.price, s.currencySymbol)} · ${Money.format(l.amount, s.currencySymbol)}", fontSize = 12.sp, color = AppTheme.extra.muted)
+                                WholesaleLineTag(app, l, wholesale.on)
                             }
                             if (!sold) QtyStepper(l.qty, { q -> if (q <= 0) lines.removeAt(i) else lines[i] = l.copy(qty = q) })
                         }
@@ -271,6 +287,12 @@ fun QuoteEditorScreen(id: Long?, presetClientId: Long?) {
                 OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp)) {
                     Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("Agregar producto")
                 }
+            }
+            Wholesale.saving(lines).takeIf { it > 0 && s.wholesaleOn }?.let { saved ->
+                val (blue, soft) = wholesaleBlue()
+                Text("Ahorra ${Money.format(saved, s.currencySymbol)} por comprar al por mayor", color = blue, fontWeight = FontWeight.Bold, fontSize = 14.5.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(soft)
+                        .padding(horizontal = 12.dp, vertical = 9.dp).testTag("cotizacion-ahorra-mayor"))
             }
             AppCard {
                 TotalsBlock(totals, s.currencySymbol, s.taxName)
@@ -322,6 +344,8 @@ fun QuoteEditorScreen(id: Long?, presetClientId: Long?) {
                                 app.cartClient = client
                                 app.cartDiscount = discount
                                 app.cartQuoteId = qid
+                                // Venta al por mayor (86): la venta sigue por mayor (y dice quién lo dejó en la cotización).
+                                app.cartWholesale = wholesale.on && app.wholesaleOn(); app.cartWholesaleBy = if (app.cartWholesale) wholesale.by.ifBlank { "Cotización ${QuotePdf.quoteCode(number ?: 0)}" } else ""
                                 app.replace(Screen.Checkout)
                             }
                         },
@@ -339,6 +363,7 @@ fun QuoteEditorScreen(id: Long?, presetClientId: Long?) {
                                 app.cartClient = client
                                 app.cartDiscount = discount
                                 app.cartQuoteId = qid
+                                app.cartWholesale = wholesale.on && app.wholesaleOn(); app.cartWholesaleBy = if (app.cartWholesale) wholesale.by.ifBlank { "Cotización ${QuotePdf.quoteCode(number ?: 0)}" } else ""
                                 app.replace(Screen.OrderNew)
                             }
                         },
