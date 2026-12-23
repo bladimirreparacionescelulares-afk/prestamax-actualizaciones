@@ -499,21 +499,26 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             val client = ecf?.buyerName?.ifBlank { null } ?: sale.clientName
             val seller = sale.userName.ifBlank { s.sellerName }
             val date = Time.dateTime(sale.createdAt)
+            // Venta al por mayor (85): "Venta por mayor" debajo del cliente (sin ella, el ticket queda igual que siempre).
+            val wholesale = sale.wholesale == 1L
             when (d) {
                 Design.MODERN -> {
                     t.kv("Venta", number); t.kv("Fecha", date); t.kv("Cliente", client)
+                    if (wholesale) t.kv("Precio", "Por mayor")
                     if (seller.isNotBlank()) t.kv("Atendió", seller)
                 }
                 // Compacto: el número y la fecha en una línea; el cliente y quién atendió en otra.
                 Design.COMPACT -> {
                     if (number.length + date.length + 1 <= t.width) t.pair(number, date) else { t.pair(number, Time.date(sale.createdAt)); t.pair("Hora", Time.time(sale.createdAt)) }
                     t.left(listOfNotNull("Cliente: $client", seller.takeIf { it.isNotBlank() }?.let { "Atendió: $it" }).joinToString(" · "))
+                    if (wholesale) t.left("Venta por mayor")
                 }
                 // Elegante: todo centrado, entre dos líneas dobles.
                 Design.ELEGANT -> {
                     val head = "Venta $number · $date"
                     if (head.length <= t.width) t.center(head) else { t.center("Venta $number"); t.center(date) }
                     t.center("Cliente: $client")
+                    if (wholesale) t.center("Venta por mayor")
                     if (seller.isNotBlank()) t.center("Atendió: $seller")
                     t.majorRule()
                 }
@@ -524,6 +529,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                     t.box(buildList {
                         if (head.length + date.length + 1 <= inner) add(head to date) else { add(head to Time.date(sale.createdAt)); add("Hora" to Time.time(sale.createdAt)) }
                         add("Cliente: $client" to "")
+                        if (wholesale) add("Venta por mayor" to "")
                         if (seller.isNotBlank()) add("Atendió: $seller" to "")
                     })
                 }
@@ -532,12 +538,14 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                     val head = "TICKET $number"
                     if (head.length + date.length + 1 <= t.width) t.pair(head, date) else { t.pair(head, Time.date(sale.createdAt)); t.pair("HORA", Time.time(sale.createdAt)) }
                     t.left("CLIENTE: ${client.uppercase()}")
+                    if (wholesale) t.left("VENTA POR MAYOR")
                     if (seller.isNotBlank()) t.left("LE ATENDIÓ: ${seller.uppercase()}")
                 }
                 else -> {
                     val head = "Venta $number"
                     if (head.length + date.length + 1 <= t.width) t.pair(head, date) else { t.pair(head, Time.date(sale.createdAt)); t.pair("Hora", Time.time(sale.createdAt)) }
                     t.left("Cliente: $client")
+                    if (wholesale) t.left("Venta por mayor")
                     if (seller.isNotBlank()) t.left("Atendió: $seller")
                 }
             }
@@ -550,7 +558,8 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             fun mark(it: SaleItem) = if (mixed) " " + com.vitrinapos.data.Itbis.letter(rateOf(it)) else ""
             // Artículos. En farmacia, los exentos de ITBIS (medicamentos) llevan (E), como en la factura.
             val markExempt = !mixed && s.modInsurance && items.any { it.taxable == 0L }
-            fun itemName(it: SaleItem) = if (markExempt && it.taxable == 0L) "${it.name} (E)" else it.name
+            // Venta al por mayor: la línea que fue por mayor lleva "(mayor)".
+            fun itemName(it: SaleItem) = (if (markExempt && it.taxable == 0L) "${it.name} (E)" else it.name) + if (it.wholesale > 0) " (mayor)" else ""
             // Venta por peso: la cantidad con sus 3 decimales y la unidad.
             fun weightUnit(it: SaleItem) = it.productId?.let { id -> units[id] }?.takeIf { u -> com.vitrinapos.data.Scale.isWeight(u) && it.packQty == 1.0 }
             // Ofertas y descuentos: el artículo va con el precio normal y debajo lo rebajado ("Descuento 10 %  -50.00" u "Oferta").
@@ -752,6 +761,12 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                 else if (d == Design.ELEGANT) t.center("Ahorraste ${Money.format(saved, s.currencySymbol)}", Style.Bold)
                 else t.pair("Ahorraste", Money.plain(saved), Style.Bold)
             }
+            // Venta al por mayor: lo que se ahorró por comprar al por mayor (la diferencia con el precio de detalle).
+            val wholesaleSaved = items.sumOf { if (it.wholesale > 0 && it.retailPrice > it.price) Math.round((it.retailPrice - it.price) * it.qty) else 0L }
+            if (wholesaleSaved > 0) {
+                val text = "Ahorró ${Money.format(wholesaleSaved, s.currencySymbol)} por comprar al por mayor"
+                if (d == Design.SAVINGS) t.band(text) else t.center(text, if (d == Design.LIGHT) Style.Normal else Style.Bold)
+            }
             // Farmacia: lo que cubre el seguro y lo que paga el cliente (1.72).
             val ins = insurance?.takeIf { sale.insured > 0 }
             if (ins != null) {
@@ -884,7 +899,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             val rate = s.taxRate
             fun item(id: Long, name: String, qty: Double, price: Long, list: Long = 0) = SaleItem(
                 id = id, saleId = 0, productId = null, name = name, code = "", qty = qty, price = price, cost = 0, taxable = 1, serials = "",
-                packQty = 1.0, taxRate = null, areaId = null, listPrice = list, detail = "", listPct = 0L, promo = "",
+                packQty = 1.0, taxRate = null, areaId = null, listPrice = list, detail = "", listPct = 0L, promo = "", wholesale = 0, retailPrice = 0,
             )
             val items = listOf(
                 item(1, "Copia a Color", 1.0, 1_500),
@@ -897,7 +912,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                 id = 0, number = 9, clientId = null, clientName = com.vitrinapos.data.Orders.WALK_IN, gross = total, discount = 0, tax = tax, total = total,
                 costTotal = 0, taxIncluded = 1, paymentMethod = PaymentMethods.CASH, received = 100_000, changeDue = 100_000 - total, status = "OK",
                 quoteId = null, createdAt = now, deviceId = "", userId = null, userName = s.sellerName, branchId = com.vitrinapos.data.MAIN_BRANCH,
-                balance = 0, dueAt = null, giftPaid = 0, insured = 0, sellerId = null, sellerName = "", orderId = null, areaId = null, creditPaid = 0,
+                balance = 0, dueAt = null, giftPaid = 0, insured = 0, sellerId = null, sellerName = "", orderId = null, areaId = null, creditPaid = 0, wholesale = 0,
             )
             return forSale(s, sale, items, sample = sample)
         }

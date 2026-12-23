@@ -677,7 +677,8 @@ object Promotions {
         val regular = if (l.listPrice > l.price) l.listPrice else l.price
         // Precio cambiado a mano: ni la oferta ni el precio normal del producto (no recibe promociones automáticas).
         val manual = p != null && l.listPrice <= 0 && l.price != p.price && l.price != Offers.effectivePrice(p)
-        val base = l.productId != null && p != null && l.giftCode.isBlank() && l.price > 0
+        // Venta al por mayor (85): una línea por mayor no recibe promociones ni cupones (no se suman rebajas).
+        val base = l.productId != null && p != null && l.giftCode.isBlank() && l.price > 0 && l.wholesale == 0
         val eligible = base && !manual && l.packQty == 1.0 && !l.deal
         return Item(index, l.productId, p?.categoryId, p?.fullName ?: l.name, l.qty, l.price, regular, eligible, couponOk = base)
     }

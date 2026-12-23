@@ -124,6 +124,7 @@ fun ClientsScreen() {
                         sub = listOf(c.phone, when (sales.size) { 0 -> ""; 1 -> "1 compra"; else -> "${sales.size} compras" },
                             balances[c.id]?.let { "saldo a favor ${Money.format(it, app.settings.currencySymbol)}" } ?: "").filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Sin teléfono" },
                         trailing = if (sales.isNotEmpty()) Money.format(sales.sumOf { it.total }, app.settings.currencySymbol) else null,
+                        badge = c.wholesale == 1L && app.settings.wholesaleOn,
                     ) { app.open(Screen.ClientDetail(c.id)) }
                 }
             }
@@ -138,13 +139,17 @@ fun ClientsScreen() {
 }
 
 @Composable
-fun PersonRow(name: String, sub: String, trailing: String? = null, square: Boolean = false, onClick: () -> Unit) {
+fun PersonRow(name: String, sub: String, trailing: String? = null, square: Boolean = false, badge: Boolean = false, onClick: () -> Unit) {
     AppCard(onClick = onClick, padding = PaddingValues(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Avatar(name, 44.dp, square)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Venta al por mayor (85): el letrero "Por mayor" del cliente por mayor.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (badge) { Spacer(Modifier.width(6.dp)); WholesaleBadge() }
+                }
                 Text(sub, fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (trailing != null) Text(trailing, fontWeight = FontWeight.SemiBold, color = AppTheme.extra.muted, fontSize = 13.sp)
@@ -165,6 +170,7 @@ fun ClientFormScreen(id: Long?) {
     var notes by remember { mutableStateOf("") }
     var health by remember { mutableStateOf("") }
     var birthday by remember { mutableStateOf("") }
+    var wholesale by remember { mutableStateOf(false) }
     var showErrors by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     // Eliminar (67): solo quien nunca compró nada, sin saldo a favor ni deuda; lo demás se archiva desde su ficha.
@@ -172,6 +178,7 @@ fun ClientFormScreen(id: Long?) {
     LaunchedEffect(id) {
         if (id != null) app.repo.clientById(id)?.let { c ->
             name = c.name; phone = c.phone; email = c.email; docId = c.docId; address = c.address; notes = c.notes; health = c.healthNotes; birthday = com.vitrinapos.data.Birthday.input(c.birthday)
+            wholesale = c.wholesale == 1L
         }
     }
     fun save() {
@@ -180,7 +187,8 @@ fun ClientFormScreen(id: Long?) {
         val spa = app.settingsNow.modSpa
         if (spa && com.vitrinapos.data.Birthday.normalize(birthday) == null) return
         scope.launch {
-            val newId = app.repo.saveClient(id, name, phone, email, docId, address, notes, healthNotes = if (spa) health else null, birthday = if (spa) birthday else null)
+            val newId = app.repo.saveClient(id, name, phone, email, docId, address, notes, healthNotes = if (spa) health else null, birthday = if (spa) birthday else null,
+                wholesale = if (app.settingsNow.wholesaleOn) wholesale else null)
             // Si venía del cobro sin cliente, lo deja elegido.
             if (id == null && app.cart.isNotEmpty() && app.cartClient == null) app.cartClient = app.repo.clientById(newId)
             app.toast("Cliente guardado")
@@ -201,6 +209,8 @@ fun ClientFormScreen(id: Long?) {
         TextInput(email, { email = it }, "Correo", keyboard = KeyboardType.Email)
         TextInput(address, { address = it }, "Dirección")
         TextInput(notes, { notes = it }, "Notas", singleLine = false, minLines = 2)
+        // Venta al por mayor (85): al escogerlo en Vender, toda la venta va a precio por mayor.
+        if (app.settings.wholesaleOn) WholesaleClientSwitch(wholesale) { wholesale = it }
         if (app.settings.modSpa) {
             com.vitrinapos.ui.components.DatePickerField(birthday, { birthday = it }, "Cumpleaños (día/mes)", placeholder = "4/12", format = com.vitrinapos.data.DatePick.Format.DAY_MONTH,
                 error = if (com.vitrinapos.data.Birthday.normalize(birthday) == null) "Escríbelo como día/mes: 4/12" else null, title = "Cumpleaños", noneLabel = "Sin cumpleaños")

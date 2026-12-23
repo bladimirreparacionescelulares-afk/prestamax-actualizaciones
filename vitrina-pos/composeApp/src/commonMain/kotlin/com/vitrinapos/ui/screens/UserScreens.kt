@@ -517,6 +517,8 @@ private fun ColumnScope.AccessSection(app: AppState, u: AppUser, users: List<App
                     Permission.WORKSHOP, Permission.WORKSHOP_DELIVER -> ms.modTaller
                     Permission.QUOTES -> ms.modQuotes
                     Permission.LABELS -> ms.modLabels
+                    // Venta al por mayor (85): solo si el negocio la encendió.
+                    Permission.WHOLESALE -> ms.wholesaleOn
                     else -> true
                 }
             }.forEachIndexed { i, p ->

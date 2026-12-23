@@ -158,6 +158,7 @@ fun CatalogScreen() {
     val selected = remember { mutableStateListOf<Long>() }
     var taxDialog by remember { mutableStateOf(false) }
     var discountDialog by remember { mutableStateOf(false) }
+    var wholesaleDialog by remember { mutableStateOf(false) }
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
     val canEdit = app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)
     // Llegó con un filtro (p. ej. "Stock bajo · Ver todo" en Inicio): se pone aunque el catálogo recuerde otro.
@@ -173,7 +174,8 @@ fun CatalogScreen() {
             "low" -> p.trackStock == 1L && p.stock <= p.minStock
             "out" -> p.trackStock == 1L && p.stock <= 0
             "nophoto" -> p.imagePath.isNullOrBlank()
-            else -> true
+            // Venta al por mayor (85): desde Configuración → Venta al por mayor ("Ver", "Ver cuáles").
+            else -> if (filter.startsWith("w-")) wholesaleFilter(filter, p, app.wholesaleCfg(s)) else true
         }
     }
     val catNames = categories.associate { it.id to it.name }
@@ -218,6 +220,7 @@ fun CatalogScreen() {
             SearchBox(query, { query = it }, "Buscar por nombre o código", Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             if (app.areasOn(s)) AreaSelector(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
             TouchLazyRow(Modifier.testTag("catalogo-categorias"), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (filter.startsWith("w-")) item { CategoryChip("${wholesaleFilterLabel(filter)} · ${list.size}  ✕", true) { filter = "all" } }
                 item { CategoryChip("Todos", filter == "all" && category == null) { filter = "all"; category = null } }
                 item { CategoryChip("Stock bajo · $low", filter == "low") { filter = if (filter == "low") "all" else "low" } }
                 item { CategoryChip("Agotados · $out", filter == "out") { filter = if (filter == "out") "all" else "out" } }
@@ -254,7 +257,8 @@ fun CatalogScreen() {
             } }
             if (selecting) SelectionBar(selected.size, allSelected = list.isNotEmpty() && list.all { it.id in selected },
                 onAll = { if (list.all { it.id in selected }) selected.removeAll(list.map { it.id }.toSet()) else list.forEach { if (it.id !in selected) selected.add(it.id) } },
-                onCancel = { selecting = false; selected.clear() }, onTax = { taxDialog = true }, onDiscount = { discountDialog = true })
+                onCancel = { selecting = false; selected.clear() }, onTax = { taxDialog = true }, onDiscount = { discountDialog = true },
+                onWholesale = if (s.wholesaleOn) ({ wholesaleDialog = true }) else null)
         }
         if (canEdit && !selecting) ExtendedFloatingActionButton(
             onClick = { app.open(Screen.ProductForm()) },
@@ -276,6 +280,17 @@ fun CatalogScreen() {
                     selected.clear(); selecting = false
                 }
                 .onFailure { app.toast(it.message ?: "No se pudo cambiar el ITBIS") }
+        }
+    }
+    if (wholesaleDialog) {
+        val chosen = allProducts.filter { it.id in selected.toSet() }
+        WholesaleBulkDialog(allProducts, emptyList(), chosen, app.wholesaleCfg(s), onDismiss = { wholesaleDialog = false }) { ids, mode, price, min ->
+            wholesaleDialog = false
+            scope.launch {
+                runCatching { app.repo.setProductsWholesale(ids, mode, price, min) }
+                    .onSuccess { r -> app.toast(wholesaleBatchText(r.done, mode, r.skipped)); selected.clear(); selecting = false }
+                    .onFailure { app.toast(it.message ?: "No se pudo poner el precio por mayor") }
+            }
         }
     }
     if (discountDialog) {
@@ -327,7 +342,7 @@ private fun ProductRow(p: Product, category: String?, checked: Boolean? = null, 
 
 /** Barra de abajo al elegir varios productos: cuántos, elegir todos, cambiar el ITBIS y poner descuento. */
 @Composable
-private fun SelectionBar(count: Int, allSelected: Boolean, onAll: () -> Unit, onCancel: () -> Unit, onTax: () -> Unit, onDiscount: () -> Unit) {
+private fun SelectionBar(count: Int, allSelected: Boolean, onAll: () -> Unit, onCancel: () -> Unit, onTax: () -> Unit, onDiscount: () -> Unit, onWholesale: (() -> Unit)? = null) {
     Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
             val wide = maxWidth >= 640.dp
@@ -349,6 +364,10 @@ private fun SelectionBar(count: Int, allSelected: Boolean, onAll: () -> Unit, on
                         contentPadding = PaddingValues(horizontal = 8.dp)) {
                         Text("🏷️ Poner descuento", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                }
+                // Venta al por mayor (85): "Poner precio por mayor" a los elegidos.
+                if (onWholesale != null) TextButton(onClick = onWholesale, enabled = count > 0, modifier = Modifier.fillMaxWidth().testTag("poner-mayor")) {
+                    Text("Poner precio por mayor a los elegidos", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -508,6 +527,9 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     var discountUntil by remember { mutableStateOf("") }
     // Rebaja debajo del costo: se pregunta antes de guardar (no se impide).
     var belowAsk by remember { mutableStateOf<Boolean?>(null) }
+    // Venta al por mayor (85): cómo se vende por mayor (la ventana "Cambiar" lo cambia; se guarda con la ficha).
+    var wholesale by remember { mutableStateOf(com.vitrinapos.data.WholesaleInfo()) }
+    var wholesaleOpen by remember { mutableStateOf(WholesalePreview.productDialog) }
     var stock by remember { mutableStateOf<Double?>(null) }
     var minStock by remember { mutableStateOf<Double?>(null) }
     // "+ Nuevo producto para la báscula": ya viene por peso (en la unidad de la báscula) con el siguiente número libre.
@@ -581,6 +603,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                 scaleCode = p.scaleCode; shelfDays = if (p.shelfDays > 0) p.shelfDays.toString() else ""
                 weigh = com.vitrinapos.data.WeighInfo(p.weighTare, p.weighMin, p.weighQuick == 1L)
                 buyUnit = p.buyUnit; carcass = p.carcass == 1L
+                wholesale = com.vitrinapos.data.WholesaleInfo(p.wholesaleMode.toInt(), p.wholesalePrice, p.wholesaleMin)
                 taxChoice = com.vitrinapos.data.Itbis.choiceOf(p.taxable == 1L, p.taxRate, s.taxRate)
                 trackStock = p.trackStock == 1L; isService = p.isService == 1L; imagePath = p.imagePath; description = p.description
                 askPrice = p.askPrice == 1L; askDetail = p.askDetail
@@ -664,7 +687,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     val belowCost = cutPrice != null && com.vitrinapos.data.Offers.belowCost(cutPrice, cost ?: 0)
     val recipeOn = !isService && !serialized && recipeForm.active
     val recipeCost = if (recipeOn) recipeForm.cost(recipeIngs) else null
-    val snapshot = listOf(name, code, categoryId, areaId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh, offerPrice, offerUntil, askPrice, askDetail, buyUnit, carcass, cutMode, discountText, discountUntil, recipeForm.dirty())
+    val snapshot = listOf(name, code, categoryId, areaId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh, offerPrice, offerUntil, askPrice, askDetail, buyUnit, carcass, cutMode, discountText, discountUntil, recipeForm.dirty(), wholesale)
     val asks = isService && askPrice && (sessions ?: 0.0) <= 0
     val sellsByPack = !isService && !serialized
     val packProblem = if (sellsByPack) com.vitrinapos.data.Packs.problem(packs, price ?: 0) else null
@@ -711,6 +734,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                         else com.vitrinapos.data.DiscountInfo(discountPct, discountDay?.toString() ?: ""),
                     askPrice = com.vitrinapos.data.AskPrice(asks, if (asks) askDetail else ""),
                     meat = if (!isService && com.vitrinapos.data.Scale.isWeight(unit)) com.vitrinapos.data.MeatInfo(buyUnit, carcass && trackStock) else com.vitrinapos.data.MeatInfo(),
+                    // Venta al por mayor (85): solo con la venta al por mayor encendida (si no, no se toca).
+                    wholesale = if (app.settingsNow.wholesaleOn && !asks) wholesale.let { w -> if (w.mode == com.vitrinapos.data.Wholesale.FIXED && w.price >= (price ?: 0)) w.copy(mode = com.vitrinapos.data.Wholesale.GENERAL, price = 0) else w } else null,
                 ),
             ) } finally { saving = false }
             if (original?.imagePath != null && original?.imagePath != imagePath) app.repo.deleteImage(original?.imagePath)
@@ -1030,6 +1055,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                             fontSize = 12.5.sp, color = AppTheme.extra.danger, modifier = Modifier.padding(start = 2.dp))
                     }
                 }
+                // Venta al por mayor (85): "Por mayor: RD$45 (10 % menos · ganas RD$7)" con "Cambiar".
+                if (s.wholesaleOn && !asks) WholesaleProductLine(price, (recipeCost ?: cost).takeIf { costSee }, wholesale) { wholesaleOpen = true }
                 ProductTaxSection(taxChoice, { taxChoice = it }, price)
                 if (showOffer) {
                     val hasOffer = cutMode == PriceCut.OFFER && (offerPrice ?: 0) > 0
@@ -1206,6 +1233,9 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     }
 
     // Rebaja debajo del costo: no se impide, se pregunta (Enter no guarda: hay que tocar el botón).
+    if (wholesaleOpen) WholesaleProductDialog(name.ifBlank { "Producto nuevo" }, price,
+        (recipeCost ?: cost).takeIf { app.can(com.vitrinapos.data.Permission.COST_EDIT) || app.can(com.vitrinapos.data.Permission.REPORTS) }, if (sellsByPack) packs.toList() else emptyList(), wholesale,
+        onDismiss = { wholesaleOpen = false }) { wholesale = it; wholesaleOpen = false }
     belowAsk?.let { another ->
         if (cutPrice != null) ConfirmDialog("¿Guardar debajo del costo?",
             com.vitrinapos.data.Offers.belowCostText(cutPrice, cost ?: 0, s.currencySymbol, discountPct.takeIf { cutMode == PriceCut.DISCOUNT }).removePrefix("⚠ ") +

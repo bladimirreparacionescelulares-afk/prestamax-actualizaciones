@@ -27,6 +27,9 @@ internal data class SavedCart(
     val washPlan: WashPlanSale? = null,
     val insurance: SaleInsurance? = null,
     val rx: ControlledRx? = null,
+    /** Venta al por mayor (85): toda la venta por mayor y quién lo dejó. */
+    val wholesale: Boolean = false,
+    val wholesaleBy: String = "",
 )
 
 /**
@@ -46,6 +49,7 @@ internal object CartKeeper {
     fun snapshot(app: AppState) = SavedCart(
         lines = app.cart.toList(), clientId = app.cartClient?.id, discount = app.cartDiscount, quoteId = app.cartQuoteId,
         washId = app.cartWashId, washPlan = app.cartWashPlan, insurance = app.cartInsurance, rx = app.cartRx,
+        wholesale = app.cartWholesale, wholesaleBy = app.cartWholesaleBy,
     )
 
     fun encode(c: SavedCart): String = json.encodeToString(SavedCart.serializer(), c)
@@ -99,6 +103,7 @@ internal object CartKeeper {
         app.cartWashPlan = c.washPlan
         app.cartInsurance = c.insurance
         app.cartRx = c.rx
+        app.cartWholesale = c.wholesale; app.cartWholesaleBy = c.wholesaleBy
         app.toast("Se recuperó la venta que estaba en el carrito")
     }
 }

@@ -29,7 +29,7 @@ import kotlin.test.assertTrue
 internal fun ventaDeMuestra(s: AppSettings, credit: Boolean = false, included: Boolean = true, now: Long = 1_797_000_000_000L): Pair<com.vitrinapos.db.Sale, List<com.vitrinapos.db.SaleItem>> {
     fun item(id: Long, name: String, qty: Double, price: Long, list: Long = 0, rate: Double? = null, taxable: Long = 1, code: String = "") = com.vitrinapos.db.SaleItem(
         id = id, saleId = 0, productId = null, name = name, code = code, qty = qty, price = price, cost = 0, taxable = taxable, serials = "",
-        packQty = 1.0, taxRate = rate, areaId = null, listPrice = list, detail = "", listPct = 0L, promo = "",
+        packQty = 1.0, taxRate = rate, areaId = null, listPrice = list, detail = "", listPct = 0L, promo = "", wholesale = 0, retailPrice = 0,
     )
     val items = listOf(
         item(1, "Copia a Color", 1.0, 1_500),
@@ -47,7 +47,7 @@ internal fun ventaDeMuestra(s: AppSettings, credit: Boolean = false, included: B
         paymentMethod = if (credit) com.vitrinapos.data.PaymentMethods.CREDIT else com.vitrinapos.data.PaymentMethods.CASH,
         received = received, changeDue = if (credit) 0 else received - calc.total, status = "OK", quoteId = null, createdAt = now, deviceId = "", userId = null,
         userName = s.sellerName, branchId = com.vitrinapos.data.MAIN_BRANCH, balance = if (credit) calc.total - received else 0, dueAt = null, giftPaid = 0,
-        insured = 0, sellerId = null, sellerName = "", orderId = null, areaId = null, creditPaid = 0,
+        insured = 0, sellerId = null, sellerName = "", orderId = null, areaId = null, creditPaid = 0, wholesale = 0,
     )
     return sale to items
 }

@@ -25,7 +25,7 @@ object OpRules {
         // Archivar un cliente es como borrarlo (sale de las listas): "Borrar registros". Recuperarlo, de quien registra clientes.
         is Op.SetClientArchived -> if (op.archived) listOf(Permission.DELETE_RECORDS) else listOf(Permission.CLIENTS, Permission.DELETE_RECORDS)
         is Op.EnsureCodes -> listOf(Permission.LABELS, Permission.CATALOG_EDIT)
-        is Op.MergeProducts, is Op.SetProductsTax, is Op.SetProductsDiscount, is Op.SetProductPrices, is Op.SetProductPhotos -> listOf(Permission.CATALOG_EDIT)
+        is Op.MergeProducts, is Op.SetProductsTax, is Op.SetProductsDiscount, is Op.SetProductsWholesale, is Op.SetProductPrices, is Op.SetProductPhotos -> listOf(Permission.CATALOG_EDIT)
         // Promociones (74): como las ofertas y descuentos, quien crea y edita productos.
         is Op.PromoOp -> listOf(Permission.CATALOG_EDIT)
         // "No volver a pedir" (Reportes → No se mueven): de quien hace los pedidos o edita los productos.
@@ -207,6 +207,9 @@ object OpRules {
         if (bankOf(op) != null && !can(user, Permission.BANKS)) return "No tienes permiso para pagar desde un banco (${Permission.BANKS.title})"
         if (op is Op.RecordSale && op.allowNoStock && !can(user, Permission.SELL_NO_STOCK)) return "No tienes permiso para vender sin existencias"
         if (op is Op.CreateOrder && op.allowNoStock && !can(user, Permission.SELL_NO_STOCK)) return "No tienes permiso para vender sin existencias"
+        // Venta al por mayor (85): el botón "Por mayor" pide su permiso (o el PIN de un encargado, o un cliente por mayor).
+        if (op is Op.RecordSale && op.wholesale && op.wholesaleBy.isBlank() && !can(user, Permission.WHOLESALE))
+            return "No tienes permiso para vender al por mayor (${Permission.WHOLESALE.title})"
         if (op is Op.RecordSale && (op.paymentMethod == PaymentMethods.CREDIT || op.pays.any { it.method == PaymentMethods.CREDIT }) && !can(user, Permission.SELL_CREDIT))
             return "No tienes permiso para vender a crédito"
         return null
@@ -237,6 +240,7 @@ object OpRules {
             is Op.DeleteProduct -> op.copy(user = name)
             is Op.SetProductsTax -> op.copy(user = name)
             is Op.SetProductsDiscount -> op.copy(user = name)
+            is Op.SetProductsWholesale -> op.copy(user = name)
             is Op.SavePromo -> op.copy(user = name)
             is Op.SetPromoPaused -> op.copy(user = name)
             is Op.DeletePromo -> op.copy(user = name)

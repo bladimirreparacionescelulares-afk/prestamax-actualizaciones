@@ -111,7 +111,20 @@ data class CartLine(
     val listPct: Int = 0,
     /** Promociones (74): la puso la caja al cobrar (el precio ya va rebajado; ver Promotions.saleLines). Null en el carrito. */
     val promo: PromoTag? = null,
+    /**
+     * Venta al por mayor (85): 0 = precio de detalle, [Wholesale.GENERAL_LINE] = por mayor con el % general,
+     * [Wholesale.FIXED_LINE] = precio fijo por mayor. Lo pone el carrito solo (ver [Wholesale.reprice]).
+     */
+    val wholesale: Int = 0,
+    /** Venta al por mayor: el precio de detalle de la línea (sale tachado y da "Ahorra"); 0 si no va por mayor. */
+    val retailPrice: Long = 0,
 ) {
+    /** El precio de detalle de la línea (el de siempre si no va por mayor): con él el carrito junta las líneas del mismo producto. */
+    val basePrice: Long get() = if (wholesale > 0 && retailPrice > 0) retailPrice else price
+
+    /** Lo que el cliente se ahorra por comprar al por mayor en esta línea. */
+    val wholesaleSaving: Long get() = if (wholesale > 0 && retailPrice > price) Math.round((retailPrice - price) * qty) else 0
+
     /** Lo que el cliente se ahorra con la oferta o el descuento en esta línea (0 si no está rebajada o le cambiaron el precio). */
     val offerSaving: Long get() = if (listPrice > price && price > 0) Math.round((listPrice - price) * qty) else 0
 
@@ -274,6 +287,8 @@ data class ProductDraft(
     val askPrice: AskPrice? = null,
     /** Carnicería: "La compro por" y si es una pieza para despiezar. null = no se toca (pantallas y equipos anteriores). */
     val meat: MeatInfo? = null,
+    /** Venta al por mayor (85): cómo se vende por mayor y desde cuántas unidades. null = no se toca (pantallas y equipos anteriores). */
+    val wholesale: WholesaleInfo? = null,
 )
 
 /** Lo que pasó al poner descuento a varios: cuántos cambiaron, a cuántos se les quitó la oferta y los que no (debajo del costo). */
@@ -1154,6 +1169,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         JsonPrimitive(n)
                     }
                     is Op.SetProductsDiscount -> productsDiscountLocal(op)
+                    is Op.SetProductsWholesale -> productsWholesaleLocal(op)
                     is Op.SetProductsNoReorder -> noReorderLocal(op)
                     is Op.EditProductsBatch -> JsonPrimitive(editSheetLocal(op, now))
                     is Op.AddProductCode -> JsonPrimitive(addCodeLocal(op))
@@ -1212,6 +1228,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             op.healthNotes?.let { db.clientQueries.setHealthNotes(it.trim(), id) }
                             op.birthday?.let { db.clientQueries.setBirthday(Birthday.normalize(it) ?: throw RuleException("El cumpleaños no es válido: escríbelo como 4/12"), id) }
                             op.consentNotes?.let { db.clientQueries.setConsent(op.consentAt ?: now, it.trim(), id) }
+                            op.wholesale?.let { db.clientQueries.setWholesale(if (it) 1 else 0, id) }
                         },
                     )
                     // Eliminar solo a quien nunca compró nada (sin saldo ni deuda); lo demás se archiva (Bajas, 67).
@@ -2088,6 +2105,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         if (offerOn) db.productQueries.setDiscount(0, "", id)
         if (discountOn) db.productQueries.setOffer(0, "", id)
+        // Venta al por mayor (85): cómo se vende por mayor y desde cuántas unidades.
+        d.wholesale?.let { w ->
+            Wholesale.problem(d.price, w)?.let { throw RuleException(it) }
+            db.productQueries.setWholesale(w.mode.toLong(), if (w.mode == Wholesale.FIXED) w.price else 0, w.min.coerceAtLeast(0.0), id)
+        }
         d.taxRate?.let { r -> db.productQueries.setTaxRate(if (d.taxable) Itbis.stored(r, settings.value.taxRate) else null, id) }
         d.drug?.let { g ->
             val c = g.controlled.takeIf { it in Controlled.all } ?: ""
@@ -4254,8 +4276,18 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         if (d.discount.pct > 0) "Puso un descuento" to join(old.fullName, "${d.discount.pct} %: ${m(old.price)} → ${m(Offers.discounted(d.price, d.discount.pct))}",
                             Offers.day(d.discount.until)?.let { "hasta el ${Offers.dayText(it)}" } ?: "sin fecha")
                         else "Quitó el descuento" to old.fullName
+                    d.wholesale != null && (d.wholesale.mode.toLong() != old.wholesaleMode || (d.wholesale.mode == Wholesale.FIXED && d.wholesale.price != old.wholesalePrice) ||
+                        d.wholesale.min != old.wholesaleMin) -> "Cambió el precio por mayor" to join(old.fullName, when (d.wholesale.mode) {
+                            Wholesale.FIXED -> "precio fijo ${m(d.wholesale.price)}"; Wholesale.NONE -> "no se vende por mayor"; else -> "con el % general"
+                        }, d.wholesale.min.takeIf { it > 0 }?.let { "desde ${it.fmtQty()}" })
                     else -> null
                 }
+            }
+            is Op.SetProductsWholesale -> {
+                val n = op.ids.distinct().size
+                "Puso precio por mayor" to join("$n ${if (n == 1) "producto" else "productos"}", when (op.mode) {
+                    Wholesale.FIXED -> "precio fijo ${m(op.price)}"; Wholesale.NONE -> "no se venden por mayor"; else -> "con el % general"
+                }, op.min?.let { if (it > 0) "desde ${it.fmtQty()}" else "sin cantidad mínima" })
             }
             is Op.DeleteProduct -> prod(op.id)?.let { "Borró un producto" to it.fullName }
             is Op.AddProductCode -> prod(op.productId)?.let { "Le puso un código" to "${it.fullName}${if (op.packQty > 0) " · ${op.packName.trim()} (${op.packQty.fmtQty()})" else ""}: ${op.code.trim()}" }
@@ -5972,6 +6004,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val saleId = db.saleQueries.lastId().executeAsOne()
         tagBranch("sale", saleId)
         Areas.saleArea(areasOfLines)?.let { db.areaQueries.setSaleArea(it, saleId) }
+        // Venta al por mayor (85): toda la venta fue por mayor (cliente por mayor o el botón).
+        if (op.wholesale) db.saleQueries.setSaleWholesale(1, saleId)
         // Lo que queda a crédito en un pago combinado es lo único que debe el cliente.
         if (plan != null && plan.credit > 0) db.saleQueries.setCredit(plan.credit, creditDue(op), saleId)
         // Cada forma de pago queda con su monto (y cada transferencia o tarjeta, en su cuenta).
@@ -6025,6 +6059,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
             // Servicios con precio y costo al vender: el detalle que se escribió ("Samsung A15 · 356789…").
             SaleDetail.clean(l.detail).takeIf { it.isNotEmpty() }?.let { db.saleQueries.setItemDetail(it, itemId) }
+            // Venta al por mayor (85): la línea dice que fue por mayor y su precio de detalle (ticket, "Ahorró" y reportes).
+            if (l.wholesale in Wholesale.GENERAL_LINE..Wholesale.FIXED_LINE) db.saleQueries.setItemWholesale(l.wholesale.toLong(), l.retailPrice.coerceAtLeast(l.price), itemId)
             // Promociones: el letrero del ticket ("Promo lleva 3 paga 2").
             PromoOps.saveItem(this, l, itemId)
             // Recetas (79): lo que se prepara al venderlo rebaja lo que lleva.
@@ -6165,6 +6201,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     "createdAt" to JsonPrimitive(op.createdAt), "deviceId" to JsonPrimitive(op.deviceId),
                     "userId" to (op.userId?.let { JsonPrimitive(it) } ?: JsonNull), "userName" to JsonPrimitive(op.userName),
                     "branchId" to JsonPrimitive(branchId), "areaId" to (Areas.saleArea(offAreas)?.let { JsonPrimitive(it) } ?: JsonNull),
+                    "wholesale" to JsonPrimitive(if (op.wholesale) 1 else 0),
                 )))
                 // Las formas de pago quedan aquí con la venta pendiente (para la caja y el ticket) hasta que llegue la de la nube.
                 (plan?.parts ?: singlePart(op, (totals.total - insured - prepaidHere + envNet).coerceAtLeast(0), op.received)).filter { it.amount > 0 }.forEachIndexed { i, p ->
@@ -6189,6 +6226,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         "detail" to JsonPrimitive(SaleDetail.clean(l.detail)),
                         "listPct" to JsonPrimitive(if (l.listPrice > l.price && l.price > 0 && l.listPct in 1..Offers.MAX_PCT) l.listPct else 0),
                         "promo" to JsonPrimitive(l.promo?.label.orEmpty().take(80)),
+                        "wholesale" to JsonPrimitive(if (l.wholesale in Wholesale.GENERAL_LINE..Wholesale.FIXED_LINE) l.wholesale else 0),
+                        "retailPrice" to JsonPrimitive(if (l.wholesale in Wholesale.GENERAL_LINE..Wholesale.FIXED_LINE) l.retailPrice.coerceAtLeast(l.price) else 0),
                     )))
                     if (l.productId != null && l.trackStock) {
                         // Los lotes bajan como en la nube: primero el que vence antes, sin los vencidos.
@@ -6747,6 +6786,32 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         return DiscountBatch(plan.apply.size, plan.withOffer.size, plan.belowCost.map { it.fullName })
     }
 
+    /**
+     * Poner precio por mayor a varios (85): el % general, un precio fijo a todos o que no se vendan por mayor; [min] cambia
+     * también "desde N unidades" (null = no se toca). Con precio fijo, los que quedarían debajo del costo no se tocan.
+     */
+    suspend fun setProductsWholesale(ids: List<Long>, mode: Int, price: Long = 0, min: Double? = null): WholesaleBatch {
+        if (ids.isEmpty()) return WholesaleBatch(0, emptyList())
+        val res = run(Op.SetProductsWholesale(ids.distinct(), mode, price, min, userName))
+        (res as? JsonObject)?.let { o ->
+            return WholesaleBatch(o["done"]?.jsonPrimitive?.intOrNull ?: 0, (o["skipped"] as? JsonArray)?.map { it.jsonPrimitive.content } ?: emptyList())
+        }
+        // Guardado en la cola (sin internet): lo que va a pasar según los productos de este equipo.
+        val plan = Wholesale.plan(products.value.filter { it.id in ids.toSet() }, mode, price, Wholesale.of(settings.value))
+        return WholesaleBatch(plan.apply.size, if (mode == Wholesale.FIXED) plan.belowCost.map { it.fullName } else emptyList())
+    }
+
+    private fun productsWholesaleLocal(op: Op.SetProductsWholesale): JsonElement {
+        if (op.mode !in Wholesale.GENERAL..Wholesale.NONE) throw RuleException("Elige cómo se venden por mayor")
+        if (op.mode == Wholesale.FIXED && op.price <= 0) throw RuleException("Escribe el precio fijo por mayor")
+        if ((op.min ?: 0.0) < 0) throw RuleException("La cantidad \"desde\" no puede ser negativa")
+        val list = op.ids.distinct().mapNotNull { db.productQueries.selectById(it).executeAsOneOrNull()?.takeIf { p -> p.active == 1L } }
+        val plan = Wholesale.plan(list, op.mode, op.price, Wholesale.of(currentSettings()))
+        for (p in plan.apply) db.productQueries.setWholesale(op.mode.toLong(), if (op.mode == Wholesale.FIXED) op.price else 0, op.min ?: p.wholesaleMin, p.id)
+        val skipped = if (op.mode == Wholesale.FIXED) plan.belowCost else emptyList()
+        return JsonObject(mapOf("done" to JsonPrimitive(plan.apply.size), "skipped" to JsonArray(skipped.map { JsonPrimitive(it.fullName) })))
+    }
+
     /** Poner descuento a varios (dentro de la transacción). Devuelve cuántos cambió, a cuántos se les quitó la oferta y los que no (debajo del costo). */
     private fun productsDiscountLocal(op: Op.SetProductsDiscount): JsonElement {
         if (op.pct < 0 || op.pct > Offers.MAX_PCT) throw RuleException("El descuento va de 1 a ${Offers.MAX_PCT} %")
@@ -7055,8 +7120,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     // ================= Clientes y proveedores =================
 
-    suspend fun saveClient(id: Long?, name: String, phone: String, email: String, docId: String, address: String, notes: String, healthNotes: String? = null, birthday: String? = null): Long =
-        run(Op.SaveClient(id, name, phone, email, docId, address, notes, healthNotes = healthNotes, birthday = birthday)).asId()
+    suspend fun saveClient(id: Long?, name: String, phone: String, email: String, docId: String, address: String, notes: String, healthNotes: String? = null, birthday: String? = null,
+        wholesale: Boolean? = null): Long =
+        run(Op.SaveClient(id, name, phone, email, docId, address, notes, healthNotes = healthNotes, birthday = birthday, wholesale = wholesale)).asId()
 
     suspend fun deleteClient(id: Long) { run(Op.DeleteClient(id)) }
 
@@ -7105,6 +7171,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         envases: List<EnvaseQty> = emptyList(),
         pointsUsed: Long = 0,
         pointsPay: Long = 0,
+        wholesale: Boolean = false,
+        wholesaleBy: String = "",
     ): Long {
         val user = currentUser.value
         val op = Op.RecordSale(
@@ -7113,7 +7181,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             giftClientId = giftClientId, giftFrom = giftFrom, giftPays = giftPays, washTicketId = washTicketId, washPlan = washPlan, prepaid = prepaid,
             insurance = insurance, rx = rx, pays = pays, orderId = orderId, priceAuthBy = priceAuthBy, creditPay = creditPay, keepChange = keepChange,
             envases = envases,
-            pointsUsed = pointsUsed, pointsPay = pointsPay,
+            pointsUsed = pointsUsed, pointsPay = pointsPay, wholesale = wholesale, wholesaleBy = wholesaleBy,
         )
         pays.firstOrNull { it.method == PaymentMethods.TRANSFER }?.accountId?.let(::rememberTransferAccount)
         // La misma venta tocada dos veces mientras se guarda no se cobra dos veces.
@@ -8083,6 +8151,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     suspend fun saleItems(id: Long): List<SaleItem> = withContext(io) { db.saleQueries.itemsBySale(id).executeAsList() }
 
+    /** Venta al por mayor (85): "Por detalle" y "Por mayor" de un periodo (de una sucursal, o de todas con null). */
+    suspend fun wholesaleSplit(from: Long, to: Long, branch: Long? = null): Pair<Wholesale.Part, Wholesale.Part> = withContext(io) {
+        Wholesale.split(db.saleQueries.wholesaleLines(from, to).executeAsList().filter { branch == null || it.branchId == branch }.map {
+            Wholesale.SoldLine(it.saleId, it.saleWholesale == 1L, it.total, it.tax, it.gross, it.giftPaid, it.qty, it.price, it.cost, it.lineWholesale > 0)
+        })
+    }
+
     suspend fun salesBetween(from: Long, to: Long): List<Sale> = withContext(io) { db.saleQueries.selectBetween(from, to).executeAsList() }
 
     suspend fun itemsBetween(from: Long, to: Long): List<SaleItem> = withContext(io) { db.saleQueries.itemsBetween(from, to).executeAsList() }
@@ -9003,6 +9078,17 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val admins = users.value.filter { Hr.canEnter(it) && it.role == Roles.ADMIN && it.pinHash.isBlank() }
         for (a in admins) if (cloud.checkPinOnline(a.id, pin)) { metaPut(failKey("admin"), "0:0"); return PinResult.Ok to a.name }
         return local
+    }
+
+    /**
+     * El PIN de alguien que tiene el permiso [p] (un encargado; los administradores lo tienen todo). Si en este equipo no
+     * está, se revisa el de los administradores como en [authorizeAdminAnywhere] (también en la nube).
+     */
+    suspend fun authorizeFor(pin: String, p: Permission): Pair<PinResult, String?> {
+        pinLockedUntil("admin").takeIf { it > 0 }?.let { return PinResult.Locked(it) to null }
+        val who = users.value.firstOrNull { Hr.canEnter(it) && can(it.role, p, it.permissions) && checkPin(it, pin) }
+        if (who != null) { metaPut(failKey("admin"), "0:0"); return PinResult.Ok to who.name }
+        return authorizeAdminAnywhere(pin)
     }
 
     // ================= Vender y cobrar en caja =================

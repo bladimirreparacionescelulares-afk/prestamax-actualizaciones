@@ -811,7 +811,11 @@ fun ClientPickerDialog(clients: List<Client>, onPick: (Client?) -> Unit, onNew: 
                     Avatar(c.name)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(c.name, fontWeight = FontWeight.SemiBold)
+                        // Venta al por mayor (85): el cliente por mayor lleva su letrero.
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(c.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
+                            if (c.wholesale == 1L && com.vitrinapos.LocalAppState.current.settings.wholesaleOn) { Spacer(Modifier.width(6.dp)); com.vitrinapos.ui.screens.WholesaleBadge() }
+                        }
                         val sub = listOf(c.phone, c.docId).filter { it.isNotBlank() }.joinToString(" · ")
                         if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = AppTheme.extra.muted)
                     }

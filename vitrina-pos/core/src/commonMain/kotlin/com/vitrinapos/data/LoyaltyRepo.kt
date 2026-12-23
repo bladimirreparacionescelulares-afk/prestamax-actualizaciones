@@ -96,8 +96,9 @@ internal fun Repository.applySalePoints(op: Op.RecordSale, lines: List<CartLine>
         db.auditQueries.insert("Cobró con puntos", listOf(who, "${Loyalty.fmt(op.pointsUsed)} puntos = ${Money.format(pointsPaid, sym)}", "venta #$number")
             .filter { it.isNotBlank() }.joinToString(" · ").take(400), op.userName.ifBlank { userName }, localDeviceName, op.createdAt)
     }
-    if (!c.on) return
-    val eligible = Loyalty.eligible(total, lines.map { it.amount to lineExcludedSync(c, it.productId) }, pointsPaid)
+    // Venta al por mayor (85): la venta por mayor no gana puntos; una línea que bajó a por mayor tampoco.
+    if (!c.on || op.wholesale) return
+    val eligible = Loyalty.eligible(total, lines.map { it.amount to (it.wholesale > 0 || lineExcludedSync(c, it.productId)) }, pointsPaid)
     val earned = Loyalty.earn(c, eligible, op.createdAt)
     if (earned > 0) addPoints(client, earned, Loyalty.EARNED, eligible, saleId, number, if (Loyalty.isDouble(c, op.createdAt)) "Día doble" else "",
         op.userName, op.deviceId, op.createdAt)
@@ -203,11 +204,12 @@ suspend fun Repository.pointsPaidBetween(from: Long, to: Long): Map<Long, Long> 
 }
 
 /** Los puntos que gana el carrito (lo que se ve abajo del total). [pointsPaid]: lo que se paga con puntos. */
-fun Repository.pointsToEarn(lines: List<CartLine>, total: Long, pointsPaid: Long = 0, at: Long = Time.now(), s: AppSettings = settings.value): Long {
+fun Repository.pointsToEarn(lines: List<CartLine>, total: Long, pointsPaid: Long = 0, at: Long = Time.now(), s: AppSettings = settings.value, wholesale: Boolean = false): Long {
     val c = Loyalty.of(s)
-    if (!c.on) return 0
+    // Venta al por mayor (85): no gana puntos (ni las líneas que bajaron a por mayor).
+    if (!c.on || wholesale) return 0
     val byId = products.value.associateBy { it.id }
-    return Loyalty.earn(c, Loyalty.eligible(total, lines.map { l -> l.amount to (l.productId?.let { byId[it]?.categoryId } in c.excluded) }, pointsPaid), at)
+    return Loyalty.earn(c, Loyalty.eligible(total, lines.map { l -> l.amount to (l.wholesale > 0 || l.productId?.let { byId[it]?.categoryId } in c.excluded) }, pointsPaid), at)
 }
 
 /** ¿El producto no da puntos? (para "· no da puntos" en el carrito). */

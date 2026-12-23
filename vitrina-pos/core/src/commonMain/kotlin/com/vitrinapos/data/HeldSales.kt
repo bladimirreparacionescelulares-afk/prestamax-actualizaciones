@@ -44,6 +44,9 @@ data class HeldSale(
     val washPlan: WashPlanSale? = null,
     val insurance: SaleInsurance? = null,
     val rx: ControlledRx? = null,
+    /** Venta al por mayor (85): toda la venta por mayor y quién lo dejó (el cliente, el encargado o su permiso). */
+    val wholesale: Boolean = false,
+    val wholesaleBy: String = "",
 ) {
     val cart: List<CartLine> get() = lines.map { it.line }
     /** Cuántos productos lleva (líneas: 2 leches y 1 pan son 2 productos). */

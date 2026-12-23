@@ -65,6 +65,14 @@ sealed class Op {
     @Serializable @SerialName("productsDiscount")
     data class SetProductsDiscount(val ids: List<Long>, val pct: Int, val until: String = "", val user: String = "") : Op()
 
+    /**
+     * Poner precio por mayor a varios (85): [mode] = [Wholesale.GENERAL] (el % general), [Wholesale.FIXED] ([price] a todos)
+     * o [Wholesale.NONE] (no se venden por mayor). [min] "Por mayor desde N unidades": null = no se toca, 0 = se quita.
+     * Con precio fijo, los que quedarían debajo del costo no se tocan.
+     */
+    @Serializable @SerialName("productsWholesale")
+    data class SetProductsWholesale(val ids: List<Long>, val mode: Int, val price: Long = 0, val min: Double? = null, val user: String = "") : Op()
+
     /** Reportes de súper (78): "No volver a pedir" ([noReorder] true) o volver a pedir varios productos (el pedido sugerido no los trae). */
     @Serializable @SerialName("productsNoReorder")
     data class SetProductsNoReorder(val ids: List<Long>, val noReorder: Boolean, val user: String = "") : Op()
@@ -101,6 +109,8 @@ sealed class Op {
         /** Consentimiento firmado: respuestas del cuestionario de salud (null = no se cambia) y cuándo se firmó. */
         val consentNotes: String? = null,
         val consentAt: Long? = null,
+        /** Venta al por mayor (85): "Cliente por mayor" (null = no se cambia). */
+        val wholesale: Boolean? = null,
     ) : Op()
 
     @Serializable @SerialName("clientDel")
@@ -185,6 +195,13 @@ sealed class Op {
         /** Puntos para clientes (75): los puntos que usa el cliente para pagar y lo que valen (centavos; no entra a la caja). */
         val pointsUsed: Long = 0,
         val pointsPay: Long = 0,
+        /**
+         * Venta al por mayor (85): toda la venta va a precio por mayor (cliente por mayor o el botón "Por mayor"). Cada línea
+         * dice si fue por mayor ([CartLine.wholesale]); una línea que llega a "Por mayor desde N" baja sola sin esto.
+         */
+        val wholesale: Boolean = false,
+        /** Quién dejó vender por mayor: [Wholesale.BY_CLIENT] (el cliente por mayor), el encargado que puso su PIN, o vacío (su permiso). */
+        val wholesaleBy: String = "",
     ) : Op()
 
     /**
@@ -1645,6 +1662,7 @@ enum class Permission(val title: String, val detail: String) {
     CLIENT_CREDIT("Saldo a favor de clientes", "Dar saldo a un cliente, devolverle su saldo en efectivo o quitárselo"),
     PERSONAL_DEBTS("Cuentas personales del dueño", "Ver y anotar lo que le deben al dueño de su dinero (no es del negocio). Solo los administradores lo traen"),
     DELIVER("Entregar pedidos a domicilio", "Mis entregas: salir con el pedido, cobrar en la puerta y entregarlo (el mensajero)"),
+    WHOLESALE("Vender al por mayor", "Usar el botón \"Por mayor\" en Vender (sin él, pide el PIN de un encargado)"),
 }
 
 object Permissions {

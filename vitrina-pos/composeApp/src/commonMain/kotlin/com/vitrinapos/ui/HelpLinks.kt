@@ -76,6 +76,7 @@ object HelpLinks {
         Screen.Receivables -> "7.4"
         is Screen.DebtForm, is Screen.DebtDetail -> "7.6"
         Screen.LoyaltySettings -> "7.7"
+        Screen.WholesaleSettings -> "2.17"
         Screen.ScaleLabels -> "5.2"
         Screen.ScaleDevice -> "5.3"
         Screen.ScaleSend -> "5.7"

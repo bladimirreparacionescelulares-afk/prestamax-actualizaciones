@@ -361,6 +361,11 @@ fun CartClientPoints(app: AppState) {
 fun PointsEarnLine(app: AppState, total: Long, pointsPaid: Long = 0) {
     val s = app.settings
     if (app.cartClient == null || !Loyalty.of(s).on) return
+    // Venta al por mayor (85): no gana puntos.
+    if (app.cartWholesale && app.wholesaleOn(s)) {
+        Text("Las ventas por mayor no acumulan puntos", fontSize = 13.sp, color = AppTheme.extra.muted, modifier = Modifier.testTag("mayor-sin-puntos"))
+        return
+    }
     val n = app.repo.pointsToEarn(app.cart, total, pointsPaid, s = s)
     val green = MaterialTheme.colorScheme.primary
     Text(buildAnnotatedString {

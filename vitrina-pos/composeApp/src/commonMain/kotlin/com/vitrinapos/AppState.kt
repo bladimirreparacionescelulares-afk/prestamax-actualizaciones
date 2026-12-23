@@ -27,6 +27,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 
 sealed interface Screen {
@@ -289,6 +291,8 @@ sealed interface Screen {
     data object AreaSettings : Screen
     /** Configuración → Puntos para clientes (74). */
     data object LoyaltySettings : Screen
+    /** Configuración → Venta al por mayor (85). */
+    data object WholesaleSettings : Screen
 }
 
 val LocalAppState = staticCompositionLocalOf<AppState> { error("AppState no disponible") }
@@ -1075,7 +1079,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     }
 
     /** Líneas sueltas del producto (por unidad al precio normal, o una oferta o presentación que puso el carrito). */
-    private fun CartLine.isLoose(p: Product) = productId == p.id && serials.isEmpty() && giftCode.isEmpty() && scale.isEmpty() && (deal || (packQty == 1.0 && price == p.sellPrice))
+    private fun CartLine.isLoose(p: Product) = productId == p.id && serials.isEmpty() && giftCode.isEmpty() && scale.isEmpty() && (deal || (packQty == 1.0 && basePrice == p.sellPrice))
 
     /**
      * Ofertas y presentaciones: junta las unidades sueltas del producto y las vuelve a repartir en la forma más barata
@@ -1158,7 +1162,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         if (k.deal) return addToCart(p, k.qty * count)
         val limit = stockLimit(p.id)
         if (limit != null && qtyInCart(p.id) + k.qty * count > limit + 1e-9) { toastError(stockMessage(p.name, limit)); return false }
-        val i = cart.indexOfFirst { it.productId == p.id && !it.deal && it.packQty == k.qty && it.price == k.price && it.scale.isEmpty() }
+        val i = cart.indexOfFirst { it.productId == p.id && !it.deal && it.packQty == k.qty && it.basePrice == k.price && it.scale.isEmpty() }
         if (i >= 0) cart[i] = cart[i].copy(qty = cart[i].qty + count) else cart.add(CartLine.ofPack(p, k, count, settingsNow.currencySymbol))
         return true
     }
@@ -1199,7 +1203,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         if (cart.any { sn in it.serials }) { toast("El IMEI $sn ya está en la venta"); return false }
         val u = repo.availableUnits.value.firstOrNull { it.serial == sn }
         if (u == null || u.productId != p.id) { toast("El IMEI $sn no está en existencia"); return false }
-        val i = cart.indexOfFirst { it.productId == p.id && it.price == p.sellPrice }
+        val i = cart.indexOfFirst { it.productId == p.id && it.basePrice == p.sellPrice }
         if (i >= 0) cart[i] = cart[i].copy(qty = cart[i].qty + 1, serials = cart[i].serials + sn)
         else cart.add(CartLine.of(p, 1.0, listOf(sn)))
         return true
@@ -1230,7 +1234,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         val limit = stockLimit(p.id)
         if (limit != null && qtyInCart(p.id) + qty > limit + 1e-9) { toastError(stockMessage(p.name, limit)); return false }
         if (splitsLoose(p)) { regroup(p, looseUnits(p) + qty); return true }
-        val i = cart.indexOfFirst { it.productId == p.id && it.price == p.sellPrice && it.packQty == 1.0 && it.scale.isEmpty() }
+        val i = cart.indexOfFirst { it.productId == p.id && it.basePrice == p.sellPrice && it.packQty == 1.0 && it.scale.isEmpty() }
         val newQty = (if (i >= 0) cart[i].qty else 0.0) + qty
         if (i >= 0) cart[i] = cart[i].copy(qty = newQty) else cart.add(CartLine.of(p, qty))
         return true
@@ -1309,6 +1313,72 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartPays.clear(); cartGiftPays.clear(); cartVoucher = null; cartPrepaid.clear(); cartWashId = null; cartWashPlan = null; cartInsurance = null; cartRx = null
         cartOrderId = null; cartEcfType = null; cartNote = ""; cartPriceAuth = ""; callNameTyped = null; cartEnvBack.clear()
         promoCart.clear()
+        cartWholesale = false; cartWholesaleBy = ""; wholesaleClientSeen = null
+    }
+
+    // ---------- Venta al por mayor (85) ----------
+
+    /** Toda la venta va por mayor: el cliente es "Cliente por mayor" o se tocó "Por mayor" en el carrito. */
+    var cartWholesale by mutableStateOf(false)
+    /** Quién dejó vender por mayor: [com.vitrinapos.data.Wholesale.BY_CLIENT], el encargado que puso su PIN o vacío (su permiso). */
+    var cartWholesaleBy by mutableStateOf("")
+    /** "Vender al por mayor": la ventana del PIN del encargado (quien vende no tiene el permiso). */
+    var wholesaleAsk by mutableStateOf(false)
+    /** El cliente que ya se vio en el carrito (para encender o apagar "Por mayor" solo al cambiar de cliente). */
+    private var wholesaleClientSeen: Pair<Long?, Boolean>? = null
+
+    fun wholesaleCfg(s: AppSettings = settingsNow) = com.vitrinapos.data.Wholesale.of(s)
+
+    /** La venta al por mayor está encendida en Configuración (sin ella no sale nada de esto). */
+    fun wholesaleOn(s: AppSettings = settingsNow): Boolean = s.wholesaleOn
+
+    /** Pone o quita los precios por mayor del carrito (lo llama solo el carrito después de cada cambio; ver [keepWholesale]). */
+    fun applyWholesale(s: AppSettings = settingsNow) {
+        val c = wholesaleCfg(s)
+        if (!c.on && cartWholesale) { cartWholesale = false; cartWholesaleBy = "" }
+        // Apagada y sin nada por mayor en el carrito (lo de siempre): no se toca nada.
+        if (!c.on && cart.none { it.wholesale > 0 }) return
+        val now = cart.toList()
+        val next = com.vitrinapos.data.Wholesale.reprice(now, repo.products.value.associateBy { it.id }, c, cartWholesale, s.currencySymbol)
+        if (next === now) return
+        if (next.size == now.size) next.forEachIndexed { i, l -> if (cart[i] != l) cart[i] = l }
+        else { cart.clear(); cart.addAll(next) }
+    }
+
+    /** El botón "Por mayor" del carrito: lo apaga, o lo enciende con el permiso (sin él, pide el PIN de un encargado). */
+    fun toggleWholesale() {
+        if (cartWholesale) { cartWholesale = false; cartWholesaleBy = ""; applyWholesale(); return }
+        if (!wholesaleOn()) return
+        if (can(Permission.WHOLESALE)) { cartWholesale = true; cartWholesaleBy = ""; applyWholesale() } else wholesaleAsk = true
+    }
+
+    /** El encargado puso su PIN: toda la venta va por mayor. */
+    fun wholesaleAuthorized(who: String) {
+        wholesaleAsk = false
+        cartWholesale = true; cartWholesaleBy = who.ifBlank { "Encargado" }
+        applyWholesale()
+    }
+
+    /** Al cambiar de cliente: uno por mayor enciende "Por mayor" solo (no pide permiso: el dueño lo marcó); al quitarlo se apaga. */
+    private fun followWholesaleClient(s: AppSettings) {
+        val c = cartClient
+        val key = c?.id to (c?.wholesale == 1L)
+        if (key == wholesaleClientSeen) return
+        wholesaleClientSeen = key
+        if (s.wholesaleOn && c?.wholesale == 1L) { cartWholesale = true; cartWholesaleBy = com.vitrinapos.data.Wholesale.BY_CLIENT }
+        else if (cartWholesaleBy == com.vitrinapos.data.Wholesale.BY_CLIENT) { cartWholesale = false; cartWholesaleBy = "" }
+    }
+
+    /** Corre mientras la app está abierta: cada cambio del carrito, del cliente o de la configuración pone los precios por mayor. */
+    suspend fun keepWholesale() {
+        kotlinx.coroutines.flow.combine(
+            androidx.compose.runtime.snapshotFlow { Triple(cart.toList(), cartWholesale, cartClient?.id to cartClient?.wholesale) },
+            repo.settings.map { com.vitrinapos.data.Wholesale.of(it) to it.currencySymbol }.distinctUntilChanged(),
+        ) { a, _ -> a }.collect {
+            val s = settingsNow
+            followWholesaleClient(s)
+            applyWholesale(s)
+        }
     }
 
     // ---------- Ventas en espera ----------
@@ -1350,6 +1420,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             orderId = cartOrderId, ecfType = cartEcfType, note = cartNote,
             callName = callNameTyped?.takeIf { it.first == cartClient?.id }?.second, priceAuth = cartPriceAuth,
             payMethod = cartPayMethod, pays = cartPays.toList(), washId = cartWashId, washPlan = cartWashPlan, insurance = cartInsurance, rx = cartRx,
+            wholesale = cartWholesale, wholesaleBy = cartWholesaleBy,
         )
         heldSales.add(sale)
         saveHeld()
@@ -1375,6 +1446,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         cartDiscount = sale.discount; cartQuoteId = sale.quoteId; cartOrderId = sale.orderId; cartEcfType = sale.ecfType; cartNote = sale.note
         cartPriceAuth = sale.priceAuth; cartPayMethod = sale.payMethod; cartPays.addAll(sale.pays)
         cartWashId = sale.washId; cartWashPlan = sale.washPlan; cartInsurance = sale.insurance; cartRx = sale.rx
+        cartWholesale = sale.wholesale; cartWholesaleBy = sale.wholesaleBy
         sale.clientId?.let { cid ->
             val known = repo.clients.value.firstOrNull { it.id == cid }
             if (known != null) cartClient = known
@@ -1523,6 +1595,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         if (cart.isNotEmpty()) { toast("Hay otra venta en el carrito: cóbrala primero o vacía el carrito"); return }
         clearCart()
         cart.addAll(com.vitrinapos.data.Orders.items(o))
+        // Venta al por mayor: el pedido que se armó por mayor se cobra por mayor (así lo dejó quien lo preparó).
+        if (com.vitrinapos.data.Wholesale.wholeSaleOf(cart, repo.products.value.associateBy { it.id }, wholesaleCfg())) { cartWholesale = true; cartWholesaleBy = "Pedido ${o.number}" }
         cartOrderId = o.id
         cartQuoteId = o.quoteId
         cartDiscount = o.discount
@@ -1912,7 +1986,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.OrderNew, is Screen.OrderSent -> listOf(Permission.ORDER_PREPARE)
         Screen.OrdersToCharge, is Screen.OrderDetail -> listOf(Permission.ORDER_CHARGE)
         Screen.OrdersToDeliver -> listOf(Permission.ORDER_DELIVER, Permission.ORDER_CHARGE)
-        Screen.OrderSettings, Screen.AreaSettings, Screen.LoyaltySettings -> listOf(Permission.SETTINGS)
+        Screen.OrderSettings, Screen.AreaSettings, Screen.LoyaltySettings, Screen.WholesaleSettings -> listOf(Permission.SETTINGS)
         is Screen.ProductForm, Screen.Categories -> listOf(Permission.CATALOG_EDIT)
         Screen.StockMoves, Screen.StockCount, is Screen.StockCountDetail, is Screen.Kardex, is Screen.ProductUnits -> listOf(Permission.ADJUST_STOCK)
         is Screen.StockEntry, Screen.Purchases, is Screen.PurchaseDetail, Screen.MeatIntake, is Screen.ReceiveGoods -> listOf(Permission.PURCHASES)

@@ -278,6 +278,12 @@ data class AppSettings(
     val returnMaxDays: Int = 30,
     /** Cambiar por otro producto (84): a los cuántos días vence el vale de cambio (0 = no vence). */
     val changeVoucherDays: Int = ChangeVouchers.DEFAULT_DAYS,
+    /** Venta al por mayor (85): encendida (apagada por defecto: así nada cambia en ningún lado). */
+    val wholesaleOn: Boolean = false,
+    /** Venta al por mayor: el precio por mayor es el precio normal menos este por ciento (1 a 90). */
+    val wholesalePct: Int = Wholesale.DEFAULT_PCT,
+    /** Venta al por mayor: de cuánto en cuánto se redondea el precio por mayor, en pesos (1 = al peso, 5 o 10). */
+    val wholesaleRound: Int = 1,
     /** Monto (centavos) de una devolución o merma a partir del cual se pide un administrador. */
     val approvalAmount: Long = 500000,
     // Facturación electrónica (e-CF)
@@ -557,6 +563,9 @@ data class AppSettings(
         "cashDiffLimit" to cashDiffLimit.toString(),
         "returnMaxDays" to returnMaxDays.toString(),
         "changeVoucherDays" to changeVoucherDays.toString(),
+        "wholesaleOn" to wholesaleOn.toString(),
+        "wholesalePct" to wholesalePct.toString(),
+        "wholesaleRound" to wholesaleRound.toString(),
         "approvalAmount" to approvalAmount.toString(),
         "repairDiagnosisFee" to repairDiagnosisFee.toString(),
         "repairWarrantyDays" to repairWarrantyDays.toString(),
@@ -846,6 +855,9 @@ data class AppSettings(
                 cashDiffLimit = m["cashDiffLimit"]?.toLongOrNull() ?: d.cashDiffLimit,
                 returnMaxDays = i("returnMaxDays", d.returnMaxDays),
                 changeVoucherDays = i("changeVoucherDays", d.changeVoucherDays).coerceIn(0, 3650),
+                wholesaleOn = b("wholesaleOn", d.wholesaleOn),
+                wholesalePct = i("wholesalePct", d.wholesalePct).takeIf { it in 1..Wholesale.MAX_PCT } ?: d.wholesalePct,
+                wholesaleRound = i("wholesaleRound", d.wholesaleRound).takeIf { it in Wholesale.ROUNDS } ?: d.wholesaleRound,
                 approvalAmount = m["approvalAmount"]?.toLongOrNull() ?: d.approvalAmount,
                 fiscalEnabled = b("fiscalEnabled", d.fiscalEnabled),
                 fiscalEnv = s("fiscalEnv", d.fiscalEnv),

@@ -173,6 +173,8 @@ object Rules {
         is Op.ChangeVoucherOut -> null
         // Promociones de supermercado (77): con las ventas (en todos los planes), como las ofertas y descuentos.
         is Op.PromoOp -> Modules.SALES
+        // Venta al por mayor (85): poner precio por mayor a varios va con los productos, en todos los planes (como el descuento).
+        is Op.SetProductsWholesale -> null
         // Editar en hoja: cambiar existencias o mínimos es del inventario; precios, costos, códigos y categorías, de todos.
         is Op.EditProductsBatch -> if (op.items.any { it.stock != null || it.minStock != null }) Modules.INVENTORY else null
         is Op.SaveProduct -> when {

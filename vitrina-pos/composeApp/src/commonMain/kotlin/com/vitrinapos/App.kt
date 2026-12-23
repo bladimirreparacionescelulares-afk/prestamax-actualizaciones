@@ -168,6 +168,8 @@ fun App(graph: AppGraph, onReady: (AppState) -> Unit = {}) {
     val app = remember(graph) { AppState(graph, scope).also(onReady) }
     // El carrito queda guardado en el equipo: si Android cierra la app, la venta no se pierde.
     LaunchedEffect(app) { CartKeeper.keep(app) }
+    // Venta al por mayor (85): el carrito pone y quita los precios por mayor solo.
+    LaunchedEffect(app) { app.keepWholesale() }
     // Modo ponchador (60): las fotos de las marcas de más de 90 días se borran solas (al abrir y una vez al día).
     LaunchedEffect(app) {
         while (true) {
@@ -527,6 +529,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.OrderSettings -> OrderSettingsScreen()
         Screen.AreaSettings -> com.vitrinapos.ui.screens.AreaSettingsScreen()
         Screen.LoyaltySettings -> com.vitrinapos.ui.screens.LoyaltySettingsScreen()
+        Screen.WholesaleSettings -> com.vitrinapos.ui.screens.WholesaleSettingsScreen()
         is Screen.SaleDetail -> SaleDetailScreen(screen.id)
         is Screen.PdfViewer -> com.vitrinapos.ui.screens.PdfViewerScreen(screen.path, screen.title)
         Screen.SalesHistory -> SalesHistoryScreen()

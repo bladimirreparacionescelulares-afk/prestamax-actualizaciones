@@ -549,6 +549,8 @@ fun ReportsScreen() {
         ) {
             // Reportes de súper (77): lo vendido, los clientes, el ticket promedio y el dinero parado; por hora, por cajero y por categoría.
             val cmp = before?.takeIf { it > 0 }?.let { b -> ((total + returned - b) * 100.0 / b).roundToInt() }
+            // Venta al por mayor (85): lo vendido y la ganancia por detalle y por mayor.
+            if (area == null) WholesaleReportCards(from, to, branchSel, recent, wide)
             SuperSummaryTop(kpis, range, cmp, hours, sup, wide) { tab = it; ReportsPreview.tab = it }
             // Caja y bancos (Fase 2): el flujo de dinero, a un toque.
             if (app.allows(Screen.MoneyFlow)) AppCard(onClick = { app.open(Screen.MoneyFlow) }, padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {

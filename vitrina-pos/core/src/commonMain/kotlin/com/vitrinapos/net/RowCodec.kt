@@ -45,15 +45,17 @@ object RowCodec {
             "discountPct" to L, "discountUntil" to S,
             // "No volver a pedir" (77).
             "noReorder" to L,
+            // Venta al por mayor (85).
+            "wholesaleMode" to L, "wholesalePrice" to L, "wholesaleMin" to D,
         ),
         t("client", "id" to L, "name" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L, "creditLimit" to L, "healthNotes" to S,
-            "birthday" to S, "consentAt" to L, "consentNotes" to S, "archived" to L),
+            "birthday" to S, "consentAt" to L, "consentNotes" to S, "archived" to L, "wholesale" to L),
         t("supplier", "id" to L, "name" to S, "contact" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L),
         t(
             "sale", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "gross" to L, "discount" to L, "tax" to L, "total" to L,
             "costTotal" to L, "taxIncluded" to L, "paymentMethod" to S, "received" to L, "changeDue" to L, "status" to S, "quoteId" to L,
             "createdAt" to L, "deviceId" to S, "userId" to L, "userName" to S, "branchId" to L, "balance" to L, "dueAt" to L, "giftPaid" to L, "insured" to L,
-            "sellerId" to L, "sellerName" to S, "orderId" to L, "areaId" to L, "creditPaid" to L,
+            "sellerId" to L, "sellerName" to S, "orderId" to L, "areaId" to L, "creditPaid" to L, "wholesale" to L,
         ),
         // Vender y cobrar en caja: los pedidos que arma el vendedor y cobra la caja (se ven en vivo en las cajas).
         t(
@@ -169,7 +171,7 @@ object RowCodec {
         t("bankRecon", "id" to L, "accountId" to L, "fromAt" to L, "toAt" to L, "bankBalance" to L, "appBalance" to L, "matched" to L,
             "onlyBank" to L, "onlyApp" to L, "rows" to S, "fileName" to S, "userName" to S, "branchId" to L, "createdAt" to L),
         t("saleItem", "id" to L, "saleId" to L, "productId" to L, "name" to S, "code" to S, "qty" to D, "price" to L, "cost" to L, "taxable" to L, "serials" to S, "packQty" to D, "taxRate" to D,
-            "areaId" to L, "listPrice" to L, "detail" to S, "listPct" to L, "promo" to S),
+            "areaId" to L, "listPrice" to L, "detail" to S, "listPct" to L, "promo" to S, "wholesale" to L, "retailPrice" to L),
         t(
             "quote", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "gross" to L, "discount" to L, "tax" to L, "total" to L,
             "taxIncluded" to L, "validDays" to L, "notes" to S, "status" to S, "saleId" to L, "createdAt" to L, "updatedAt" to L, "userName" to S,

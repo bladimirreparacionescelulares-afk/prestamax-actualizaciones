@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Star
@@ -116,6 +117,11 @@ internal fun settingsEntries(quotes: Boolean = true): List<SettingsEntry> = list
         com.vitrinapos.data.Loyalty.of(app.settingsNow).let { c ->
             if (c.on) "Encendido · 1 punto por cada ${com.vitrinapos.data.Money.whole(c.perAmount, app.settingsNow.currencySymbol)}" else "Apagado"
         }
+    },
+    // Venta al por mayor (85): precios más bajos para quien compra en cantidad.
+    SettingsEntry("mayor", Icons.Rounded.Sell, Color(0xFF1E5BB8), "Venta al por mayor", "Precios más bajos para quien compra en cantidad", SETTINGS_GROUPS[0],
+        "por mayor mayorista al por mayor precio cantidad colmado distribuidor revendedor cliente por mayor lista de precios", target = Screen.WholesaleSettings) { app ->
+        app.settingsNow.let { s -> if (s.wholesaleOn) "Encendido · precio normal menos ${s.wholesalePct} %" else "Apagado" }
     },
     SettingsEntry("areas", Icons.Rounded.Storefront, Color(0xFFE0612F), "Áreas del negocio", "Un solo RNC dividido en partes: colmado, ferretería…", SETTINGS_GROUPS[0],
         "area areas colmado ferreteria seccion parte division departamento local", target = Screen.AreaSettings) { app ->

@@ -587,7 +587,9 @@ fun ProductTile(p: Product, inCart: Double, onAdd: () -> Unit, onEdit: () -> Uni
             }
             Text(p.fullName, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp, modifier = Modifier.height(34.dp))
             // El precio va solo en su línea (completo aunque aparezcan los botones de quitar y agregar). En oferta, el de antes tachado.
+            // Mientras la venta va por mayor, al lado: "· mayor RD$45".
             ProductPrice(p, 16.sp)
+            WholesaleTileHint(app, p, 12.5.sp, own = true)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(p.code, fontSize = 11.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 // Si ya está en el carrito, se puede quitar uno sin ir al cobro.
@@ -687,6 +689,7 @@ fun ProductListRow(p: Product, inCart: Double, onAdd: () -> Unit, onEdit: () -> 
             // El precio bajo el nombre: así el nombre usa todo el ancho aunque aparezcan − cantidad +. En oferta, el de antes tachado y el letrero.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ProductPrice(p, 14.5.sp, Modifier.weight(1f, fill = false))
+                WholesaleTileHint(app, p)
                 if (p.onOffer) { Spacer(Modifier.width(6.dp)); OfferBadge(p) }
             }
             if (detail.isNotBlank()) Text(detail, fontSize = 12.sp, color = if (p.trackStock == 1L && p.stock <= 0 && variants == 0) AppTheme.extra.danger else AppTheme.extra.muted,
@@ -835,6 +838,8 @@ private fun CartPanel(app: AppState) {
                     fontWeight = if (look != null) FontWeight.Bold else null)
             }
         }
+        // Venta al por mayor (85): el cliente por mayor y el botón "Por mayor".
+        WholesaleCartHeader(app)
         CartClientPoints(app)
         ChangeBanner()
         if (app.cart.isEmpty()) {
@@ -861,6 +866,7 @@ private fun CartPanel(app: AppState) {
                 }
             }
         }
+        WholesaleSavingBar(app)
         // Promociones: "Le falta 1 Malta…" y el cupón.
         PromoCartBlock(app, app.promoCart.result, app.promoCart.any)
         if (look != null) {
@@ -931,6 +937,7 @@ private fun CartPanel(app: AppState) {
     if (pickClient) {
         ClientPickerDialog(clients, onPick = { app.cartClient = it; pickClient = false }, onNew = { pickClient = false; app.open(Screen.ClientForm()) }, onDismiss = { pickClient = false })
     }
+    WholesaleAuthDialog(app)
 }
 
 /** Tarjeta de un producto con variantes (color, capacidad…): al tocarla se elige cuál. */
@@ -1001,6 +1008,8 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
                 "${Money.format(line.price, s.currencySymbol)} · ${Money.format(line.amount, s.currencySymbol)}",
                 fontSize = 12.sp, color = AppTheme.extra.muted,
             )
+            // Venta al por mayor: "Por mayor" o "Precio fijo" con el precio de detalle tachado, o "No se vende por mayor".
+            WholesaleLineTag(app, line)
             if (rateTag != null) com.vitrinapos.ui.components.ItbisPill(rateTag, Modifier.padding(top = 2.dp))
             // 100 sueltas al precio de la funda: "100 unidades = 1 funda (RD$145.00)".
             if (line.deal && line.packQty > 1.0) app.repo.products.value.firstOrNull { it.id == line.productId }
@@ -1274,6 +1283,8 @@ fun CheckoutScreen() {
                     keepChange = keepChange && app.cartClient != null && !combined && method == PaymentMethods.CASH && change > 0,
                     envases = envItems,
                     pointsUsed = if (points.pay > 0) points.used else 0, pointsPay = points.pay,
+                    // Venta al por mayor (85): toda la venta por mayor y quién lo dejó (el cliente, el encargado o su permiso).
+                    wholesale = app.cartWholesale && app.wholesaleOn(), wholesaleBy = app.cartWholesaleBy,
                 )
             }.getOrElse {
                 // En la nube, sin internet y sin copia del certificado: se explica y la venta queda en el carrito.
@@ -1358,6 +1369,7 @@ fun CheckoutScreen() {
             }
             ChangeBanner()
             CheckoutClientPoints(app.cartClient)
+            if (app.wholesaleOn(s)) AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) { WholesaleCartHeader(app) }
             AppCard(padding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)) {
                 val firstEnv = envLines.indexOfFirst { it.isNotEmpty() }
                 app.cart.forEachIndexed { i, line ->
@@ -1367,6 +1379,7 @@ fun CheckoutScreen() {
                 }
                 if (envItems.any { it.back > 0 }) { EnvaseBroughtRow(envItems, envCat, s.currencySymbol); Spacer(Modifier.height(6.dp)) }
             }
+            WholesaleSavingBar(app)
             PromoCartBlock(app, app.promoCart.result, app.promoCart.any)
             AppCard {
                 TotalsBlock(totals, s.currencySymbol, s.taxName)
@@ -1532,6 +1545,7 @@ fun CheckoutScreen() {
 
     if (giveCredit && creditClient != null) CreditLimitDialog(creditClient) { giveCredit = false }
     VoucherAskDialog()
+    WholesaleAuthDialog(app)
     if (pickGift) ClientPickerDialog(clients, onPick = { giftTo = it; pickGift = false }, onNew = { pickGift = false; app.open(Screen.ClientForm()) }, onDismiss = { pickGift = false })
     if (pickClient) {
         ClientPickerDialog(clients, onPick = { app.cartClient = it; pickClient = false }, onNew = { pickClient = false; app.open(Screen.ClientForm()) }, onDismiss = { pickClient = false })
