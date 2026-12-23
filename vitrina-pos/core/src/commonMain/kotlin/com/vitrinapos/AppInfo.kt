@@ -2,8 +2,8 @@ package com.vitrinapos
 
 /** Versión de la app. build.gradle.kts la lee de aquí: es el único lugar donde se cambia. */
 object AppInfo {
-    const val VERSION = "1.107.0"
-    const val BUILD = 141
+    const val VERSION = "1.107.1"
+    const val BUILD = 142
 }
 
 /** Funciones listas en el código pero todavía sin aprobar: no se ven hasta encenderlas aquí. */

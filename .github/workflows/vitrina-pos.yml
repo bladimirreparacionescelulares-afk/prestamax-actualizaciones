@@ -36,7 +36,8 @@ jobs:
   android:
     name: APK de Android y pruebas
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 50: con la app más grande, achicar el APK (R8) pasaba de los 30 minutos y la corrida se cancelaba (1.107.0).
+    timeout-minutes: 50
     defaults:
       run:
         working-directory: vitrina-pos
