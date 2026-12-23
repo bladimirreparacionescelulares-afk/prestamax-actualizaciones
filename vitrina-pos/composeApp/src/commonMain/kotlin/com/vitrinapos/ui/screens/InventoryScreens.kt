@@ -831,6 +831,7 @@ fun StockLossDialog(productId: Long?, serial: String?, onDone: () -> Unit) {
     if (needAuth) {
         com.vitrinapos.ui.components.AdminAuthDialog(
             "Merma grande", "${n.fmtQty()} ${p.fullName}: ${Money.format((n * p.cost).roundToLong(), app.settings.currencySymbol)} a costo.",
+            com.vitrinapos.data.AuthAction.STOCK_LOSS, "${n.fmtQty()} ${p.fullName}",
             onAuthorized = { name ->
                 needAuth = false
                 scope.launch {
@@ -1383,6 +1384,7 @@ fun SaleReturnScreen(saleId: Long) {
     if (needAuth) com.vitrinapos.ui.components.AdminAuthDialog(
         "Devolución que pide autorización",
         listOfNotNull(if (tooOld) "La venta tiene más de ${rules.returnMaxDays} días." else null, if (tooBig) "Se devuelven ${Money.format(amount, sym)}." else null).joinToString(" "),
+        com.vitrinapos.data.AuthAction.RETURN, "Venta #${d.sale.number} · ${Money.format(amount, sym)}",
         onAuthorized = { name -> needAuth = false; send(name) }, onDismiss = { needAuth = false },
     )
     // Cambiar por otro producto (84): lo devuelto queda a favor en un vale y se abre Vender con el cambio (con o sin cliente).

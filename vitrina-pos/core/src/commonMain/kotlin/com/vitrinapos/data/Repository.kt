@@ -1614,6 +1614,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.RecipeOp -> Recipes.apply(this@Repository, op, now)
                     is Op.DeliveryOp -> Delivery.apply(this@Repository, op, now)
                     is Op.ShopOp -> ShopOps.apply(this@Repository, op, now)
+                    is Op.StaffCardOp -> StaffCards.apply(this@Repository, op, now)
                     is Op.PayPayroll -> { payPayrollLocal(op, now); JsonNull }
                     is Op.PayGovernment -> { payGovLocal(op, now); JsonNull }
                     is Op.VoidGovPayment -> {
@@ -4431,6 +4432,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.RecipeOp -> Recipes.describe(this, op)
             is Op.DeliveryOp -> Delivery.describe(this, op)
             is Op.ShopOp -> ShopOps.describe(this, op)
+            is Op.StaffCardOp -> StaffCards.describe(this, op)
             is Op.SaveInsurer -> (if (op.id == null) "Agregó una ARS" else "Cambió una ARS") to "${op.name.trim()} · cubre ${op.coveragePct} %"
             is Op.SaveLot -> db.productQueries.selectById(op.productId).executeAsOneOrNull()?.let { (if (op.id == null) "Agregó un lote" else "Corrigió un lote") to "${it.fullName} · ${op.lot.trim()} · vence ${Lots.monthText(op.expiresAt)} · ${op.qty.fmtQty()} und" }
             is Op.RemoveLot -> db.lotQueries.lotById(op.lotId).executeAsOneOrNull()?.let { l ->
@@ -9053,7 +9055,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     fun pinLockedUntil(key: String): Long =
         metaGet(failKey(key))?.split(':')?.getOrNull(1)?.toLongOrNull()?.takeIf { it > Time.now() } ?: 0
 
-    private fun registerPinFailure(key: String): PinResult {
+    internal fun registerPinFailure(key: String): PinResult {
         val count = (metaGet(failKey(key))?.split(':')?.getOrNull(0)?.toIntOrNull() ?: 0) + 1
         val lockMinutes = if (count % 5 == 0) when (count / 5) { 1 -> 1; 2 -> 5; else -> 15 } else 0
         val until = if (lockMinutes > 0) Time.now() + lockMinutes * 60_000L else 0

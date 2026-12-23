@@ -248,6 +248,8 @@ private fun UserDetailBody(id: Long, modifier: Modifier, wide: Boolean) {
                 ProfileCard(app, u, wide = true)
             }
             Column(Modifier.weight(1f).fillMaxHeight().touchVerticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Carnet de permisos (87).
+                StaffCardSection(u, wide = true)
                 AccessSection(app, u, users)
             }
         }
@@ -257,6 +259,8 @@ private fun UserDetailBody(id: Long, modifier: Modifier, wide: Boolean) {
                 Modifier.widthIn(max = 720.dp).fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                // Carnet de permisos (87): arriba, como en la maqueta.
+                StaffCardSection(u, wide = false)
                 ProfileCard(app, u, wide = false)
                 AccessSection(app, u, users)
             }

@@ -248,6 +248,8 @@ fun PosScreen(wide: Boolean) {
             com.vitrinapos.ui.TypingFocus.active -> false
             // "No conozco este código" abierta: lo que lea el lector va a su buscador (o se ignora), no a la venta.
             app.unknownCode != null -> false
+            // Carnet de permisos (87): solo sirve en la ventana que pide permiso; aquí no se busca ni se agrega nada.
+            com.vitrinapos.data.StaffCards.looksLike(c) -> { app.platform.scanFeedback(false); app.toast("El carnet solo sirve cuando la app pide permiso"); true }
             // Los tickets del lavadero y las reservas son de su pantalla.
             !mine && (com.vitrinapos.data.Washes.looksLikeCode(c) || com.vitrinapos.data.Bookings.looksLikeCode(c) || com.vitrinapos.data.WashMembers.codeIn(c) != null) -> false
             else -> {
@@ -1061,7 +1063,8 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
     orderPrice?.let { (q, p) ->
         com.vitrinapos.ui.components.AdminAuthDialog(
             "Cambiar el precio del pedido",
-            "${line.name}: ${Money.format(line.price, s.currencySymbol)} → ${Money.format(p, s.currencySymbol)}. La caja necesita el PIN de un administrador.",
+            "${line.name}: ${Money.format(line.price, s.currencySymbol)} → ${Money.format(p, s.currencySymbol)}.",
+            com.vitrinapos.data.AuthAction.PRICE, "${line.name}: ${Money.format(line.price, s.currencySymbol)} → ${Money.format(p, s.currencySymbol)}",
             onAuthorized = { who -> orderPrice = null; app.cartPriceAuth = who.ifBlank { "Administrador" }; apply(q, p) }, onDismiss = { orderPrice = null },
         )
     }
@@ -1069,6 +1072,7 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
         com.vitrinapos.ui.components.AdminAuthDialog(
             "Precio por debajo del costo",
             "${line.name} cuesta ${Money.format(line.cost, s.currencySymbol)} y lo quieres vender a ${Money.format(p, s.currencySymbol)}.",
+            com.vitrinapos.data.AuthAction.BELOW_COST, "${line.name} a ${Money.format(p, s.currencySymbol)}",
             onAuthorized = { pendingPrice = null; apply(q, p) }, onDismiss = { pendingPrice = null },
         )
     }
@@ -1553,6 +1557,7 @@ fun CheckoutScreen() {
     pendingDiscount?.let { amount ->
         com.vitrinapos.ui.components.AdminAuthDialog(
             "Autorizar descuento", "Descuento de ${Money.format(amount, s.currencySymbol)} sobre ${Money.format(totals.gross, s.currencySymbol)}.",
+            com.vitrinapos.data.AuthAction.DISCOUNT, "Descuento de ${Money.format(amount, s.currencySymbol)}",
             onAuthorized = { app.cartDiscount = amount; pendingDiscount = null }, onDismiss = { pendingDiscount = null },
         )
     }

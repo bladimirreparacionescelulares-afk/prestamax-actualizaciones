@@ -637,33 +637,14 @@ fun WholesaleAuthDialog(app: AppState) {
     WholesalePinSheet(app, onDismiss = { app.wholesaleAsk = false }) { app.wholesaleAuthorized(it) }
 }
 
-/** La ventana del PIN del encargado (con el permiso "Vender al por mayor"). [title]: "Vender al por mayor" o "Cotizar al por mayor". */
+/**
+ * La ventana del permiso "Vender al por mayor": el PIN de un encargado o, con los carnets de permisos encendidos (87), su
+ * carnet o Mi carnet. [title]: "Vender al por mayor" o "Cotizar al por mayor".
+ */
 @Composable
 fun WholesalePinSheet(app: AppState, title: String = "Vender al por mayor", onDismiss: () -> Unit, onAuthorized: (String) -> Unit) {
-    var pin by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberSafeScope()
-    MayorSheet(onDismiss, "mayor-pin") { _ ->
-        Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
-        Text("Tú no tienes permiso. Pide a un encargado que ponga su PIN.", fontSize = 14.sp, color = AppTheme.extra.muted, lineHeight = 19.sp)
-        TextInput(pin, { pin = it.filter(Char::isDigit).take(8); error = null }, "PIN del encargado", Modifier.fillMaxWidth().testTag("mayor-pin-campo"),
-            keyboard = KeyboardType.NumberPassword, visual = PasswordVisualTransformation(), error = error)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(12.dp)) { Text("Cancelar", fontWeight = FontWeight.Bold) }
-            Button(onClick = {
-                scope.launch {
-                    val (r, name) = app.repo.authorizeFor(pin, Permission.WHOLESALE)
-                    when (r) {
-                        is com.vitrinapos.data.Repository.PinResult.Ok -> { app.toast("Autorizado por $name"); onAuthorized(name?.ifBlank { null } ?: "Encargado") }
-                        is com.vitrinapos.data.Repository.PinResult.Locked -> { error = "Demasiados intentos. Espera unos minutos."; pin = "" }
-                        is com.vitrinapos.data.Repository.PinResult.Wrong -> { error = "PIN incorrecto. Quedan ${r.attemptsLeft} intentos."; pin = "" }
-                    }
-                }
-            }, enabled = pin.length >= 4, modifier = Modifier.weight(1f).height(48.dp).testTag("mayor-pin-aceptar"), shape = RoundedCornerShape(12.dp)) {
-                Text("Aceptar", fontWeight = FontWeight.Bold)
-            }
-        }
-    }
+    PermissionAuthSheet(app, title, "Tú no tienes este permiso. Pide a un encargado que autorice.", com.vitrinapos.data.AuthAction.WHOLESALE, title, onDismiss,
+        { who -> onAuthorized(who.ifBlank { "Encargado" }) }, tag = "mayor-pin", plainMessage = "Tú no tienes permiso. Pide a un encargado que ponga su PIN.")
 }
 
 // ---------------- Cotizaciones y pedidos a domicilio ----------------

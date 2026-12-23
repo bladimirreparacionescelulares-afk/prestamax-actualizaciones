@@ -286,6 +286,15 @@ data class AppSettings(
     val wholesaleRound: Int = 1,
     /** Monto (centavos) de una devolución o merma a partir del cual se pide un administrador. */
     val approvalAmount: Long = 500000,
+    // ---------- Carnet de permisos (87) ----------
+    /** Usar carnets para autorizar (apagado por defecto: el PIN sigue igual). Lo cambia [Op.SetStaffCards]. */
+    val staffCardOn: Boolean = false,
+    /** Las acciones que piden carnet y PIN del dueño del carnet (claves de [AuthAction] separadas por coma; "-" = ninguna). */
+    val staffCardPinActions: String = "",
+    /** Llave con que se firman los carnets (la pone quien aplica las operaciones; no se muestra ni llega al celular personal). */
+    val staffCardKey: String = "",
+    /** Los 4 números del negocio que van en el carnet (para decir "es de otro negocio"; no es secreto). */
+    val staffCardTag: String = "",
     // Facturación electrónica (e-CF)
     val fiscalEnabled: Boolean = false,
     val fiscalEnv: String = "TEST",
@@ -567,6 +576,10 @@ data class AppSettings(
         "wholesalePct" to wholesalePct.toString(),
         "wholesaleRound" to wholesaleRound.toString(),
         "approvalAmount" to approvalAmount.toString(),
+        "staffCardOn" to staffCardOn.toString(),
+        "staffCardPinActions" to staffCardPinActions,
+        "staffCardKey" to staffCardKey,
+        "staffCardTag" to staffCardTag,
         "repairDiagnosisFee" to repairDiagnosisFee.toString(),
         "repairWarrantyDays" to repairWarrantyDays.toString(),
         "repairAbandonDays" to repairAbandonDays.toString(),
@@ -859,6 +872,10 @@ data class AppSettings(
                 wholesalePct = i("wholesalePct", d.wholesalePct).takeIf { it in 1..Wholesale.MAX_PCT } ?: d.wholesalePct,
                 wholesaleRound = i("wholesaleRound", d.wholesaleRound).takeIf { it in Wholesale.ROUNDS } ?: d.wholesaleRound,
                 approvalAmount = m["approvalAmount"]?.toLongOrNull() ?: d.approvalAmount,
+                staffCardOn = b("staffCardOn", d.staffCardOn),
+                staffCardPinActions = s("staffCardPinActions", d.staffCardPinActions),
+                staffCardKey = s("staffCardKey", d.staffCardKey),
+                staffCardTag = s("staffCardTag", d.staffCardTag),
                 fiscalEnabled = b("fiscalEnabled", d.fiscalEnabled),
                 fiscalEnv = s("fiscalEnv", d.fiscalEnv),
                 fiscalKind = s("fiscalKind", d.fiscalKind),

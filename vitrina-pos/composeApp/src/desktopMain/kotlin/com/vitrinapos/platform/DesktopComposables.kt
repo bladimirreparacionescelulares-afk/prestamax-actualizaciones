@@ -121,6 +121,9 @@ actual fun ContinuousScanner(onCode: (String) -> Unit, modifier: androidx.compos
 @Composable
 actual fun LockLandscape() {}
 
+@Composable
+actual fun BrightScreenMode() {}
+
 /** Extensiones de un tipo de archivo (vacío = cualquiera). */
 private fun extensionsOf(mime: String): List<String> = when (mime.lowercase()) {
     "application/zip", "application/x-zip-compressed" -> listOf("zip")

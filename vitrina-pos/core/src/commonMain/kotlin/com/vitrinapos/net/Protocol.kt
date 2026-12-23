@@ -45,8 +45,9 @@ const val PROTOCOL_VERSION = 1
  * - 33: Cambiar por otro producto: la devolución deja un vale de cambio (se cobra con él, se devuelve o pasa al saldo).
  * - 34: Taller: novedad al cliente (el mensaje que ve en la página de su orden).
  * - 35: Venta al por mayor: el precio por mayor del producto, el cliente por mayor y la venta por mayor.
+ * - 36: Carnet de permisos: el carnet de cada encargado, Mi carnet y lo que queda anotado de cada autorización.
  */
-const val NET_LEVEL = 35
+const val NET_LEVEL = 36
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -116,6 +117,8 @@ const val NET_LEVEL_REPAIRS_TOGETHER = 34
 const val NET_LEVEL_REPAIR_NEWS = 34
 /** Desde este nivel el principal entiende la venta al por mayor (precio por mayor del producto, cliente por mayor y venta por mayor). */
 const val NET_LEVEL_WHOLESALE = 35
+/** Desde este nivel el principal entiende los carnets de permisos (el carnet, Mi carnet y las autorizaciones anotadas). */
+const val NET_LEVEL_STAFF_CARD = 36
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

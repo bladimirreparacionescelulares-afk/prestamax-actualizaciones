@@ -217,7 +217,7 @@ fun SaleDetailScreen(id: Long) {
     val creditNote = docs.firstOrNull { it.type == 34L }
     var showCreditNote by remember { mutableStateOf(false) }
     var debitNote by remember { mutableStateOf(false) }
-    var authVoid by remember { mutableStateOf(false) }
+    var authVoid by remember { mutableStateOf(StaffCardPreview.voidAsk) }
     var sharing by remember { mutableStateOf(false) }
     var voidReason by remember { mutableStateOf("") }
     // Farmacia: lo que cubrió el seguro sale en el ticket (1.72).
@@ -398,6 +398,7 @@ fun SaleDetailScreen(id: Long) {
     if (debitNote) DebitNoteDialog(sale.id) { debitNote = false }
     if (authVoid) com.vitrinapos.ui.components.AdminAuthDialog(
         "Anular una venta de otro día", "Esta venta es del ${Time.date(sale.createdAt)}. Si se pagó en efectivo, el dinero sale de la caja de hoy.",
+        com.vitrinapos.data.AuthAction.VOID_SALE, "Venta #${sale.number}",
         onAuthorized = { authVoid = false; confirmVoid = true }, onDismiss = { authVoid = false },
     )
     if (confirmVoid && ecf != null) {
@@ -552,6 +553,16 @@ fun ReportsScreen() {
             // Venta al por mayor (85): lo vendido y la ganancia por detalle y por mayor (también de un área).
             WholesaleReportCards(from, to, branchSel, recent, wide, area)
             SuperSummaryTop(kpis, range, cmp, hours, sup, wide) { tab = it; ReportsPreview.tab = it }
+            // Carnet de permisos (87): las autorizaciones de los encargados (con su carnet, Mi carnet o su PIN).
+            if (app.allows(Screen.Authorizations)) AppCard(onClick = { app.open(Screen.Authorizations) }, padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp), modifier = Modifier.testTag("reportes-autorizaciones")) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Autorizaciones", fontWeight = FontWeight.Bold)
+                        Text("Quién autorizó qué, a quién y cómo (carnet, Mi carnet o PIN)", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    }
+                    Text("Ver ›", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
+            }
             // Caja y bancos (Fase 2): el flujo de dinero, a un toque.
             if (app.allows(Screen.MoneyFlow)) AppCard(onClick = { app.open(Screen.MoneyFlow) }, padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1159,6 +1170,7 @@ fun CashScreen() {
     }
     if (needAuth) com.vitrinapos.ui.components.AdminAuthDialog(
         "Diferencia en la caja", "Faltan o sobran más de ${Money.format(s.cashDiffLimit, sym)}.",
+        com.vitrinapos.data.AuthAction.CASH_DIFF, "Cierre de caja",
         onAuthorized = { name -> needAuth = false; doClose(name) }, onDismiss = { needAuth = false; dropHeld = false },
     )
     lastClose?.let { t ->

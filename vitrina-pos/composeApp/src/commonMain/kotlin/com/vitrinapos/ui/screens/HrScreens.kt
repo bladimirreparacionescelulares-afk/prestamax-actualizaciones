@@ -664,6 +664,8 @@ fun EmployeeFileScreen(id: Long, startTab: Int = 0) {
                             if (pay) LightButton("Aumento", Modifier.weight(1f)) { dialog = "aumento" }
                         }
                         DataCard(app, u, pay)
+                        // Carnet de permisos (87): también desde Recursos Humanos.
+                        StaffCardSection(u, wide = false)
                     }
                     1 -> {
                         AppCard(padding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {

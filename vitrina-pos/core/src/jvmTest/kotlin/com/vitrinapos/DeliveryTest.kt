@@ -195,7 +195,7 @@ class DeliveryTest {
         assertTrue(Delivery.needsNewPrincipal(Op.ChargeDelivery(1, PaymentMethods.CASH)))
         // El mensajero no toma pedidos ni recibe efectivo; la tienda no da fiao sin "Vender a crédito".
         val courier = com.vitrinapos.db.AppUser(9, "Junior", "", Roles.COURIER, 1, 0, "", "", "", "", "", "", 0, "", "", "", "", "", 0, 0.0, 0, "QUINCENAL", "", 1,
-            "", "", null, "FIJO", "EFECTIVO", "", "", "", "", "", "", 0)
+            "", "", null, "FIJO", "EFECTIVO", "", "", "", "", "", "", 0, 0, 0, 0, "")
         assertNotNull(OpRules.deny(Op.SaveDelivery(null, "u", null, "Ana", address = "x", lines = emptyList()), courier))
         assertNotNull(OpRules.deny(Op.HandoverDelivery(1, 100, emptyList()), courier))
         assertNull(OpRules.deny(Op.ChargeDelivery(1, PaymentMethods.CASH), courier))

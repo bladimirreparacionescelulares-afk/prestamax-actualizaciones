@@ -42,7 +42,14 @@ CREATE TABLE appUser (
   -- Modo ponchador (60): el PIN de ponchar (huella con sal; aparte del de entrar, sirve aunque no use el programa) y la
   -- versión de su carnet con QR (al imprimir otro sube y el viejo deja de servir).
   punchPin TEXT NOT NULL DEFAULT '',
-  carnetVersion INTEGER NOT NULL DEFAULT 0
+  carnetVersion INTEGER NOT NULL DEFAULT 0,
+  -- Carnet de permisos (87): si autoriza con carnet (0 = lo que trae su rol: el administrador sí; 1 = sí; 2 = no), el número
+  -- de su carnet (sube al imprimir otro o al anularlo: el viejo deja de servir), cuándo se imprimió (0 = no tiene uno
+  -- impreso) y la semilla de "Mi carnet" (el código que cambia cada 30 segundos en su celular).
+  staffCard INTEGER NOT NULL DEFAULT 0,
+  staffCardNo INTEGER NOT NULL DEFAULT 0,
+  staffCardPrintedAt INTEGER NOT NULL DEFAULT 0,
+  staffCardSeed TEXT NOT NULL DEFAULT ''
 );
 
 selectAll:
@@ -90,3 +97,16 @@ UPDATE appUser SET punchPin = ? WHERE id = ?;
 
 setCarnetVersion:
 UPDATE appUser SET carnetVersion = ? WHERE id = ?;
+
+-- Carnet de permisos (87).
+setStaffCard:
+UPDATE appUser SET staffCard = ? WHERE id = ?;
+
+setStaffCardNo:
+UPDATE appUser SET staffCardNo = ?, staffCardPrintedAt = ?, staffCardSeed = ? WHERE id = ?;
+
+setStaffCardSeed:
+UPDATE appUser SET staffCardSeed = ? WHERE id = ?;
+
+clearStaffCardsPrinted:
+UPDATE appUser SET staffCardPrintedAt = 0;

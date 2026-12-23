@@ -1595,6 +1595,54 @@ sealed class Op {
     @Serializable @SerialName("yearReopen")
     data class ReopenYear(val year: Int, val reason: String = "", val user: String = "") : Op()
 
+    // ================= Carnet de permisos (87) =================
+
+    /** Carnet de permisos: las aplica [StaffCards] (el carnet, Mi carnet y lo que queda anotado de cada autorización). */
+    @Serializable
+    sealed class StaffCardOp : Op()
+
+    /**
+     * Configuración → Carnet de permisos: encendido y las acciones que piden carnet y PIN ([StaffCards.pinActions], claves de
+     * [AuthAction] separadas por coma). Al encenderlo, quien la aplica crea la llave del negocio (la primera vez).
+     */
+    @Serializable @SerialName("staffCardsCfg")
+    data class SetStaffCards(val on: Boolean, val pinActions: List<String>, val by: String = "") : StaffCardOp()
+
+    /** "Puede autorizar con carnet" en la ficha: [allow] 0 = lo que trae su rol, 1 = sí, 2 = no. */
+    @Serializable @SerialName("staffCardAllow")
+    data class SetStaffCard(val userId: Long, val allow: Int, val by: String = "") : StaffCardOp()
+
+    /**
+     * Imprimir carnet (uno o varios, "Imprimir todos"): a cada uno le sube el número (el carnet de antes deja de servir).
+     * Devuelve {"id": "lo que lleva el carnet"}.
+     */
+    @Serializable @SerialName("staffCardNew")
+    data class NewStaffCards(val userIds: List<Long>, val by: String = "") : StaffCardOp()
+
+    /** "Anular (se perdió)": sube el número sin imprimir otro; el carnet perdido deja de servir en todos los equipos. */
+    @Serializable @SerialName("staffCardVoid")
+    data class VoidStaffCard(val userId: Long, val by: String = "") : StaffCardOp()
+
+    /** Mi carnet la primera vez: le da su semilla (si ya tiene una no cambia nada). Cada quien la suya o quien maneja usuarios. */
+    @Serializable @SerialName("staffCardSeed")
+    data class EnsureStaffCardSeed(val userId: Long, val by: String = "") : StaffCardOp()
+
+    /** Cambiar la llave de los carnets: todos los carnets impresos dejan de servir (Mi carnet sigue). */
+    @Serializable @SerialName("staffCardKey")
+    data class RotateStaffCardKey(val by: String = "") : StaffCardOp()
+
+    /**
+     * Una autorización (PIN del encargado, su carnet o Mi carnet): [action] es la clave de [AuthAction], [detail] lo que se
+     * autorizó ("Venta #0128"), [cashier] quien la pidió, [byId]/[byName] quien autorizó, [method] [StaffCards.PIN],
+     * [StaffCards.CARD] o [StaffCards.PHONE] y [withPin] si además puso su PIN. [at]: la hora del equipo (pudo estar sin
+     * internet); [uid]: la misma autorización no se anota dos veces.
+     */
+    @Serializable @SerialName("authLog")
+    data class LogAuthorization(
+        val uid: String, val action: String, val detail: String = "", val cashier: String = "", val byId: Long? = null, val byName: String = "",
+        val method: String, val withPin: Boolean = false, val cardNo: Long = 0, val deviceId: String = "", val at: Long = 0,
+    ) : StaffCardOp()
+
     companion object {
         val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; classDiscriminator = "op" }
     }

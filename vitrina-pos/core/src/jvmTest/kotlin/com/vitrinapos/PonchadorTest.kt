@@ -164,7 +164,7 @@ class PonchadorTest {
         val now = Time.now()
         fun tc(kind: String, ms: Long) = com.vitrinapos.db.TimeClock(1, 1, "Luis Méndez", kind, ms, Attendance.dayOf(ms), "", "", "", 0, ms, "", "", "", "", "", "", null)
         val u = com.vitrinapos.db.AppUser(1, "Luis Méndez", "", Roles.SELLER, 1, 0, "", "", "", "", "", "", 0, "", "", "", "", "", 0, 0.0, 0, "QUINCENAL", "",
-            1, "", "", null, "FIJO", "EFECTIVO", "", "", "", "", "", "", 0)
+            1, "", "", null, "FIJO", "EFECTIVO", "", "", "", "", "", "", 0, 0, 0, 0, "")
         val last = tc(Attendance.IN, now - 2 * 60_000L)
         assertNotNull(Ponchador.recentAt(last, now))
         val rec = Ponchador.recent(u, last, now)

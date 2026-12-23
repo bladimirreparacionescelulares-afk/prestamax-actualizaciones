@@ -919,36 +919,19 @@ fun SavingLabel(text: String, saving: Boolean, color: androidx.compose.ui.graphi
     }
 }
 
-/** Pide el PIN de un administrador para algo fuera de los límites del usuario. */
+/**
+ * Pide permiso a un administrador para algo fuera de los límites del usuario: su PIN como siempre o, con los carnets de
+ * permisos encendidos (87), su carnet por el lector o Mi carnet ([com.vitrinapos.ui.screens.PermissionAuthSheet]). [action]
+ * dice qué se autoriza (para las que piden carnet y PIN y para lo anotado); [detail], sobre qué ("Venta #0128").
+ */
 @Composable
-fun AdminAuthDialog(title: String, message: String, onAuthorized: (String) -> Unit, onDismiss: () -> Unit) {
+fun AdminAuthDialog(title: String, message: String, action: com.vitrinapos.data.AuthAction, detail: String = "", onAuthorized: (String) -> Unit, onDismiss: () -> Unit) {
     val app = com.vitrinapos.LocalAppState.current
-    var pin by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { if (!app.needsAdminAuth) onAuthorized(app.repo.currentUser.value?.name ?: "") }
-    AppAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(message)
-                Text("Un administrador debe autorizarlo con su PIN. Queda anotado.", fontSize = 13.sp, color = AppTheme.extra.muted)
-                TextInput(pin, { pin = it.filter(Char::isDigit).take(8); error = null }, "PIN del administrador", keyboard = KeyboardType.NumberPassword,
-                    visual = androidx.compose.ui.text.input.PasswordVisualTransformation(), error = error)
-            }
-        },
-        confirmButton = {
-            val authScope = androidx.compose.runtime.rememberCoroutineScope()
-            EnterTextButton(enabled = pin.length >= 4, onClick = { authScope.launch {
-                val (r, name) = app.repo.authorizeAdminAnywhere(pin)
-                when (r) {
-                    is com.vitrinapos.data.Repository.PinResult.Ok -> { app.toast("Autorizado por $name"); onAuthorized(name ?: "") }
-                    is com.vitrinapos.data.Repository.PinResult.Locked -> { error = "Demasiados intentos. Espera unos minutos."; pin = "" }
-                    is com.vitrinapos.data.Repository.PinResult.Wrong -> { error = "PIN incorrecto. Quedan ${r.attemptsLeft} intentos."; pin = "" }
-                }
-            } }) { Text("Autorizar") }
-        },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    if (!app.needsAdminAuth) return
+    com.vitrinapos.ui.screens.PermissionAuthSheet(
+        app, title, "$message Un administrador lo autoriza con su carnet o su PIN. Queda anotado.", action, detail.ifBlank { message }, onDismiss, onAuthorized,
+        plainMessage = "$message Un administrador debe autorizarlo con su PIN. Queda anotado.",
     )
 }
 

@@ -191,6 +191,11 @@ fun MoreScreen() {
         add(MoreItem(Icons.Rounded.Store, "Sucursales", if (branchList.size > 1) "${branchList.size} sucursales · aquí: ${app.repo.thisBranch?.name ?: "Principal"}" else "Locales del negocio", Screen.Branches))
         add(MoreItem(Icons.Rounded.Groups, "Recursos Humanos", if (app.planHas(com.vitrinapos.data.PlanModules.HR)) "Empleados, asistencia, permisos, nómina y préstamos" else "Empleados y asistencia", Screen.Employees))
         if (app.repo.currentUser.collectAsState().value != null && app.planHas(com.vitrinapos.data.PlanModules.HR)) add(MoreItem(Icons.Rounded.BeachAccess, "Mis vacaciones y permisos", "Pide días libres y mira los que te quedan", Screen.MyLeave))
+        // Carnet de permisos (87): Mi carnet, para quien autoriza con carnet.
+        app.repo.currentUser.collectAsState().value?.let { me -> app.repo.users.collectAsState().value.firstOrNull { it.id == me.id } }
+            ?.takeIf { s.staffCardOn && com.vitrinapos.data.StaffCards.allowed(it) }
+            ?.let { add(MoreItem(Icons.Rounded.Badge, "Mi carnet", "Para autorizar en la caja: muéstralo al lector o a la cámara", Screen.MiCarnet)) }
+        if (s.staffCardOn) add(MoreItem(Icons.Rounded.Badge, "Autorizaciones", "Quién autorizó qué, a quién y cómo", Screen.Authorizations))
     }.filter { app.allows(it.screen) }.let { all ->
         // Farmacia, lavadero y masajes: aquí solo lo que no está ya en el menú de su módulo.
         val ws = app.closedWorkspace(s) ?: return@let all

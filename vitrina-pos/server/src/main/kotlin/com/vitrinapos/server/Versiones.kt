@@ -72,6 +72,8 @@ internal fun fromOfflineQueue(op: Op, deadline: Long): Boolean = when (op) {
     is Op.PayPayable -> op.offline
     is Op.CashMove -> (op.at ?: Long.MAX_VALUE) < deadline
     is Op.CashCount -> (op.at ?: Long.MAX_VALUE) < deadline
+    // Carnet de permisos (87): la autorización anotada sin internet (la hora es la del equipo).
+    is Op.LogAuthorization -> op.at in 1 until deadline
     is Op.OpenCash -> (op.at ?: Long.MAX_VALUE) < deadline
     is Op.CloseCash -> (op.at ?: Long.MAX_VALUE) < deadline
     is Op.ClockPunch -> op.at < deadline

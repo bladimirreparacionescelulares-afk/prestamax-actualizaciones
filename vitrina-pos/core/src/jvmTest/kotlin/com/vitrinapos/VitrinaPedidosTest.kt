@@ -287,7 +287,7 @@ class VitrinaPedidosTest {
     @Test
     fun permisosColaYRed() {
         val courier = com.vitrinapos.db.AppUser(9, "Junior", "", Roles.COURIER, 1, 0, "", "", "", "", "", "", 0, "", "", "", "", "", 0, 0.0, 0, "QUINCENAL", "", 1,
-            "", "", null, "FIJO", "EFECTIVO", "", "", "", "", "", "", 0)
+            "", "", null, "FIJO", "EFECTIVO", "", "", "", "", "", "", 0, 0, 0, 0, "")
         val seller = courier.copy(role = Roles.SELLER)
         val accept = Op.AcceptShopOrder(1, "40-60")
         assertEquals(listOf(Permission.SELL, Permission.ORDER_PREPARE), OpRules.permissionFor(accept))

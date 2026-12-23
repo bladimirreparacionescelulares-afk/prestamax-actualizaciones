@@ -117,6 +117,8 @@ object OpRules {
         is Op.DeliveryOp -> Delivery.permissionFor(op)
         // Vitrina Pedidos (81): aceptar y rechazar, quien atiende los pedidos; bloquear, clientes; "en la app", el catálogo.
         is Op.ShopOp -> ShopOps.permissionFor(op)
+        // Carnet de permisos (87): la configuración, de Configuración; el carnet de cada quien, de quien maneja los usuarios.
+        is Op.StaffCardOp -> StaffCards.permissionFor(op)
         // Lo de la TSS y la DGII: quien lleva la contabilidad o la nómina.
         is Op.PayGovernment, is Op.VoidGovPayment -> listOf(Permission.REPORTS, Permission.USERS)
         // Ponchar: cada quien con su PIN en el equipo (también quien no usa la app).
@@ -193,6 +195,7 @@ object OpRules {
         // Ponchar: cada quien por sí mismo (con su PIN); por otro, solo quien maneja los usuarios o Recursos Humanos.
         if (op is Op.ClockPunch && op.userId != user.id && !can(user, Permission.USERS) && !can(user, Permission.HR_STAFF)) return "Cada quien poncha con su propio PIN"
         if (op is Op.HrOp) HrBook.deny(op, user)?.let { return it }
+        if (op is Op.StaffCardOp) StaffCards.deny(op, user) { can(user, it) }?.let { return it }
         val need = permissionFor(op) ?: return null
         if (need.none { can(user, it) }) return "No tienes permiso para esto (${need.first().title})"
         if (op is Op.DebtOp) Debts.deny(op) { can(user, it) }?.let { return it }
@@ -352,6 +355,7 @@ object OpRules {
             is Op.RecipeOp -> Recipes.stamp(op, name, deviceId)
             is Op.DeliveryOp -> Delivery.stamp(op, name, id, deviceId)
             is Op.ShopOp -> ShopOps.stamp(op, name)
+            is Op.StaffCardOp -> StaffCards.stamp(op, name, deviceId)
             is Op.ReopenYear -> op.copy(user = name)
             is Op.ApplyCount -> op.copy(user = name)
             is Op.ReturnSale -> op.copy(user = name, deviceId = deviceId)
@@ -390,6 +394,7 @@ object OpRules {
             // El certificado de la nube y sus copias los anota solo la nube (un equipo solo puede vaciar la lista de copias).
             // La llave de los enlaces del taller también: si un equipo la cambiara, los recibos ya impresos dejarían de servir.
             is Op.SaveSettings -> op.copy(values = op.values.filter { (k, v) -> k != "fiscalCloudCert" && k != "payAccounts" && k != "punchKey" && k != "ponchadores" &&
+                k != "staffCardKey" && k != "staffCardTag" &&
                 k != "repairKey" && (k != "fiscalCertCopies" || v.isEmpty()) })
             else -> op
         }

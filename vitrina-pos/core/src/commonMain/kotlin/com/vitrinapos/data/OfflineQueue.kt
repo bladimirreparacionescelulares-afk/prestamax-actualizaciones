@@ -68,6 +68,8 @@ object OfflineQueue {
         is Op.RecipeOp,
         // Puntos para clientes: el ajuste a mano espera en la cola (usar puntos al cobrar pide internet, como el saldo a favor).
         is Op.AdjustPoints,
+        // Carnet de permisos (87): cada autorización queda anotada aunque no haya internet (se revisó en el equipo).
+        is Op.LogAuthorization,
         -> true
         // Un equipo o un turno nuevo lleva un código impreso para el cliente: lo da la nube, para que el papel y el sistema digan lo mismo.
         // Cambiar uno que ya existe sí se puede sin internet.

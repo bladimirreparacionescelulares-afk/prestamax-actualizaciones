@@ -167,6 +167,8 @@ object Rules {
         is Op.DeliveryOp -> null
         // Vitrina Pedidos (81): pedidos a domicilio que llegan por el enlace del negocio (en todos los planes, como el domicilio).
         is Op.ShopOp -> null
+        // Carnet de permisos (87): en todos los planes (es parte de los usuarios y permisos).
+        is Op.StaffCardOp -> null
         // Puntos para clientes (75): como el saldo a favor, en todos los planes (se ganan y se usan al vender).
         is Op.AdjustPoints -> null
         // Cambiar por otro producto (84): el vale de cambio es parte de las devoluciones y va en todos los planes.

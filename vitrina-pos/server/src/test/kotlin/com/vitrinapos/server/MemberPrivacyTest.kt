@@ -51,4 +51,21 @@ class MemberPrivacyTest {
         // Con el permiso (el dueño en su celular): todo.
         assertEquals(5, MemberPrivacy.filter(all, me = 1, personal = true).size)
     }
+
+    @Test
+    fun losCarnetsDePermisosNoSeFiltranAlCelularDeOtro() {
+        val all = listOf(
+            Change("appUser", "1", buildJsonObject { put("id", 1); put("name", "Ana"); put("staffCardSeed", "semilla1"); put("staffCardNo", 3) }),
+            Change("appUser", "2", buildJsonObject { put("id", 2); put("name", "Luis"); put("staffCardSeed", "semilla2"); put("staffCardNo", 1) }),
+            Change("setting", "staffCardKey", buildJsonObject { put("key", "staffCardKey"); put("content", "llave") }),
+            Change("setting", "staffCardTag", buildJsonObject { put("key", "staffCardTag"); put("content", "4821") }),
+        )
+        val out = MemberPrivacy.filter(all, me = 2)
+        fun u(id: Long) = out.first { it.t == "appUser" && it.k == "$id" }.row!!
+        // Su propia semilla sí (para su Mi carnet); la de otro no (con ella haría el código de Ana). El número sí llega.
+        assertEquals("semilla2", u(2)["staffCardSeed"]!!.jsonPrimitive.content)
+        assertEquals("", u(1)["staffCardSeed"]!!.jsonPrimitive.content); assertEquals("3", u(1)["staffCardNo"]!!.jsonPrimitive.content)
+        // La llave de los carnets no llega; los números del negocio sí (no son secretos).
+        assertEquals(listOf("staffCardTag"), out.filter { it.t == "setting" }.map { it.k })
+    }
 }

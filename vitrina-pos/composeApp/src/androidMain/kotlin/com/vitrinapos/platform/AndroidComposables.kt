@@ -204,6 +204,24 @@ actual fun LockLandscape() {
     }
 }
 
+@Composable
+actual fun BrightScreenMode() {
+    val context = LocalContext.current
+    androidx.compose.runtime.DisposableEffect(context) {
+        var c: android.content.Context? = context
+        while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+        val window = (c as? android.app.Activity)?.window
+        val flags = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or android.view.WindowManager.LayoutParams.FLAG_SECURE
+        val before = window?.attributes?.screenBrightness
+        window?.addFlags(flags)
+        window?.let { w -> w.attributes = w.attributes.also { it.screenBrightness = 1f } }
+        onDispose {
+            window?.clearFlags(flags)
+            if (before != null) window.let { w -> w.attributes = w.attributes.also { it.screenBrightness = before } }
+        }
+    }
+}
+
 /**
  * Guardar un archivo con su tipo real (el 606 en .txt, el Excel, el PDF): con un tipo fijo, Android le ponía ".zip"
  * al nombre y la Oficina Virtual de la DGII no lo aceptaba.

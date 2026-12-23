@@ -186,6 +186,11 @@ internal fun settingsEntries(quotes: Boolean = true): List<SettingsEntry> = list
         "usuarios pin permisos empleados cajero", target = Screen.Users) { app ->
         app.repo.users.value.count { it.active == 1L }.let { if (it == 0) "Sin usuarios" else "$it ${if (it == 1) "activo" else "activos"}" }
     },
+    // Carnet de permisos (87): el encargado autoriza pasando su carnet por el lector o con Mi carnet.
+    SettingsEntry("carnets", Icons.Rounded.Badge, Color(0xFF0E7C66), "Carnet de permisos", "El encargado autoriza con su carnet o Mi carnet", SETTINGS_GROUPS[2],
+        "carnet permisos autorizar encargado qr codigo de barras lector escaner mi carnet pin gaveta anular devolver", target = Screen.StaffCardSettings) { app ->
+        app.settingsNow.let { s -> if (s.staffCardOn) com.vitrinapos.data.StaffCards.active(app.repo.users.value).size.let { n -> "Encendido · $n ${if (n == 1) "carnet activo" else "carnets activos"}" } else "Apagado: se autoriza con el PIN" }
+    },
     SettingsEntry("seguridad", Icons.Rounded.Lock, Color(0xFF8E24AA), "Seguridad", "Bloqueo, cierre de caja y autorizaciones", SETTINGS_GROUPS[2],
         "bloquear pin cierre a ciegas diferencia devolucion merma autorizacion") { "Bloqueo, cierre de caja y autorizaciones" },
     SettingsEntry("datos", Icons.Rounded.Shield, Color(0xFF2E7D32), "Datos y respaldo", "Dónde están guardados tus datos", SETTINGS_GROUPS[2],

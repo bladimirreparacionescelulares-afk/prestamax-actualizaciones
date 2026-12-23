@@ -272,7 +272,12 @@ object RowCodec {
             "usesApp" to L, "birthday" to S, "email" to S, "workArea" to L, "contract" to S, "payMethod" to S, "bankName" to S, "bankAccount" to S,
             "nss" to S, "afp" to S, "ars" to S,
             // Modo ponchador (60).
-            "punchPin" to S, "carnetVersion" to L),
+            "punchPin" to S, "carnetVersion" to L,
+            // Carnet de permisos (87).
+            "staffCard" to L, "staffCardNo" to L, "staffCardPrintedAt" to L, "staffCardSeed" to S),
+        // Carnet de permisos (87): cada autorización de un encargado (PIN, carnet o Mi carnet).
+        t("authLog", "id" to L, "uid" to S, "action" to S, "detail" to S, "cashier" to S, "byId" to L, "byName" to S, "method" to S, "withPin" to L,
+            "cardNo" to L, "deviceId" to S, "createdAt" to L),
         t("timeClock", "id" to L, "userId" to L, "userName" to S, "kind" to S, "at" to L, "day" to S, "note" to S, "byUser" to S, "device" to S, "voided" to L, "createdAt" to L,
             // Modo ponchador (60): la foto, el ponchador, cómo ponchó y si la anularon desde Revisar fotos.
             "photo" to S, "station" to S, "method" to S, "allowedBy" to S, "voidReason" to S, "voidedBy" to S, "voidedAt" to L),

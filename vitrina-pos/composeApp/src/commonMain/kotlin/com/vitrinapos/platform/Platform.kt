@@ -178,3 +178,10 @@ expect val scannerUsesCamera: Boolean
 /** Mientras se muestra, la pantalla del celular se pone de lado (para firmar con más espacio). En la PC no hace nada. */
 @Composable
 expect fun LockLandscape()
+
+/**
+ * Mi carnet (87): mientras se ve, la pantalla no se apaga, va al brillo más alto (para que el lector lo lea) y no sale en
+ * las capturas de pantalla. En la computadora no hace nada.
+ */
+@Composable
+expect fun BrightScreenMode()
