@@ -5,6 +5,7 @@ package com.vitrinapos.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -66,6 +68,7 @@ import com.vitrinapos.data.Time
 import com.vitrinapos.data.createFiado
 import com.vitrinapos.data.fiadoDeviceBySerial
 import com.vitrinapos.data.fiadoDevices
+import com.vitrinapos.data.fiadoHistory
 import com.vitrinapos.platform.PdfCanvas
 import com.vitrinapos.platform.rememberBarcodeScanner
 import com.vitrinapos.platform.rememberImagePicker
@@ -103,7 +106,19 @@ data class FiadoDraft(
     val first: String = "", val signClient: String = "", val signSeller: String = "",
     /** WhatsApp automático: "Acepta recibir avisos por WhatsApp" (queda en el cliente). */
     val waOptIn: Boolean = false,
+    /** Mejoras (90): los productos de más, el vendedor y quién permitió fiar fuera de las reglas (PIN o carnet). */
+    val extras: List<FiadoExtraLine> = emptyList(),
+    val sellerId: Long? = null, val sellerName: String = "",
+    val authorizedBy: String = "",
 )
+
+/** Un producto de más en el fiado nuevo (accesorio del inventario, sin IMEI). */
+data class FiadoExtraLine(val productId: Long, val name: String, val qty: Double, val price: Long) {
+    val amount get() = Math.round(qty * price)
+}
+
+/** Lo de todos los productos de más. */
+val FiadoDraft.extrasTotal get() = extras.sumOf { it.amount }
 
 /** Para las capturas y las pruebas: el paso en que abre y lo que trae escrito. */
 object FiadoNewPreview {
@@ -136,13 +151,32 @@ fun FiadoNewScreen(productId: Long? = null) {
         if (productId != null && d.productId == null) devices.firstOrNull { it.product.id == productId }?.let { dv -> d = d.withDevice(dv, dv.serials.firstOrNull().orEmpty()) }
     }
     val rate = d.rate.replace(',', '.').toDoubleOrNull() ?: -1.0
-    val plan = Fiados.plan(d.price ?: 0, d.down ?: 0, rate, d.count, d.freq, d.day, DatePick.parse(d.first))
+    val plan = Fiados.plan((d.price ?: 0) + d.extrasTotal, d.down ?: 0, rate, d.count, d.freq, d.day, DatePick.parse(d.first))
+    // Revisar al cliente (90): su historial con el negocio; "No fiar" no deja seguir sin el permiso del dueño.
+    val history by produceState<Fiados.History?>(null, d.clientId, d.phone.filter(Char::isDigit).takeLast(10), conf.cfg.checkClient) {
+        value = if (!conf.cfg.checkClient || (d.clientId == null && d.phone.count { it.isDigit() } < 7)) null else app.repo.fiadoHistory(d.clientId, d.phone)
+    }
+    val blockedClient = history?.risk == Fiados.Risk.NO && d.authorizedBy.isBlank()
+    // La regla del tipo de equipo: inicial mínima y cuotas máximas (sin permiso del dueño).
+    val rule = Fiados.ruleFor(conf.cfg.rules, d.device, d.price ?: 0)
+    val ruleProblem = Fiados.ruleProblem(rule, (d.price ?: 0) + d.extrasTotal, d.down ?: 0, d.count, sym)
+    val blockedRule = ruleProblem != null && d.authorizedBy.isBlank()
+    var authorizing by remember { mutableStateOf(false) }
     val ok = listOf(
-        d.name.isNotBlank() && d.phone.count { it.isDigit() } >= 7,
+        d.name.isNotBlank() && d.phone.count { it.isDigit() } >= 7 && !blockedClient,
         d.productId != null && (!d.serialized || d.serial.isNotBlank()),
-        plan.error == null,
+        plan.error == null && !blockedRule,
         true,
     )
+    val blockHint = when {
+        step == 0 && blockedClient -> "No fiar: pide permiso al dueño"
+        step == 2 && blockedRule && plan.error == null -> "Sube la inicial o pide permiso al dueño"
+        else -> null
+    }
+    if (authorizing) com.vitrinapos.ui.components.AdminAuthDialog("Fiar fuera de las reglas",
+        if (step == 0) "${d.name.ifBlank { "Este cliente" }} está marcado \"No fiar\"." else (ruleProblem ?: "Fuera de la regla del equipo") + ".",
+        com.vitrinapos.data.AuthAction.FIADO_RULES, "${d.name} · ${d.device}".trim(' ', '·'),
+        onAuthorized = { who -> authorizing = false; d = d.copy(authorizedBy = who.ifBlank { (app.repo.currentUser.value?.name ?: "Dueño") }) }, onDismiss = { authorizing = false })
     fun save() {
         if (busy) return
         busy = true
@@ -153,6 +187,7 @@ fun FiadoNewScreen(productId: Long? = null) {
                     Op.FiadoClient(d.clientId, d.name.trim(), d.phone.trim(), d.email.trim(), d.doc.trim(), d.refName.trim(), d.refPhone.trim(), d.front, d.back, d.face, waOptIn = d.waOptIn),
                     d.productId!!, d.serial.trim(), d.price ?: 0, d.down ?: 0, d.downMethod, rate = rate, count = d.count, freq = d.freq, freqDay = d.day,
                     first = DatePick.parse(d.first)!!.toString(), lateFee = d.lateFee, graceDays = d.grace, contract = contract, signClient = d.signClient, signSeller = d.signSeller,
+                    extras = d.extras.map { Op.FiadoExtra(it.productId, it.qty, it.price) }, sellerId = d.sellerId, sellerName = d.sellerName, authorizedBy = d.authorizedBy,
                 ))
             }.onSuccess { id -> app.toast("Fiado listo: el equipo salió del inventario y el inicial entró a la caja"); app.replace(Screen.FiadoDetail(id)) }
                 .onFailure { app.toast(it.message ?: "No se pudo guardar el fiado") }
@@ -167,9 +202,9 @@ fun FiadoNewScreen(productId: Long? = null) {
         val form: @Composable ColumnScope.() -> Unit = {
             FiadoPanel(Modifier.fillMaxWidth(), padding = 18.dp) {
                 when (step) {
-                    0 -> ClientStep(d) { d = it }
-                    1 -> DeviceStep(d, devices, sym) { d = it }
-                    2 -> CuotasStep(d, plan, conf.cfg.counts, sym) { d = it }
+                    0 -> ClientStep(d, history, onAuthorize = { authorizing = true }) { d = it }
+                    1 -> DeviceStep(d, devices, sym, conf.cfg.commissionPct) { d = it }
+                    2 -> CuotasStep(d, plan, conf.cfg.counts, sym, rule, ruleProblem, onAuthorize = { authorizing = true }) { d = it }
                     else -> ContractStep(d, plan, sym) { d = it }
                 }
             }
@@ -195,6 +230,7 @@ fun FiadoNewScreen(productId: Long? = null) {
                             Button(onClick = next, enabled = ok[step] && !busy, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(52.dp).widthIn(min = 240.dp).testTag("seguir-fiado"),
                                 colors = ButtonDefaults.buttonColors(containerColor = FiadoColors.green, contentColor = Color.White)) { Text(nextLabel, fontWeight = FontWeight.Black, fontSize = 15.sp) }
                         }
+                        blockHint?.let { Text(it, fontSize = 12.5.sp, color = AppTheme.extra.muted, modifier = Modifier.align(Alignment.End).testTag("aviso-bloqueo")) }
                     }
                     Column(Modifier.width(360.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Summary(d, plan, sym) }
                 } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -203,8 +239,11 @@ fun FiadoNewScreen(productId: Long? = null) {
                 }
             }
             if (!wide) Surface(shadowElevation = 8.dp) {
-                Button(onClick = next, enabled = ok[step] && !busy, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(14.dp).height(54.dp).testTag("seguir-fiado"),
-                    colors = ButtonDefaults.buttonColors(containerColor = FiadoColors.green, contentColor = Color.White)) { Text(nextLabel, fontWeight = FontWeight.Black, fontSize = 15.sp) }
+                Column {
+                    Button(onClick = next, enabled = ok[step] && !busy, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(14.dp).height(54.dp).testTag("seguir-fiado"),
+                        colors = ButtonDefaults.buttonColors(containerColor = FiadoColors.green, contentColor = Color.White)) { Text(nextLabel, fontWeight = FontWeight.Black, fontSize = 15.sp) }
+                    blockHint?.let { Text(it, fontSize = 12.5.sp, color = AppTheme.extra.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("aviso-bloqueo")) }
+                }
             }
         }
     }
@@ -235,6 +274,7 @@ private fun Summary(d: FiadoDraft, plan: Fiados.Plan, sym: String) {
                 Text(d.device, fontWeight = FontWeight.Bold)
                 Text(listOfNotNull(d.serial.takeIf { it.isNotBlank() }?.let { "IMEI ···${it.takeLast(8)}" }, d.name.takeIf { it.isNotBlank() }).joinToString(" · "),
                     fontSize = 12.sp, color = AppTheme.extra.muted)
+                if (d.extras.isNotEmpty()) Text("+ " + d.extras.joinToString(", ") { it.name }, fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 2)
             }
         }
     }
@@ -260,7 +300,7 @@ private fun SummaryTop(d: FiadoDraft, plan: Fiados.Plan, sym: String) {
 // ---------------- Paso 1: Cliente ----------------
 
 @Composable
-private fun ClientStep(d: FiadoDraft, onChange: (FiadoDraft) -> Unit) {
+private fun ClientStep(d: FiadoDraft, history: Fiados.History?, onAuthorize: () -> Unit, onChange: (FiadoDraft) -> Unit) {
     val app = LocalAppState.current
     val scope = rememberSafeScope()
     val clients by app.repo.clients.collectAsState()
@@ -277,14 +317,23 @@ private fun ClientStep(d: FiadoDraft, onChange: (FiadoDraft) -> Unit) {
     Spacer(Modifier.height(6.dp))
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextInput(d.name, { onChange(d.copy(name = it, clientId = null)) }, "Cliente", Modifier.weight(1f).testTag("fiado-cliente"),
+            TextInput(d.name, { onChange(d.copy(name = it, clientId = null, authorizedBy = "")) }, "Cliente", Modifier.weight(1f).testTag("fiado-cliente"),
                 capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words)
             Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = { picking = true }, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(56.dp).padding(top = 6.dp)) { Text("👥 Elegir") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextInput(d.phone, { onChange(d.copy(phone = it)) }, "Teléfono (WhatsApp)", Modifier.weight(1f).testTag("fiado-telefono"), keyboard = KeyboardType.Phone)
+            TextInput(d.phone, { onChange(d.copy(phone = it, authorizedBy = if (d.clientId == null) "" else d.authorizedBy)) }, "Teléfono (WhatsApp)", Modifier.weight(1f).testTag("fiado-telefono"), keyboard = KeyboardType.Phone)
             TextInput(d.doc, { onChange(d.copy(doc = it)) }, "Cédula", Modifier.weight(1f).testTag("fiado-cedula"), keyboard = KeyboardType.Number)
+        }
+        // Revisar al cliente (90): su historial con el negocio y la etiqueta; "No fiar" pide el permiso del dueño.
+        history?.let { h ->
+            com.vitrinapos.ui.components.RiskCard(h)
+            if (h.risk == Fiados.Risk.NO) {
+                if (d.authorizedBy.isBlank()) OutlinedButton(onClick = onAuthorize, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("permitir-fiar")) {
+                    Text("🔑 Permitir con PIN o carnet del dueño", fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+                } else Text("✓ Lo permitió ${d.authorizedBy}", color = FiadoColors.green, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.testTag("permitido"))
+            }
         }
         // WhatsApp automático: solo a quien acepta le llegan los avisos solos (queda en el cliente, con la fecha).
         WaOptInBox(d.waOptIn) { onChange(d.copy(waOptIn = it)) }
@@ -304,26 +353,80 @@ private fun ClientStep(d: FiadoDraft, onChange: (FiadoDraft) -> Unit) {
     if (picking) com.vitrinapos.ui.components.ClientPickerDialog(clients.filter { it.archived == 0L }, onPick = { c ->
         picking = false
         if (c != null) onChange(d.copy(clientId = c.id, name = c.name, phone = c.phone.ifBlank { d.phone }, email = c.email.ifBlank { d.email }, doc = c.docId.ifBlank { d.doc },
-            waOptIn = c.waOptIn == 1L))
+            waOptIn = c.waOptIn == 1L, authorizedBy = ""))
     }, onNew = { picking = false }, onDismiss = { picking = false })
 }
 
 // ---------------- Paso 2: Equipo ----------------
 
 @Composable
-private fun DeviceStep(d: FiadoDraft, devices: List<FiadoDevice>, sym: String, onChange: (FiadoDraft) -> Unit) {
+private fun DeviceStep(d: FiadoDraft, devices: List<FiadoDevice>, sym: String, commissionPct: Double, onChange: (FiadoDraft) -> Unit) {
     val app = LocalAppState.current
     val scope = rememberSafeScope()
     var imei by remember { mutableStateOf(d.serial) }
     var query by remember { mutableStateOf("") }
+    var changing by remember { mutableStateOf(d.productId == null) }
+    var adding by remember { mutableStateOf(false) }
     fun find(code: String) {
         imei = code.trim()
         scope.launch {
             val dv = app.repo.fiadoDeviceBySerial(code)
-            if (dv == null) app.toast("Ese IMEI no está disponible en el inventario") else onChange(d.withDevice(dv, dv.serials.first()).copy(price = dv.product.price))
+            if (dv == null) app.toast("Ese IMEI no está disponible en el inventario") else { onChange(d.withDevice(dv, dv.serials.first()).copy(price = dv.product.price)); changing = false }
         }
     }
     val scanner = rememberBarcodeScanner { find(it) }
+    if (d.productId != null && !changing) {
+        // "¿Qué se lleva?": el equipo con su IMEI, los productos de más (accesorios) y el total (maqueta aprobada).
+        Text("¿Qué se lleva?", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("linea-equipo"), verticalAlignment = Alignment.CenterVertically) {
+            DeviceThumb(Fiados.brandOf(d.device), width = 44.dp, height = 54.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(d.device, fontWeight = FontWeight.ExtraBold)
+                Text(if (d.serial.isNotBlank()) "IMEI ···${d.serial.takeLast(8)}" else "Sin IMEI (por existencia)", fontSize = 12.5.sp, color = AppTheme.extra.muted)
+            }
+            Text(Money.whole(d.price ?: 0, sym), fontWeight = FontWeight.ExtraBold)
+        }
+        d.extras.forEachIndexed { i, x ->
+            com.vitrinapos.ui.components.Divider()
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("linea-extra-$i"), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { Text(extraIcon(x.name), fontSize = 20.sp) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(x.name, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("accesorio", fontSize = 12.5.sp, color = AppTheme.extra.muted)
+                        Spacer(Modifier.width(8.dp))
+                        Text("−", Modifier.clip(RoundedCornerShape(6.dp)).clickable {
+                            onChange(d.copy(extras = if (x.qty <= 1.0) d.extras.filterIndexed { k, _ -> k != i } else d.extras.mapIndexed { k, e -> if (k == i) e.copy(qty = e.qty - 1) else e }))
+                        }.padding(horizontal = 8.dp).testTag("menos-extra-$i"), fontWeight = FontWeight.Black, color = FiadoColors.green)
+                        Text("${x.qty.toInt()}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("+", Modifier.clip(RoundedCornerShape(6.dp)).clickable { onChange(d.copy(extras = d.extras.mapIndexed { k, e -> if (k == i) e.copy(qty = e.qty + 1) else e })) }
+                            .padding(horizontal = 8.dp).testTag("mas-extra-$i"), fontWeight = FontWeight.Black, color = FiadoColors.green)
+                    }
+                }
+                Text(Money.whole(x.amount, sym), fontWeight = FontWeight.ExtraBold)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        OutlinedButton(onClick = { adding = true }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().height(48.dp).testTag("agregar-producto")) {
+            Text("+ Agregar otro producto", fontWeight = FontWeight.ExtraBold)
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Total", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            Text(Money.whole((d.price ?: 0) + d.extrasTotal, sym), fontWeight = FontWeight.Black, fontSize = 18.sp, modifier = Modifier.testTag("total-productos"))
+        }
+        TextButton(onClick = { changing = true }) { Text("Cambiar el equipo", color = FiadoColors.green, fontWeight = FontWeight.Bold) }
+        SellerPicker(d, commissionPct, onChange)
+        if (adding) ExtraPicker(d, sym, onDismiss = { adding = false }) { p ->
+            adding = false
+            val i = d.extras.indexOfFirst { it.productId == p.id }
+            onChange(d.copy(extras = if (i >= 0) d.extras.mapIndexed { k, e -> if (k == i) e.copy(qty = e.qty + 1) else e }
+                else d.extras + FiadoExtraLine(p.id, p.name + (p.variantName.takeIf { it.isNotBlank() }?.let { " $it" } ?: ""), 1.0, p.price)))
+        }
+        return
+    }
     Text("¿Qué equipo se lleva?", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
     Text("Escanea o escribe el IMEI, o búscalo en el inventario. Sale del inventario como una venta.", fontSize = 13.sp, color = AppTheme.extra.muted)
     Spacer(Modifier.height(8.dp))
@@ -333,19 +436,6 @@ private fun DeviceStep(d: FiadoDraft, devices: List<FiadoDevice>, sym: String, o
         Button(onClick = { find(imei) }, enabled = imei.length >= 4, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(56.dp).padding(top = 6.dp),
             colors = ButtonDefaults.buttonColors(containerColor = FiadoColors.green, contentColor = Color.White)) { Text("Buscar") }
         if (scanner != null) { Spacer(Modifier.width(6.dp)); OutlinedButton(onClick = scanner, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(56.dp).padding(top = 6.dp)) { Text("📷") } }
-    }
-    if (d.productId != null) {
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(FiadoColors.green.copy(alpha = 0.08f)).border(1.5.dp, FiadoColors.green, RoundedCornerShape(16.dp)).padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            DeviceThumb(Fiados.brandOf(d.device), width = 44.dp, height = 54.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(d.device, fontWeight = FontWeight.ExtraBold)
-                Text(if (d.serial.isNotBlank()) "IMEI ${d.serial}" else "Sin IMEI (por existencia)", fontSize = 12.5.sp, color = AppTheme.extra.muted)
-            }
-            Text(Money.whole(d.price ?: 0, sym), fontWeight = FontWeight.ExtraBold)
-        }
     }
     Spacer(Modifier.height(10.dp))
     val q = query.trim().lowercase()
@@ -359,11 +449,11 @@ private fun DeviceStep(d: FiadoDraft, devices: List<FiadoDevice>, sym: String, o
                 Text(dv.product.name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Text(Money.whole(dv.product.price, sym), fontWeight = FontWeight.Bold)
             }
-            if (dv.serials.isEmpty()) TextButton(onClick = { onChange(d.withDevice(dv, "").copy(price = dv.product.price)) }) { Text("Elegir este equipo", color = FiadoColors.green, fontWeight = FontWeight.Bold) }
+            if (dv.serials.isEmpty()) TextButton(onClick = { onChange(d.withDevice(dv, "").copy(price = dv.product.price)); changing = false }) { Text("Elegir este equipo", color = FiadoColors.green, fontWeight = FontWeight.Bold) }
             else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
                 dv.serials.take(8).forEach { sn ->
                     val on = chosen && sn == d.serial
-                    Surface(onClick = { imei = sn; onChange(d.withDevice(dv, sn).copy(price = dv.product.price)) }, shape = RoundedCornerShape(10.dp),
+                    Surface(onClick = { imei = sn; onChange(d.withDevice(dv, sn).copy(price = dv.product.price)); changing = false }, shape = RoundedCornerShape(10.dp),
                         color = if (on) FiadoColors.green else MaterialTheme.colorScheme.surfaceVariant) {
                         Text("···" + sn.takeLast(6), Modifier.padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = if (on) Color.White else MaterialTheme.colorScheme.onSurface)
                     }
@@ -373,19 +463,91 @@ private fun DeviceStep(d: FiadoDraft, devices: List<FiadoDevice>, sym: String, o
     }
 }
 
+/** El dibujito de un accesorio por su nombre (cargador, protector, forro, audífonos…). */
+private fun extraIcon(name: String): String {
+    val n = name.lowercase()
+    return when {
+        listOf("cargador", "cable", "adaptador").any { it in n } -> "🔌"
+        listOf("protector", "mica", "cristal", "vidrio").any { it in n } -> "🛡️"
+        listOf("forro", "funda", "case", "estuche").any { it in n } -> "📱"
+        listOf("audífono", "audifono", "auricular", "airpods", "buds").any { it in n } -> "🎧"
+        listOf("memoria", "micro sd", "usb").any { it in n } -> "💾"
+        else -> "📦"
+    }
+}
+
+/** El vendedor del fiado (su comisión sale al saldarse): de entrada quien lo está haciendo. Sin usuarios no sale. */
+@Composable
+private fun SellerPicker(d: FiadoDraft, pct: Double, onChange: (FiadoDraft) -> Unit) {
+    val app = LocalAppState.current
+    val users by app.repo.users.collectAsState()
+    val people = com.vitrinapos.data.Hr.loginUsers(users).filter { it.active == 1L }
+    if (people.isEmpty()) return
+    val me = app.repo.currentUser.value
+    val chosen = people.firstOrNull { it.id == d.sellerId } ?: people.firstOrNull { it.id == me?.id } ?: people.first()
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(14.dp)).border(1.dp, AppTheme.extra.line, RoundedCornerShape(14.dp))
+        .padding(horizontal = 14.dp, vertical = 10.dp).testTag("vendedor")) {
+        Text("Vendedor" + if (pct > 0) " (comisión ${Debts.pct(pct)} al saldarse)" else "", fontSize = 12.5.sp, color = AppTheme.extra.muted)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(chosen.name, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            if (people.size > 1) com.vitrinapos.ui.components.PillSelect("Cambiar", people, { it.name }, "elegir-vendedor") { u -> onChange(d.copy(sellerId = u.id, sellerName = u.name)) }
+        }
+    }
+}
+
+/** "+ Agregar otro producto": los accesorios del inventario (sin IMEI, que no sean servicios). */
+@Composable
+private fun ExtraPicker(d: FiadoDraft, sym: String, onDismiss: () -> Unit, onPick: (com.vitrinapos.db.Product) -> Unit) {
+    val app = LocalAppState.current
+    val products by app.repo.products.collectAsState()
+    var q by remember { mutableStateOf("") }
+    val list = products.filter { it.active == 1L && it.isService == 0L && it.serialized == 0L && it.id != d.productId && (it.trackStock == 0L || it.stock >= 1.0) }
+        .filter { q.isBlank() || it.name.contains(q.trim(), ignoreCase = true) || it.code.contains(q.trim(), ignoreCase = true) }
+    com.vitrinapos.ui.components.SheetDialog(onDismiss = onDismiss, centerWhenWide = true, wideWidth = 460.dp, tag = "elegir-producto") { _ ->
+        Text("Agregar otro producto", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+        Text("Accesorios del inventario: van en la misma venta a crédito.", fontSize = 13.sp, color = AppTheme.extra.muted)
+        com.vitrinapos.ui.components.SearchBox(q, { q = it }, "Buscar protector, cargador, forro…", Modifier.fillMaxWidth())
+        if (list.isEmpty()) Text("No hay productos con existencia.", fontSize = 13.sp, color = AppTheme.extra.muted)
+        list.take(30).forEach { p ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPick(p) }.padding(vertical = 10.dp, horizontal = 4.dp).testTag("producto-${p.code}"),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(p.name, fontWeight = FontWeight.Bold)
+                    if (p.trackStock == 1L) Text("Quedan ${p.stock.toInt()}", fontSize = 12.sp, color = AppTheme.extra.muted)
+                }
+                Text(Money.whole(p.price, sym), fontWeight = FontWeight.ExtraBold)
+            }
+        }
+    }
+}
+
 // ---------------- Paso 3: Cuotas ----------------
 
 @Composable
-private fun CuotasStep(d: FiadoDraft, plan: Fiados.Plan, counts: List<Int>, sym: String, onChange: (FiadoDraft) -> Unit) {
+private fun CuotasStep(d: FiadoDraft, plan: Fiados.Plan, counts0: List<Int>, sym: String, rule: Fiados.DeviceRule?, problem: String?, onAuthorize: () -> Unit,
+                       onChange: (FiadoDraft) -> Unit) {
     val today = Time.local(Time.now()).date
     val rate = d.rate.replace(',', '.').toDoubleOrNull() ?: 0.0
+    // La regla del equipo (90): las tarjetas de cuotas no pasan de las cuotas máximas (con permiso del dueño, cualquiera).
+    val max = rule?.maxCuotas?.takeIf { it > 0 && d.authorizedBy.isBlank() }
+    val counts = if (max == null) counts0 else counts0.filter { it <= max }.ifEmpty { listOf(max) }
     var custom by remember { mutableStateOf(d.count !in counts) }
     Text("¿Cómo va a pagar?", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
     Spacer(Modifier.height(4.dp))
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MoneyInput(d.price, { onChange(d.copy(price = it)) }, "Precio del equipo", Modifier.weight(1f))
-            MoneyInput(d.down, { onChange(d.copy(down = it)) }, "Inicial (hoy)", Modifier.weight(1f))
+            MoneyInput(d.price, { onChange(d.copy(price = it)) }, if (d.extras.isEmpty()) "Precio del equipo" else "Precio del equipo (+${Money.whole(d.extrasTotal, sym)} de lo demás)", Modifier.weight(1f))
+            MoneyInput(d.down, { onChange(d.copy(down = it)) }, "Inicial (hoy)", Modifier.weight(1f).testTag("fiado-inicial"),
+                error = if (problem != null && d.authorizedBy.isBlank() && problem.startsWith("La inicial")) problem else null)
+        }
+        rule?.let { r ->
+            Text(Fiados.ruleBanner(r, (d.price ?: 0) + d.extrasTotal, sym), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = FiadoColors.amber,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(FiadoColors.amberSoft).padding(horizontal = 12.dp, vertical = 9.dp).testTag("regla-equipo"))
+        }
+        if (problem != null) {
+            if (d.authorizedBy.isBlank()) OutlinedButton(onClick = onAuthorize, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("permitir-regla")) {
+                Text("🔑 Permitir con PIN o carnet del dueño", fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+            } else Text("✓ Fuera de la regla: lo permitió ${d.authorizedBy}", color = FiadoColors.green, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         }
         if ((d.down ?: 0) > 0) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(Triple(PaymentMethods.CASH, "💵", "Efectivo"), Triple(PaymentMethods.TRANSFER, "🏦", "Transferencia"), Triple(PaymentMethods.CARD, "💳", "Tarjeta")).forEach { (m, ic, l) ->
@@ -402,7 +564,8 @@ private fun CuotasStep(d: FiadoDraft, plan: Fiados.Plan, counts: List<Int>, sym:
             }
             OptionCard("Otra", if (custom) "${d.count}" else "cantidad", custom, Modifier.weight(1f), tag = "cuotas-otra") { custom = true }
         }
-        if (custom) com.vitrinapos.ui.components.QtyInput(d.count.toDouble(), { onChange(d.copy(count = (it ?: 1.0).toInt().coerceIn(1, Fiados.MAX_CUOTAS))) }, "Cuántas cuotas")
+        if (custom) com.vitrinapos.ui.components.QtyInput(d.count.toDouble(), { onChange(d.copy(count = (it ?: 1.0).toInt().coerceIn(1, max ?: Fiados.MAX_CUOTAS))) },
+            if (max != null) "Cuántas cuotas (hasta $max)" else "Cuántas cuotas")
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             TextInput(d.rate, { onChange(d.copy(rate = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(5))) }, "Interés (% del saldo)", Modifier.weight(1f), keyboard = KeyboardType.Decimal)
             MoneyInput(d.lateFee, { onChange(d.copy(lateFee = it ?: 0)) }, "Recargo por atraso (por día)", Modifier.weight(1f))
@@ -419,7 +582,7 @@ private fun CuotasStep(d: FiadoDraft, plan: Fiados.Plan, counts: List<Int>, sym:
 private fun contractText(app: AppState, d: FiadoDraft, plan: Fiados.Plan): String {
     val sym = app.settingsNow.currencySymbol
     val cfg = app.repo.fiadoConf.value.cfg
-    val facts = Fiados.contractFacts(d.name, d.doc, d.device, d.serial, plan, d.freq, d.lateFee, d.grace, d.rate.replace(',', '.').toDoubleOrNull() ?: 0.0, sym)
+    val facts = Fiados.contractFacts(d.name, d.doc, d.device, d.serial, plan, d.freq, d.lateFee, d.grace, d.rate.replace(',', '.').toDoubleOrNull() ?: 0.0, sym, d.extras.map { it.name })
     val clauses = Fiados.clauses(cfg.clauses, d.lateFee, d.grace, sym, Fiados.earlyOf(cfg))
     return (facts.map { "${it.first}: ${it.second}" } + "" + clauses.mapIndexed { i, c -> "${i + 1}. $c" }).joinToString("\n")
 }
@@ -504,7 +667,7 @@ suspend fun AppState.fiadoContractPdf(r: Fiados.Row): java.io.File {
             // Los datos ("Cliente: …") salen siempre de lo que tiene el fiado (en negrita la etiqueta); las cláusulas, las que se
             // firmaron (numeradas) o, si no se guardaron, las de Configuración.
             val plan = Fiados.Plan(f.price, f.down, f.price - f.down, f.interest, f.total, r.cuotas)
-            val facts = Fiados.contractFacts(f.clientName, f.clientDoc, f.device, f.imei, plan, f.freq, f.lateFee, f.graceDays.toInt(), f.rate, sym)
+            val facts = Fiados.contractFacts(f.clientName, f.clientDoc, f.device, f.imei, plan, f.freq, f.lateFee, f.graceDays.toInt(), f.rate, sym, Fiados.extras(f.extras).map { it.name })
             val signed = f.contract.lines().map { it.trim() }.filter { it.isNotEmpty() && it.first().isDigit() }
             val clauses = signed.ifEmpty { Fiados.clauses(repo.fiadoConf.value.cfg.clauses, f.lateFee, f.graceDays.toInt(), sym, Fiados.earlyOf(repo.fiadoConf.value.cfg)).mapIndexed { i, c -> "${i + 1}. $c" } }
             for (l in facts.map { "${it.first}: ${it.second}" } + "" + clauses) {

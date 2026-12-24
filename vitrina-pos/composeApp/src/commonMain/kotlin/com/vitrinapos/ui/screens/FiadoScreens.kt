@@ -203,7 +203,7 @@ fun FiadosScreen() {
         val rows = app.repo.fiadoRows()
         value = Board(rows, app.repo.fiadoSummary(rows))
     }
-    var filter by rememberSaveable { mutableStateOf(FiadoPreview.filter ?: "todos") }
+    var filter by rememberSaveable { mutableStateOf(FiadoPreview.filter ?: FiadoNav.take() ?: "todos") }
     var query by rememberSaveable { mutableStateOf("") }
     var collect by remember { mutableStateOf<Long?>(FiadoPreview.collectFor) }
     var queue by remember { mutableStateOf(FiadoPreview.remindQueue) }
@@ -241,13 +241,15 @@ fun FiadosScreen() {
             )
             val act = rows.filter { it.active }
             val counts = mapOf(
-                "todos" to act.size, "hoy" to act.count { it.chip == Fiados.Chip.TODAY }, "atrasados" to act.count { it.chip == Fiados.Chip.LATE },
+                "todos" to act.size, "cobrar" to act.count { it.chip == Fiados.Chip.TODAY || it.lateDays > 0 },
+                "hoy" to act.count { it.chip == Fiados.Chip.TODAY }, "atrasados" to act.count { it.chip == Fiados.Chip.LATE },
                 "aldia" to act.count { it.chip == Fiados.Chip.OK || it.chip == Fiados.Chip.FEES }, "saldados" to rows.count { it.f.status == Fiados.PAID },
                 "anulados" to rows.count { it.f.status == Fiados.CANCELLED },
             )
             val q = query.trim().lowercase()
             val shown = rows.filter { r ->
                 when (filter) {
+                    "cobrar" -> r.active && (r.chip == Fiados.Chip.TODAY || r.lateDays > 0)
                     "hoy" -> r.active && r.chip == Fiados.Chip.TODAY
                     "atrasados" -> r.active && r.chip == Fiados.Chip.LATE
                     "aldia" -> r.active && (r.chip == Fiados.Chip.OK || r.chip == Fiados.Chip.FEES)
@@ -259,7 +261,7 @@ fun FiadosScreen() {
                 Fiados.parseCode(q)?.let { it == r.f.number } == true || r.f.device.lowercase().contains(q) }
                 .sortedWith(compareByDescending<Fiados.Row> { it.lateDays }.thenBy { it.next?.c?.due ?: LocalDate(9999, 1, 1) }.thenByDescending { it.f.createdAt })
             val options = listOfNotNull(
-                Triple("todos", "Todos", counts["todos"]), Triple("hoy", "Hoy", counts["hoy"]), Triple("atrasados", "Atrasados", counts["atrasados"]),
+                Triple("todos", "Todos", counts["todos"]), Triple("cobrar", "Para cobrar hoy", counts["cobrar"]).takeIf { filter == "cobrar" }, Triple("hoy", "Hoy", counts["hoy"]), Triple("atrasados", "Atrasados", counts["atrasados"]),
                 Triple("aldia", "Al día", counts["aldia"]), Triple("saldados", "Saldados", counts["saldados"]),
                 Triple("anulados", "Anulados", counts["anulados"]).takeIf { (counts["anulados"] ?: 0) > 0 },
             )
@@ -284,6 +286,8 @@ fun FiadosScreen() {
                     val today0 = act.filter { it.chip == Fiados.Chip.TODAY || it.lateDays > 0 }
                     app.scope.launch { val left = app.remindAuto(today0); manual = left.map { it.f.id }.toSet(); queue = left.isNotEmpty() }
                 })
+                if (act.any { it.dueNow > 0 || it.feesDue > 0 } && canCollect) OutlinedButton(onClick = { app.open(Screen.FiadoRoute) },
+                    modifier = Modifier.fillMaxWidth().height(46.dp).testTag("abrir-ruta"), shape = RoundedCornerShape(14.dp)) { Text("🛵 Ruta de cobro de hoy", fontWeight = FontWeight.Bold) }
                 CarteraPanel(s, sym)
                 ProofsPanel(rows)
                 if (app.allows(Screen.FiadoReports)) OutlinedButton(onClick = { app.open(Screen.FiadoReports) }, modifier = Modifier.fillMaxWidth().height(46.dp),
@@ -431,7 +435,7 @@ fun FiadoDetailScreen(id: Long) {
     val row by produceState<Fiados.Row?>(null, id, version, credits) { value = app.repo.fiadoRow(id) }
     var collect by remember { mutableStateOf(FiadoPreview.collectFor == id || FiadoPreview.payoffFor == id) }
     var payoff by remember { mutableStateOf(FiadoPreview.payoffFor == id) }
-    var dialog by remember { mutableStateOf<String?>(null) }
+    var dialog by remember { mutableStateOf(FiadoMorePreview.sheet) }
     var photo by remember { mutableStateOf<Int?>(null) }
     var showAll by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
@@ -441,7 +445,7 @@ fun FiadoDetailScreen(id: Long) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val wide = maxWidth >= 900.dp
             val phone = maxWidth < 600.dp
-            val canCollect = app.can(Permission.COLLECT) && r.active && r.owed > 0
+            val canCollect = app.can(Permission.COLLECT) && (r.active || r.f.status == Fiados.RECOVERED) && r.owed > 0
             val head: @Composable ColumnScope.() -> Unit = {
                 FiadoPanel(Modifier.fillMaxWidth(), padding = 18.dp) {
                     if (phone) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -482,6 +486,7 @@ fun FiadoDetailScreen(id: Long) {
             }
             val side: @Composable ColumnScope.() -> Unit = {
                 ClientCard(r) { photo = it }
+                ClientRiskCard(r)
                 LockCard(if (r.f.lockProvider.isBlank()) "Bloqueo: no conectado" else "Bloqueo: ${r.f.lockState}", "Fase 2 · Samsung Knox Guard")
                 ProofsOf(r)
                 MessagesCard(r)
@@ -500,8 +505,11 @@ fun FiadoDetailScreen(id: Long) {
         when (dialog) {
             "reprogramar" -> RescheduleDialog(r) { dialog = null }
             "perdonar" -> WaiveDialog(r) { dialog = null }
-            "anular" -> CancelDialog(r) { dialog = null }
+            "anular" -> CancelKeepSheet(r) { dialog = null }
             "firmar" -> SignContractDialog(r) { dialog = null }
+            "recuperar" -> RecoverSheet(r) { dialog = null }
+            "cobrador" -> CollectorDialog(r) { dialog = null }
+            "estado" -> StatementSheet(r) { dialog = null }
         }
     }
 }
@@ -577,6 +585,8 @@ private fun MessagesCard(r: Fiados.Row) {
     FiadoPanel(Modifier.fillMaxWidth().testTag("mensajes")) {
         Text("Mensajes", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
         if (msgs.isEmpty()) Text("Todavía no se le ha mandado nada.", fontSize = 13.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 6.dp))
+        // Lo que escribió el cliente por WhatsApp (90), arriba de lo que se le mandó.
+        ClientMsgsOf(r)
         msgs.take(8).forEach { e ->
             com.vitrinapos.ui.components.Divider()
             Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -647,7 +657,11 @@ private fun MoreActions(r: Fiados.Row, onPick: (String) -> Unit) {
         if (r.f.signClient.isBlank() || r.f.signSeller.isBlank()) item("✍️", "Firmar el contrato", "mas-firmar", can) { onPick("firmar") }
         if (r.active && r.balance > 0) item("📅", "Reprogramar las cuotas", "mas-reprogramar", can) { onPick("reprogramar") }
         if (r.feesDue > 0) item("🤝", "Perdonar recargo (${Money.whole(r.feesDue, sym)})", "mas-perdonar", can) { onPick("perdonar") }
+        item("📄", "Estado de cuenta (PDF)", "mas-estado") { onPick("estado") }
+        if (r.active && com.vitrinapos.data.Hr.loginUsers(app.repo.users.value).isNotEmpty())
+            item("🛵", "Cobrador: " + r.f.collectorName.ifBlank { "ninguno" }, "mas-cobrador", can) { onPick("cobrador") }
         r.f.saleId?.let { sid -> item("🧾", "Ver la venta del equipo", "mas-venta") { app.open(Screen.SaleDetail(sid)) } }
+        if (r.active && r.balance > 0) item("📦", "Recuperar el equipo", "mas-recuperar", can) { onPick("recuperar") }
         if (r.active) item("↩️", "Anular y devolver el equipo", "mas-anular", can && app.can(Permission.VOID_SALES)) { onPick("anular") }
     }
 }
@@ -969,6 +983,7 @@ fun FiadoReportsScreen() {
         ScreenHeader("Reportes · Fiados", subtitle = DatePick.monthTitle(y, m).replaceFirstChar { it.uppercase() }, onBack = { app.back() }) {
             TextButton(onClick = { monthShift-- }) { Text("‹", fontSize = 20.sp) }
             TextButton(onClick = { if (monthShift < 0) monthShift++ }, enabled = monthShift < 0) { Text("›", fontSize = 20.sp) }
+            FiadoExportButton()
         }
         val r = rep ?: return@Column
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -1026,6 +1041,9 @@ fun FiadoReportsScreen() {
                 }
                 if (wide) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { late(Modifier.weight(1.15f)); reminders(Modifier.weight(1f)) }
                 else { late(Modifier.fillMaxWidth()); reminders(Modifier.fillMaxWidth()) }
+                // Mejoras (90): las comisiones de los vendedores, los pagos de más por devolver y los mensajes de los clientes.
+                if (wide) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { CommissionsPanel(from, to, Modifier.weight(1f)); RefundsMessagesPanel(Modifier.weight(1f)) }
+                else { CommissionsPanel(from, to, Modifier.fillMaxWidth()); RefundsMessagesPanel(Modifier.fillMaxWidth()) }
             }
         }
     }
@@ -1074,6 +1092,15 @@ fun FiadoSettingsScreen() {
                 val remind: @Composable (Modifier) -> Unit = { m -> RemindPanel(c, m) { c = it } }
                 if (maxWidth >= 900.dp) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { early(Modifier.weight(1f)); remind(Modifier.weight(1f)) }
                 else Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { early(Modifier.fillMaxWidth()); remind(Modifier.fillMaxWidth()) }
+            }
+            // Mejoras (90): revisar al cliente, las reglas por tipo de equipo, la comisión, el valor de lo recuperado y el resumen del dueño.
+            CheckClientPanel(c, Modifier.fillMaxWidth()) { c = it }
+            DeviceRulesPanel(c, sym, Modifier.fillMaxWidth()) { c = it }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val com1: @Composable (Modifier) -> Unit = { m -> CommissionRecoverPanel(c, m) { c = it } }
+                val sum1: @Composable (Modifier) -> Unit = { m -> DailySummaryPanel(c, m) { c = it } }
+                if (maxWidth >= 900.dp) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { com1(Modifier.weight(1f)); sum1(Modifier.weight(1f)) }
+                else Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { com1(Modifier.fillMaxWidth()); sum1(Modifier.fillMaxWidth()) }
             }
             FiadoPanel(Modifier.fillMaxWidth()) {
                 Text("Página del cliente", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)

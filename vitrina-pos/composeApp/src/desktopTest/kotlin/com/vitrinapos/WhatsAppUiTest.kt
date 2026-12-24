@@ -57,7 +57,7 @@ class WhatsAppUiTest {
             // Sin conectar: probar y las plantillas apagadas; las 4 plantillas "No creada".
             onNode(hasTestTag("wa-probar")).assertIsNotEnabled()
             onNode(hasTestTag("wa-guardar")).assertIsNotEnabled()
-            assertEquals(4, onAllNodesWithText("No creada").fetchSemanticsNodes().size)
+            assertEquals(5, onAllNodesWithText("No creada").fetchSemanticsNodes().size)
             onNode(hasTestTag("switch-recordatorio")).assertIsNotEnabled()
             // Al escribir los datos, Guardar se puede tocar (la clave se escribe, no hay una guardada).
             onNode(hasTestTag("wa-phone-id")).performTextReplacement("109876543210"); settle()
@@ -121,7 +121,7 @@ class WhatsAppUiTest {
             waitFor { has("¿Qué equipo se lleva?") }
             onNode(hasTestTag("fiado-imei")).performTextReplacement("356789012345679"); settle()
             onAllNodesWithText("Buscar").onFirst().tap()
-            waitFor { has("IMEI 356789012345679") }
+            waitFor { has("IMEI ···12345679") }
             onNode(hasTestTag("seguir-fiado")).tap(); settle()
             waitFor { has("¿Cómo va a pagar?") }
             onNode(hasTestTag("seguir-fiado")).tap(); settle()

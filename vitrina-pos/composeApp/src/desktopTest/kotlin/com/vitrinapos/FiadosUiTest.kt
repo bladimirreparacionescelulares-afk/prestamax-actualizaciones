@@ -150,7 +150,8 @@ class FiadosUiTest {
             waitFor { has("¿Qué equipo se lleva?") }
             onNode(hasTestTag("fiado-imei")).performTextReplacement("356789012345679"); settle()
             onNodeWithText("Buscar").tap()
-            waitFor { has("IMEI 356789012345679") }
+            // "¿Qué se lleva?" (90): el equipo con su IMEI, los productos de más y el total.
+            waitFor { has("¿Qué se lleva?") && has("IMEI ···12345679") }
             onNode(hasTestTag("seguir-fiado")).tap(); settle()
             waitFor { has("¿Cómo va a pagar?") }
             // El resumen oscuro siempre a la vista (computadora); 16 cuotas como en la maqueta.

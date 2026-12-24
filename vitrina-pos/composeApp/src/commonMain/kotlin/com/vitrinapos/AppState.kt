@@ -170,6 +170,8 @@ sealed interface Screen {
     data class FiadoDetail(val id: Long) : Screen
     data object FiadoReports : Screen
     data object FiadoSettings : Screen
+    /** Mejoras de fiados (90): la ruta de cobro de hoy (por cobrador). */
+    data object FiadoRoute : Screen
     /** Configuración → WhatsApp automático (Meta WhatsApp Cloud API): conectar el número, las plantillas y su estado. */
     data object WhatsAppSettings : Screen
     /** Pagar el plan de la nube (2.8). */
@@ -600,7 +602,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail, is Screen.RepairDeliver, is Screen.RepairDeliverMany, Screen.RepairStatuses, Screen.WorkshopReport -> "taller"
                 // Fiados de equipos (88): hacer uno nuevo, con el módulo en el plan; lo que ya se fió se sigue viendo y cobrando.
                 is Screen.FiadoNew -> com.vitrinapos.data.PlanModules.FIADOS
-                Screen.Fiados, is Screen.FiadoDetail, Screen.FiadoReports, Screen.FiadoSettings -> if (repo.fiadosVersion.value > 0) null else com.vitrinapos.data.PlanModules.FIADOS
+                Screen.Fiados, is Screen.FiadoDetail, Screen.FiadoReports, Screen.FiadoSettings, Screen.FiadoRoute -> if (repo.fiadosVersion.value > 0) null else com.vitrinapos.data.PlanModules.FIADOS
                 Screen.Quotes, is Screen.QuoteEditor -> "cotizaciones"
                 Screen.Labels, Screen.LabelDesigner, Screen.LabelPrinter -> "etiquetas"
                 is Screen.ProductUnits, Screen.ImeiSearch -> "imei"
@@ -636,7 +638,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         return when (screen) {
             Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail, is Screen.RepairDeliver, is Screen.RepairDeliverMany, Screen.RepairStatuses, Screen.WorkshopReport -> s.modTaller
             is Screen.FiadoNew -> repo.fiadoConf.value.on
-            Screen.Fiados, is Screen.FiadoDetail, Screen.FiadoReports -> repo.fiadoConf.value.on || repo.fiadosVersion.value > 0
+            Screen.Fiados, is Screen.FiadoDetail, Screen.FiadoReports, Screen.FiadoRoute -> repo.fiadoConf.value.on || repo.fiadosVersion.value > 0
             Screen.FiadoSettings -> true
             Screen.Quotes, is Screen.QuoteEditor -> s.modQuotes
             Screen.Labels, Screen.LabelDesigner, Screen.LabelPrinter -> s.modLabels
@@ -2037,7 +2039,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         is Screen.DebtForm -> if (screen.kind == com.vitrinapos.data.Debts.PERSONAL) listOf(Permission.PERSONAL_DEBTS) else listOf(Permission.SELL_CREDIT)
         is Screen.DebtDetail -> listOf(Permission.COLLECT, Permission.SALES_HISTORY, Permission.PERSONAL_DEBTS)
         // Fiados de equipos (88): verlos y cobrar, quien cobra abonos o los maneja; hacer uno, quien los maneja.
-        Screen.Fiados, is Screen.FiadoDetail -> listOf(Permission.FIADOS, Permission.COLLECT)
+        Screen.Fiados, is Screen.FiadoDetail, Screen.FiadoRoute -> listOf(Permission.FIADOS, Permission.COLLECT)
         is Screen.FiadoNew -> listOf(Permission.FIADOS)
         Screen.FiadoReports -> listOf(Permission.FIADOS, Permission.REPORTS)
         Screen.FiadoSettings -> listOf(Permission.SETTINGS)

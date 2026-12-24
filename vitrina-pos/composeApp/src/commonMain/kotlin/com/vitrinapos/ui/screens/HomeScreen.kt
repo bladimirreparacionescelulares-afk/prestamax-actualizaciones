@@ -130,6 +130,8 @@ fun HomeScreen() {
             FiscalAlertCards { app.open(Screen.Fiscal) }
             ScaleAlertCard()
             OverdueCreditCard()
+            // Fiados de equipos (90): lo que vence hoy con lo atrasado (abre el tablero filtrado).
+            FiadoHomeCard()
             // Deudas sin venta: las cuotas que vencen mañana (o ya vencidas).
             DebtDueCard()
             OverduePayablesCard()

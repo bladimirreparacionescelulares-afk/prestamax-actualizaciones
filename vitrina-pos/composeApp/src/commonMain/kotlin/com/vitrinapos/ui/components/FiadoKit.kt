@@ -94,6 +94,7 @@ fun chipColors(chip: Fiados.Chip): Pair<Color, Color> = when (chip) {
     Fiados.Chip.TODAY, Fiados.Chip.FEES -> inkOn(FiadoColors.amber) to soft(FiadoColors.amber, FiadoColors.amberSoft)
     Fiados.Chip.LATE -> inkOn(FiadoColors.red) to soft(FiadoColors.red, FiadoColors.redSoft)
     Fiados.Chip.CANCELLED -> FiadoColors.gray to soft(FiadoColors.gray, FiadoColors.graySoft)
+    Fiados.Chip.RECOVERED -> inkOn(FiadoColors.lockInk) to soft(FiadoColors.lockInk, Color(0xFFEDE9FB))
 }
 
 /** El color de cada cuota en la línea (y en la página del cliente). */
@@ -470,5 +471,61 @@ fun <T> PillSelect(shown: String, options: List<T>, label: (T) -> String, tag: S
                     onClick = { open = false; onPick(o) }, modifier = Modifier.testTag("$tag-${label(o)}"))
             }
         }
+    }
+}
+
+// ================= Revisar al cliente (90) =================
+
+/** El color de la etiqueta del historial: verde, ámbar, rojo o gris (cliente nuevo). */
+@Composable
+fun riskColors(r: Fiados.Risk): Pair<Color, Color> = when (r) {
+    Fiados.Risk.GOOD -> inkOn(FiadoColors.green) to soft(FiadoColors.green, FiadoColors.greenSoft)
+    Fiados.Risk.CAREFUL -> inkOn(FiadoColors.amber) to soft(FiadoColors.amber, FiadoColors.amberSoft)
+    Fiados.Risk.NO -> inkOn(FiadoColors.red) to soft(FiadoColors.red, FiadoColors.redSoft)
+    Fiados.Risk.NEW -> FiadoColors.gray to soft(FiadoColors.gray, FiadoColors.graySoft)
+}
+
+/** La etiqueta: "👍 Buen pagador", "⚠ Cuidado", "⛔ No fiar", "🆕 Cliente nuevo". */
+@Composable
+fun RiskBadge(r: Fiados.Risk, modifier: Modifier = Modifier) {
+    val (fg, bg) = riskColors(r)
+    Text("${r.icon} ${r.label}", modifier.clip(RoundedCornerShape(12.dp)).background(bg).padding(horizontal = 10.dp, vertical = 5.dp).testTag("etiqueta-cliente"),
+        color = fg, fontWeight = FontWeight.Black, fontSize = 13.5.sp, maxLines = 1)
+}
+
+/**
+ * "Historial con nosotros" (paso 1 del fiado nuevo y la ficha): fiados de antes, cuotas a tiempo, peor atraso, el fiado activo
+ * y la etiqueta. Con "No fiar", el borde y el fondo en rojo y la explicación.
+ */
+@Composable
+fun RiskCard(h: Fiados.History, modifier: Modifier = Modifier, showReason: Boolean = true) {
+    val no = h.risk == Fiados.Risk.NO
+    val red = FiadoColors.red
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+        .background(if (no) soft(red, Color(0xFFFFF6F4)) else MaterialTheme.colorScheme.surface)
+        .border(1.5.dp, if (no) red.copy(alpha = 0.55f) else AppTheme.extra.line, RoundedCornerShape(16.dp)).padding(14.dp).testTag("historial-cliente")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Historial con nosotros", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            RiskBadge(h.risk)
+        }
+        Spacer(Modifier.height(6.dp))
+        @Composable fun line(label: String, value: String, color: Color = Color.Unspecified) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+                Text(value, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold, color = color, textAlign = TextAlign.End)
+            }
+        }
+        if (h.risk == Fiados.Risk.NEW) {
+            Text("No tiene fiados con nosotros todavía.", fontSize = 13.sp, color = AppTheme.extra.muted)
+            return@Column
+        }
+        if (h.activeLate > 0 && h.activeCode != null) line("Fiado activo", "${h.activeCode} · ${h.activeLate} ${if (h.activeLate == 1) "día" else "días"} atrasado", red)
+        line("Fiados anteriores", Fiados.pastText(h))
+        line("Cuotas a tiempo", if (h.paidCuotas == 0) "—" else "${h.onTime} de ${h.paidCuotas} (${h.onTimePct} %)")
+        line("Peor atraso", if (h.worstDelay <= 0) "Ninguno" else "${h.worstDelay} ${if (h.worstDelay == 1) "día" else "días"}")
+        if (h.recovered > 0) line("Equipos recuperados", "${h.recovered}", red)
+        if (h.activeLate == 0) line("Fiado activo", h.activeCode ?: "Ninguno")
+        if (showReason && h.risk != Fiados.Risk.GOOD) Text(if (no) h.reason else h.reason, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            color = if (no) red else inkOn(FiadoColors.amber), modifier = Modifier.padding(top = 6.dp))
     }
 }
