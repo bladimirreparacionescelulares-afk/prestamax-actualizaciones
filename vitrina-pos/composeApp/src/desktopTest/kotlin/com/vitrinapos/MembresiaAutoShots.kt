@@ -100,7 +100,7 @@ class MembresiaAutoShots {
         var maria = 0L; var juan = 0L
         runBlocking {
             repo.saveSettings(BusinessType.CARWASH.apply(repo.settings.value.copy(businessName = "Lavadero El Brillo", onboarded = true, requireCash = false,
-                currencySymbol = "RD$", payAutoMembers = true, payAccounts = "AZUL:REAL:0035:V")))
+                currencySymbol = "RD$").copy(payAutoMembers = true, payAccounts = "AZUL:REAL:0035:V")))
             repo.saveUser(null, "Bladimir", "2468", Roles.ADMIN, true)
             repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first()
             repo.seedWashServices()
@@ -161,7 +161,7 @@ class MembresiaAutoShots {
         var rosa = 0L; var rosaClient = 0L
         runBlocking {
             repo.saveSettings(BusinessType.SPA.apply(repo.settings.value.copy(businessName = "Centro Relax", onboarded = true, requireCash = false,
-                currencySymbol = "RD$", payAutoMembers = true, payAccounts = "AZUL:REAL:0035:V")))
+                currencySymbol = "RD$").copy(payAutoMembers = true, payAccounts = "AZUL:REAL:0035:V")))
             repo.saveUser(null, "Bladimir", "2468", Roles.ADMIN, true)
             repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first()
             val plan = repo.saveProduct(ProductDraft(null, "Relax mensual", "", null, null, 0, 300_000, 0.0, 0.0, "servicio", true, false, null, "", isService = true,

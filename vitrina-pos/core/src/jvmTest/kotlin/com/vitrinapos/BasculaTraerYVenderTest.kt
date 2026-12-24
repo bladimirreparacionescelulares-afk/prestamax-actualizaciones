@@ -28,7 +28,7 @@ import kotlin.test.assertTrue
 class BasculaTraerYVenderTest {
     private suspend fun repo(name: String, s: (AppSettings) -> AppSettings = { it }): Repository =
         Repository(ServerLikePlatform(Files.createTempDirectory(name).toFile())).also { r ->
-            r.saveSettings(s(r.currentSettings().copy(requireCash = false, currencySymbol = "RD$", scaleOn = true, scalePrefixes = "22", scaleCodeLen = 5, scaleDecimals = 2)))
+            r.saveSettings(s(r.currentSettings().copy(requireCash = false, currencySymbol = "RD$").copy(scaleOn = true, scalePrefixes = "22", scaleCodeLen = 5, scaleDecimals = 2)))
             r.saveUser(null, "Juan Pérez", "2468", Roles.ADMIN, true)
             r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first()
         }

@@ -32,7 +32,7 @@ class ScaleShots {
         val g = AppGraph(DesktopPlatform())
         val r = g.repo
         runBlocking {
-            r.saveSettings(r.settings.value.copy(businessName = "Colmado La Esquina", onboarded = true, currencySymbol = "RD$", requireCash = false,
+            r.saveSettings(r.settings.value.copy(businessName = "Colmado La Esquina", onboarded = true, currencySymbol = "RD$", requireCash = false).copy(
                 scaleOn = true, scalePrefixes = "20,21"))
             r.saveUser(null, "Bladimir", "2468", Roles.ADMIN, true)
             r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first()

@@ -116,7 +116,7 @@ class CatalogoEnLineaUiTest {
             r.applyLocal(com.vitrinapos.data.Op.SaveArea(null, "Colmado", 0xFF0E7C6B, ""))
             r.applyLocal(com.vitrinapos.data.Op.SaveArea(null, "Ferretería", 0xFF0E7C6B, ""))
             val rep = r.applyLocal(com.vitrinapos.data.Op.SaveArea(null, "Repuestos", 0xFF0E7C6B, "")).toString().toLong()
-            r.updateSettings { it.copy(areasOn = true, phone = "849-409-8756", bookingSlug = "la-esquina", catalogConfig = OnlineCatalog.encode(OnlineCatalogConfig(on = true))) }
+            r.updateSettings { it.copy(areasOn = true, catalogConfig = OnlineCatalog.encode(OnlineCatalogConfig(on = true))).copy(phone = "849-409-8756").copy(bookingSlug = "la-esquina") }
             rep
         }
         CatalogPreview.base = "https://api.facturaprord.online"
@@ -174,7 +174,7 @@ class CatalogoEnLineaUiTest {
             p("Cable USB-C 1 m", 15_000, null)
             p("Cambio de pantalla", 150_000, null, service = true); p("Cambio de batería", 50_000, null, service = true); p("Liberación", 80_000, null, service = true)
             r.updateSettings {
-                it.copy(businessName = "Bladi Tech Celular", phone = "849-409-8756", bookingSlug = "bladitech", areasOn = true,
+                it.copy(businessName = "Bladi Tech Celular", phone = "849-409-8756").copy(bookingSlug = "bladitech").copy(areasOn = true,
                     catalogConfig = OnlineCatalog.encode(OnlineCatalogConfig(on = true, hiddenCats = listOf(cats[6], cats[7]), hiddenAreas = listOf(repArea),
                         hiddenProducts = listOf(iphone, b12, pan))))
             }

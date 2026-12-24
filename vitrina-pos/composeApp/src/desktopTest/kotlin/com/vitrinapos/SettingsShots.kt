@@ -44,7 +44,7 @@ class SettingsShots {
         runBlocking {
             val r = g.repo
             r.saveSettings(r.settings.value.copy(businessName = "Colmado La Esquina", onboarded = true, currencySymbol = "RD$", taxId = "131-00000-1", phone = "809-555-0123",
-                printerName = "XP-80C", printerId = "XP-80C", paperWidthMm = 80, modTaller = true, scaleOn = true, liveScaleOn = true))
+                printerName = "XP-80C", printerId = "XP-80C", paperWidthMm = 80, modTaller = true).copy(scaleOn = true, liveScaleOn = true))
             r.saveUser(null, "Bladimir", "2468", Roles.ADMIN, true)
             r.saveUser(null, "Ana", "1357", Roles.SELLER, true)
             r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first { it.role == Roles.ADMIN }

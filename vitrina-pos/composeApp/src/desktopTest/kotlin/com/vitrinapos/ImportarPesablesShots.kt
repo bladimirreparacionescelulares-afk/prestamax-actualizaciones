@@ -40,7 +40,7 @@ class ImportarPesablesShots {
             runBlocking {
                 val repo = g.repo
                 repo.saveSettings(repo.settings.value.copy(businessName = "Colmado La Esquina", onboarded = true, currencySymbol = "RD$", taxName = "ITBIS", taxRate = 18.0,
-                    pricesIncludeTax = true, requireCash = false, modTaller = false, scaleCodeLen = 5, scalePrefixes = "20"))
+                    pricesIncludeTax = true, requireCash = false, modTaller = false).copy(scaleCodeLen = 5, scalePrefixes = "20"))
                 repo.metaPut("deviceName", "Caja 1")
                 repo.saveUser(null, "Ana Martínez", "2468", Roles.ADMIN, true)
                 repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first { it.role == Roles.ADMIN }

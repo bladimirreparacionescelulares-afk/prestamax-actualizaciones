@@ -73,7 +73,7 @@ private data class TvDraft(
     fun on(c: CustomerTv.Card) = cards.any { it.first == c && it.second }
 
     /** Otro tipo de negocio: sus tarjetas sugeridas (lo escrito en cada tarjeta se queda). */
-    fun withKind(k: String) = copy(kind = k, cards = CustomerTv.cards(com.vitrinapos.data.AppSettings(tvCards = ""), k))
+    fun withKind(k: String) = copy(kind = k, cards = CustomerTv.cards(com.vitrinapos.data.AppSettings().copy(tvCards = ""), k))
 
     companion object {
         fun of(s: com.vitrinapos.data.AppSettings) = TvDraft(

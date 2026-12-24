@@ -58,7 +58,7 @@ class LogicTest {
 
     @Test
     fun ticketFitsPaper() {
-        val s = com.vitrinapos.data.AppSettings(paperWidthMm = 58)
+        val s = com.vitrinapos.data.AppSettings().copy(paperWidthMm = 58)
         val t = Ticket.test(s)
         t.preview().lines().forEach { assertTrue(it.length <= 32, "Línea muy larga en 58 mm: '$it'") }
         val bytes = t.escPos(ascii = false, openDrawer = false)

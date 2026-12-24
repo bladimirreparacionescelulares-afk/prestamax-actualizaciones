@@ -71,7 +71,7 @@ class ModulosPlanTest {
         val platform = DesktopPlatform()
         Repository(platform).apply {
             runBlocking {
-                saveSettings(settings.value.copy(businessName = "Colmado La Esquina", onboarded = true, currencySymbol = "RD$", areasOn = true, liveScaleOn = true, ordersOn = true))
+                saveSettings(settings.value.copy(businessName = "Colmado La Esquina", onboarded = true, currencySymbol = "RD$").copy(areasOn = true, ordersOn = true).copy(liveScaleOn = true))
                 saveUser(null, "Bladimir", "2468", Roles.ADMIN, true)
             }
             seed(this)

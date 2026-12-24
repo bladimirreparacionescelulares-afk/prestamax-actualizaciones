@@ -52,7 +52,7 @@ class VenderEscanearTest {
             runBlocking {
                 r.saveSettings(r.settings.value.copy(
                     businessName = "Colmado La Esquina", businessType = BusinessType.COLMADO.name, onboarded = true, currencySymbol = "RD$", requireCash = false,
-                    modTaller = false, modImei = false, modVariants = false, ordersOn = orders,
+                    modTaller = false, modImei = false, modVariants = false).copy(ordersOn = orders).copy(
                     scaleOn = true, scalePrefixes = "22", scaleCodeLen = 5, scaleMode = "WEIGHT", scaleUnit = "lb", scaleDecimals = 2,
                 ))
                 r.metaPut("deviceName", "Caja 1")

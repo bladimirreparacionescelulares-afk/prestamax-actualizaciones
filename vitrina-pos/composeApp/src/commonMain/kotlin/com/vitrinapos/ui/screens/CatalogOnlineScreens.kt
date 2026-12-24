@@ -164,7 +164,7 @@ fun CatalogOnlineScreen(wide: Boolean) {
         scope.launch {
             runCatching {
                 app.repo.updateSettings {
-                    it.copy(catalogConfig = OnlineCatalog.encode(c), bookingSlug = if (it.bookingSlug.isBlank() && c.on) Bookings.slug(slug) else it.bookingSlug)
+                    it.copy(catalogConfig = OnlineCatalog.encode(c)).copy(bookingSlug = if (it.bookingSlug.isBlank() && c.on) Bookings.slug(slug) else it.bookingSlug)
                 }
             }.onSuccess { app.unsaved = null; app.toast(if (c.on) "Listo: tu catálogo está en internet" else "Cambios guardados") }
                 .onFailure { app.toast(cloudError(it)) }

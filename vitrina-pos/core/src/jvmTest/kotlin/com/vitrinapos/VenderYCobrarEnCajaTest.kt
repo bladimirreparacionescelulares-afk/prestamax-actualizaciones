@@ -75,7 +75,7 @@ class VenderYCobrarEnCajaTest {
     }
 
     private suspend fun shop(): Repository = Repository(ServerLikePlatform(dir("tienda"))).also { r ->
-        r.saveSettings(r.currentSettings().copy(taxRate = 0.0, ordersOn = true, orderExpiry = 60))
+        r.saveSettings(r.currentSettings().copy(taxRate = 0.0).copy(ordersOn = true, orderExpiry = 60))
     }
 
     private suspend fun Repository.product(name: String, price: Long, stock: Double, code: String = name.take(3).uppercase()) =
@@ -795,7 +795,7 @@ class VenderYCobrarEnCajaTest {
         val d = dir("principal")
         Repository(ServerLikePlatform(d)).apply { metaPut("role", com.vitrinapos.data.NetRole.SERVER); close() }
         val local = Repository(ServerLikePlatform(d))
-        local.saveSettings(local.currentSettings().copy(taxRate = 0.0, ordersOn = true, orderTvCall = true))
+        local.saveSettings(local.currentSettings().copy(taxRate = 0.0).copy(ordersOn = true, orderTvCall = true))
         val p = local.product("Arroz", 5_000, 100.0)
         assertNull(local.o(local.order(listOf(CartLine.of(p, 1.0)))).calledAt)
         // En la nube (los negocios de la nube trabajan como equipo solo en el servidor) sí sale al enviarlo.

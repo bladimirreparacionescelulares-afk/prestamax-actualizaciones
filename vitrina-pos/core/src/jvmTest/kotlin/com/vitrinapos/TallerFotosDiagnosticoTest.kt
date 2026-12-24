@@ -239,7 +239,7 @@ class TallerFotosDiagnosticoTest {
 
     @Test
     fun cadaMensajeEnSuMomentoYSinCeroDias() {
-        val s = AppSettings(businessName = "Bladi Tech", currencySymbol = "RD$")
+        val s = AppSettings().copy(businessName = "Bladi Tech", currencySymbol = "RD$")
         fun order(status: String, updated: Long = Time.now()) = com.vitrinapos.db.RepairOrder(1, 1, null, "Ana Gómez", "8095550101", "", "TELEFONO", "Apple", "iPhone 11", "", "",
             "NONE", "", "Batería", "", "", "", 250_000, 50_000, 30_000, null, "", status, "", "", 0, 30, null, null, updated, updated, 1L, null, null, "", "", null, "")
         fun titles(st: String) = RepairMessages.options(s, order(st)).map { it.title }

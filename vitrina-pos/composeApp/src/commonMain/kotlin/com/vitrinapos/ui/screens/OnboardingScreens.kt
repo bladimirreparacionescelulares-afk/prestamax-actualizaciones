@@ -134,12 +134,12 @@ fun OnboardingScreen(onConnect: () -> Unit, onCloud: (CloudMode) -> Unit = {}) {
                         modQuotes = mods.modQuotes, modLabels = mods.modLabels,
                         // Lo del supermercado según el tipo (ver ExtraModules) y, en uno nuevo, los puntos para clientes.
                         modDelivery = mods.modDelivery, modEnvases = mods.modEnvases, modPromos = mods.modPromos, modRecipes = mods.modRecipes,
-                        extraModsSet = mods.extraModsSet, loyalty = mods.loyalty,
+                        extraModsSet = mods.extraModsSet,
                         businessName = name.trim().ifBlank { "Mi Tienda" }, taxId = rnc.trim(), phone = phone.trim(),
                         currencySymbol = currency.trim().ifBlank { "RD$" }, taxName = "ITBIS",
                         taxRate = taxRate.replace(',', '.').toDoubleOrNull() ?: 0.0, pricesIncludeTax = included,
                         onboarded = true,
-                    ),
+                    ).copy(loyalty = mods.loyalty),
                 )
             }.onFailure { busy = false; app.toast(it.message ?: "No se pudo guardar") }
         }

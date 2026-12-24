@@ -47,7 +47,7 @@ import kotlin.test.Test
  * la computadora.
  */
 class TicketPreviewShots {
-    private val s = AppSettings(
+    private val s = AppSettings().copy(
         businessName = "Bladi Tech Celular", businessTagline = "Tu solución Tecnológica en un solo Lugar", phone = "8494098756",
         currencySymbol = "RD$", paperWidthMm = 80, logoPath = "logo.png", ticketLogo = true, ticketFooter = "",
     )

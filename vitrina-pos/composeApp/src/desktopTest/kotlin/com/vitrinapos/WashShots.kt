@@ -73,7 +73,7 @@ class WashShots {
         val g = AppGraph(DesktopPlatform())
         val repo = g.repo
         runBlocking {
-            repo.saveSettings(BusinessType.CARWASH.apply(repo.settings.value.copy(businessName = "Lavadero", onboarded = true, washStampsEvery = 3)))
+            repo.saveSettings(BusinessType.CARWASH.apply(repo.settings.value.copy(businessName = "Lavadero", onboarded = true).copy(washStampsEvery = 3)))
             repo.saveUser(null, "Ana", "2468", Roles.ADMIN, true)
             repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first()
             repo.seedWashServices()
@@ -141,7 +141,7 @@ class WashShots {
         val g = AppGraph(DesktopPlatform())
         val repo = g.repo
         runBlocking {
-            repo.saveSettings(BusinessType.CARWASH.apply(repo.settings.value.copy(businessName = "Lavadero", onboarded = true, washBays = 3, washers = "Pedro:20;Luis:30")))
+            repo.saveSettings(BusinessType.CARWASH.apply(repo.settings.value.copy(businessName = "Lavadero", onboarded = true).copy(washBays = 3, washers = "Pedro:20;Luis:30")))
             repo.saveUser(null, "Ana", "2468", Roles.ADMIN, true)
             repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first()
             repo.seedWashServices()
@@ -196,7 +196,7 @@ class WashShots {
         val repo = g.repo
         runBlocking {
             repo.saveSettings(BusinessType.CARWASH.apply(repo.settings.value.copy(businessName = "Lavadero Bladi", onboarded = true, currencySymbol = "RD$",
-                requireCash = false, washBays = 3, washStampsEvery = 2, washers = "Pedro:20;Luis:20;Ana:25", washSetupDone = true, whatsappCountry = "1")))
+                requireCash = false, whatsappCountry = "1").copy(washBays = 3, washStampsEvery = 2, washers = "Pedro:20;Luis:20;Ana:25", washSetupDone = true)))
             repo.saveUser(null, "Bladimir", "2468", Roles.ADMIN, true)
             repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first()
             repo.seedWashServices()

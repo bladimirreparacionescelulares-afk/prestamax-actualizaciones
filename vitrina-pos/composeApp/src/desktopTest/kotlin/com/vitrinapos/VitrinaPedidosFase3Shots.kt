@@ -54,7 +54,7 @@ class VitrinaPedidosFase3Shots {
             r.saveClient(sh.maria, "María Pérez", "809-555-0142", "maria@correo.com", "", "", "")
             r.updateSettings {
                 it.copy(
-                    payPractice = true, payAccounts = Payments.formatAccounts(listOf(Payments.Account(Payments.AZUL, "REAL", "0035"))),
+                    payPractice = true, payAccounts = Payments.formatAccounts(listOf(Payments.Account(Payments.AZUL, "REAL", "0035")))).copy(
                     loyalty = Loyalty.encode(Loyalty.Config(on = true)),
                     shopConfig = Shop.encode(VitrinaPedidosUiTest.allDay.copy(autoAccept = false, minimum = 50_000, freeFrom = 300_000, directory = true, sector = "Los Mina",
                         blurb = "Carnes, víveres y bebidas frías", cardNow = true, featuredTitle = "Envío gratis", featuredText = "En pedidos desde RD$1,000", cardProvider = Payments.AZUL, points = true, credit = true,

@@ -58,7 +58,7 @@ internal fun ventaDeMuestra(s: AppSettings, credit: Boolean = false, included: B
  * se encuentra otra vez la impresora en la Mac (USB tomada por el sistema, cola con otro nombre).
  */
 class TicketDisenosTest {
-    private val base = AppSettings(
+    private val base = AppSettings().copy(
         businessName = "Bladi Tech Celular", address = "Calle principal Angelina", phone = "849-409-8756", currencySymbol = "RD$",
         businessTagline = "Tu solución tecnológica", sellerName = "Bladimir", ticketFooter = "¡Gracias por su compra!\nVuelva pronto",
     )

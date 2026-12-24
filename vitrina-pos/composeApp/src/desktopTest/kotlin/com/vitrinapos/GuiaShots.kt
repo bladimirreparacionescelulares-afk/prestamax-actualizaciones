@@ -490,7 +490,7 @@ class GuiaShots {
         var sent = 0L
         runBlocking {
             repo.saveSettings(BusinessType.HARDWARE.apply(repo.settings.value.copy(businessName = "Ferretería Los Pinos", onboarded = true, currencySymbol = "RD$",
-                taxRate = 18.0, pricesIncludeTax = true, requireCash = false, modTaller = false, ordersOn = true, orderExpiry = 120, orderDispatch = true)))
+                taxRate = 18.0, pricesIncludeTax = true, requireCash = false, modTaller = false).copy(ordersOn = true, orderExpiry = 120, orderDispatch = true)))
             repo.metaPut("deviceName", "Caja 1")
             repo.saveUser(null, "Ana", "1111", Roles.ADMIN, true)
             val luis = repo.saveUser(null, "Luis", "2222", Roles.SELLER, true)
@@ -851,7 +851,7 @@ class GuiaShots {
         runBlocking {
             val r = fg.repo
             r.saveSettings(BusinessType.PHARMACY.apply(r.settings.value).copy(businessName = "Farmacia Los Ángeles", onboarded = true, currencySymbol = "RD$",
-                taxId = "131-22345-6", requireCash = false, regent = "Lic. María Gómez (exequátur 4455-10)"))
+                taxId = "131-22345-6", requireCash = false).copy(regent = "Lic. María Gómez (exequátur 4455-10)"))
             r.saveUser(null, "Bladimir Sánchez", "2468", Roles.ADMIN, true)
             r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first()
             humano = r.saveInsurer(null, "ARS Humano", "101-00000-0", 70, 45, "FAR-20931", "https://portal.ejemplo.com", false, true)
@@ -934,7 +934,7 @@ class GuiaShots {
         runBlocking {
             val r = wg.repo
             r.saveSettings(BusinessType.CARWASH.apply(r.settings.value.copy(businessName = "Lavadero El Pino", onboarded = true, currencySymbol = "RD$",
-                requireCash = false, washBays = 3, washStampsEvery = 10, washers = "Pedro:20;Luis:20;Ana:25", washSetupDone = true, whatsappCountry = "1",
+                requireCash = false, whatsappCountry = "1").copy(washBays = 3, washStampsEvery = 10, washers = "Pedro:20;Luis:20;Ana:25", washSetupDone = true,
                 bookingOn = true, bookingSlug = "lavadero-el-pino", bookingDays = "1,2,3,4,5,6,7", bookingOpen = "08:00", bookingClose = "18:00", bookingMinHours = 0)))
             r.saveUser(null, "Bladimir Sánchez", "2468", Roles.ADMIN, true)
             r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first()
@@ -1001,7 +1001,7 @@ class GuiaShots {
         var lauraId = 0L
         runBlocking {
             val r = sg.repo
-            r.saveSettings(BusinessType.SPA.apply(r.settings.value).copy(businessName = "Spa Armonía", onboarded = true, currencySymbol = "RD$", requireCash = false,
+            r.saveSettings(BusinessType.SPA.apply(r.settings.value).copy(businessName = "Spa Armonía", onboarded = true, currencySymbol = "RD$", requireCash = false).copy(
                 spaTherapists = "Ana:30;Carlos:25;Rosa:25", spaRooms = "Cabina 1,Cabina 2,Cabina 3"))
             r.saveUser(null, "Bladimir Sánchez", "2468", Roles.ADMIN, true)
             r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first()
@@ -1064,7 +1064,7 @@ class GuiaShots {
                 .map { (n, p) -> repo.saveProduct(ProductDraft(null, n, "", null, null, p * 7 / 10, p, 50.0, 5.0, "und", false, true, null, "")) }
             repo.saveSettings(repo.settings.value.copy(
                 businessName = "Colmado La Esquina", businessType = BusinessType.COLMADO.name, onboarded = true, currencySymbol = "RD$", phone = "809-555-0123",
-                modTaller = false, modImei = false, modVariants = false, tvTemplate = 3, tvOfferIds = ids.joinToString(","),
+                modTaller = false, modImei = false, modVariants = false).copy(tvTemplate = 3, tvOfferIds = ids.joinToString(","),
                 tvServices = "Hielo en funda=6000\nGas propano (libra)=14500\nAgua 5 galones=9000",
                 tvExtra = com.vitrinapos.data.CustomerTv.formatExtra(com.vitrinapos.data.CustomerTv.Extra(payNote = "Fiamos a clientes de la casa",
                     recharges = "Recargas Claro · Altice · Viva\nPago de luz y agua", deliveryTitle = "Gratis", deliveryNote = "desde RD$ 500")),
@@ -1129,8 +1129,8 @@ class GuiaShots {
                 address = "Calle Duarte 12, Santiago", phone = "809-555-0123", taxId = "131-45678-9",
                 printerId = "guia-pos80", printerName = "POS-80 (USB)", paperWidthMm = 80, autoPrint = true, openDrawer = true,
                 ticketFooter = "¡Gracias por su compra!", modQuotes = true, modLabels = true, maxDiscountPct = 10,
-                scaleOn = true, scalePrefixes = "20,21", modTaller = false, modImei = false, modVariants = false,
-            ))
+                modTaller = false, modImei = false, modVariants = false,
+            ).copy(scaleOn = true, scalePrefixes = "20,21"))
             repo.metaPut("deviceName", "Caja Principal")
             repo.saveUser(null, "Bladimir Sánchez", "2468", Roles.ADMIN, true)
             repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first { u -> u.role == Roles.ADMIN }
@@ -1295,7 +1295,7 @@ class GuiaShots {
         runBlocking {
             repo.saveSettings(repo.settings.value.copy(
                 businessName = "Colmado La Esquina", businessType = BusinessType.COLMADO.name, onboarded = true, currencySymbol = "RD$",
-                taxName = "ITBIS", taxRate = 18.0, pricesIncludeTax = true, requireCash = false, modVariants = false,
+                taxName = "ITBIS", taxRate = 18.0, pricesIncludeTax = true, requireCash = false, modVariants = false).copy(
                 liveScaleOn = true, liveScaleLink = LiveScale.LINK_USB, liveScalePort = "COM4", liveScalePortName = "COM4 · USB-SERIAL CH340",
                 liveScaleProto = LiveScale.TOLEDO, liveScaleFormat = "7E1", liveScaleBaud = 9600, liveScaleTare = 0.0,
             ))

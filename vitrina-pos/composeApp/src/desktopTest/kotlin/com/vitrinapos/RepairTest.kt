@@ -201,7 +201,7 @@ class RepairTest {
         assertTrue(RepairStatus.isReady(r.status))
         assertEquals(95, r.daysWaiting(now))
         assertTrue(r.isAbandoned(90, now))
-        val msgs = com.vitrinapos.data.RepairMessages.options(AppSettings(businessName = "Mi Tienda"), r)
+        val msgs = com.vitrinapos.data.RepairMessages.options(AppSettings().copy(businessName = "Mi Tienda"), r)
         assertTrue(msgs.first().text.contains("listo para retirar") && msgs.first().text.contains("2,000.00"), msgs.first().text)
         assertTrue(msgs.any { it.title.startsWith("Recordatorio") })
     }

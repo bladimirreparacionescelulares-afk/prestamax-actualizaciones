@@ -48,7 +48,7 @@ class BasculaEnvioTest {
     private fun lines(b: ByteArray) = Cp1252.decode(b).split("\r\n").filter { it.isNotEmpty() }.map { it.split('\t') }
 
     private suspend fun repo(name: String): Repository = Repository(ServerLikePlatform(dir(name))).also { r ->
-        r.saveSettings(r.currentSettings().copy(requireCash = false, currencySymbol = "RD$", scaleOn = true, scalePrefixes = "22", scaleCodeLen = 5, scaleDecimals = 2))
+        r.saveSettings(r.currentSettings().copy(requireCash = false, currencySymbol = "RD$").copy(scaleOn = true, scalePrefixes = "22", scaleCodeLen = 5, scaleDecimals = 2))
         r.saveUser(null, "Juan Pérez", "2468", Roles.ADMIN, true)
         r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first()
     }

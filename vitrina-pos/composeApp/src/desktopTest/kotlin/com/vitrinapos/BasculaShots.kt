@@ -65,7 +65,7 @@ class BasculaShots {
         val g = AppGraph(BasculaDePrueba(DesktopPlatform()) { frame })
         val r = g.repo
         runBlocking {
-            r.saveSettings(r.settings.value.copy(businessName = "Colmado La Esquina", onboarded = true, currencySymbol = "RD$", requireCash = false,
+            r.saveSettings(r.settings.value.copy(businessName = "Colmado La Esquina", onboarded = true, currencySymbol = "RD$", requireCash = false).copy(
                 liveScaleOn = true, liveScaleLink = LiveScale.LINK_USB, liveScalePort = "COM4", liveScalePortName = "COM4 · USB-SERIAL CH340",
                 liveScaleProto = LiveScale.TORREY, liveScaleFormat = "8N1", liveScaleTare = 0.02))
             r.saveUser(null, "Bladimir", "2468", Roles.ADMIN, true)

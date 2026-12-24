@@ -63,7 +63,7 @@ class ImpresoraRedTest {
     @Test
     fun laImpresoraRecibeElTicketExacto() {
         FakePrinter(answers = false).use { p ->
-            val s = AppSettings(businessName = "Colmado La Esquina", paperWidthMm = 80, openDrawer = true)
+            val s = AppSettings().copy(businessName = "Colmado La Esquina", paperWidthMm = 80, openDrawer = true)
             val bytes = Ticket.connectionTest(s, "Red · 127.0.0.1:${p.port}").escPos(ascii = false, openDrawer = true)
             NetworkPrinter.send("127.0.0.1", p.port, bytes)
             val deadline = System.currentTimeMillis() + 5000

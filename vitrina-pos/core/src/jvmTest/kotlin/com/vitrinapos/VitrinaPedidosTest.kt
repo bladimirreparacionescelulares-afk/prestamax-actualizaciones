@@ -62,9 +62,9 @@ class VitrinaPedidosTest {
 
     private suspend fun shop(name: String, c: ShopConfig = allDay, tax: Double = 0.0): Super {
         val r = Repository(ServerLikePlatform(dir(name)))
-        r.saveSettings(r.currentSettings().copy(taxRate = tax, currencySymbol = "RD$", requireCash = false, businessName = "Súper La Esquina", modDelivery = true,
+        r.saveSettings(r.currentSettings().copy(taxRate = tax, currencySymbol = "RD$", requireCash = false, businessName = "Súper La Esquina", modDelivery = true).copy(
             deliveryFee = 10_000, deliveryZones = Delivery.encodeZones(listOf(DeliveryZone("Los Mina", 10_000), DeliveryZone("Alma Rosa", 20_000))),
-            shopConfig = Shop.encode(c), bookingSlug = "super-la-esquina"))
+            shopConfig = Shop.encode(c)).copy(bookingSlug = "super-la-esquina"))
         val admin = r.saveUser(null, "Ana", "1234", Roles.ADMIN, true)
         r.currentUser.value = r.db.appUserQueries.selectById(admin).executeAsOne()
         val junior = r.saveUser(null, "Junior Batista", "5678", Roles.COURIER, true)

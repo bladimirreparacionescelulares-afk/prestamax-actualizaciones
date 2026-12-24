@@ -38,7 +38,7 @@ class PayShots {
         val repo = g.repo
         return runBlocking {
             repo.saveSettings(BusinessType.CARWASH.apply(repo.settings.value.copy(businessName = "Lavadero Bladi", onboarded = true, currencySymbol = "RD$",
-                requireCash = false, washBays = 3, washers = "Pedro:20;Luis:20", washSetupDone = true, bookingOn = true, bookingSlug = "lavadero-bladi",
+                requireCash = false).copy(washBays = 3, washers = "Pedro:20;Luis:20", washSetupDone = true, bookingOn = true, bookingSlug = "lavadero-bladi",
                 bookingDays = "1,2,3,4,5,6,7", bookingOpen = "00:00", bookingClose = "23:30", bookingMinHours = 0,
                 payPractice = true, payDeposit = true, payDepositProvider = Payments.PRACTICE, payAccounts = "AZUL:REAL:0035;PAYPAL:REAL:K7Q2",
                 payLink = true, payLinkProvider = Payments.AZUL, payPaypalRate = 5935, payDepositPaypal = true, payLinkPaypal = true)))

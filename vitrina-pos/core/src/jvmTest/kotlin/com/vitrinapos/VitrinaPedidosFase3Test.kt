@@ -54,9 +54,9 @@ class VitrinaPedidosFase3Test {
 
     private suspend fun shop(name: String, c: ShopConfig = allDay): Super {
         val r = Repository(ServerLikePlatform(dir(name)))
-        r.saveSettings(r.currentSettings().copy(taxRate = 0.0, currencySymbol = "RD$", requireCash = false, businessName = "Súper La Esquina", modDelivery = true,
-            deliveryFee = 10_000, deliveryZones = Delivery.encodeZones(listOf(DeliveryZone("Los Mina", 10_000))), shopConfig = Shop.encode(c), bookingSlug = "super-la-esquina",
-            payPractice = true, loyalty = Loyalty.encode(Loyalty.Config(on = true, perAmount = 10_000, pointValue = 100, minRedeem = 200, expireMonths = 0))))
+        r.saveSettings(r.currentSettings().copy(taxRate = 0.0, currencySymbol = "RD$", requireCash = false, businessName = "Súper La Esquina", modDelivery = true).copy(
+            deliveryFee = 10_000, deliveryZones = Delivery.encodeZones(listOf(DeliveryZone("Los Mina", 10_000))), shopConfig = Shop.encode(c),
+            loyalty = Loyalty.encode(Loyalty.Config(on = true, perAmount = 10_000, pointValue = 100, minRedeem = 200, expireMonths = 0))).copy(bookingSlug = "super-la-esquina", payPractice = true))
         val admin = r.saveUser(null, "Ana", "1234", Roles.ADMIN, true)
         r.currentUser.value = r.db.appUserQueries.selectById(admin).executeAsOne()
         fun p(n: String, code: String, price: Long, stock: Double, unit: String = "und") = ProductDraft(null, n, code, null, null, price / 2, price, stock, 0.0, unit, false, true, null, "")

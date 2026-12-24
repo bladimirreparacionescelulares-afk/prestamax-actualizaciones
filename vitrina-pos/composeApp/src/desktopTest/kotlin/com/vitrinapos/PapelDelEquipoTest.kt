@@ -36,7 +36,7 @@ class PapelDelEquipoTest {
         runBlocking {
             val r = g.repo
             r.saveSettings(r.settings.value.copy(businessName = "Ferretería Los Pinos", onboarded = true, modTaller = false, currencySymbol = "RD$",
-                requireCash = false, ordersOn = true))
+                requireCash = false).copy(ordersOn = true))
             r.saveUser(null, "Ana", "1111", Roles.ADMIN, true)
             r.saveUser(null, "Luis", "2222", Roles.SELLER, true)
             r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first { it.name == "Ana" }

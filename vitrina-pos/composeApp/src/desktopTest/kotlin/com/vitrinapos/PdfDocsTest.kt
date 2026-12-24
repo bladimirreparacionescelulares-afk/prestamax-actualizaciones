@@ -23,7 +23,7 @@ import kotlin.test.assertTrue
  * Con -Dscreenshots=/carpeta guarda cada hoja como imagen (y con -Dlogo=/ruta/logo.png, con ese logo).
  */
 class PdfDocsTest {
-    private val s = AppSettings(
+    private val s = AppSettings().copy(
         businessName = "Repuestos Sánchez SRL", address = "Av. Duarte #45, Santo Domingo", phone = "809-555-0100", taxId = "1-01-01063-2",
         currencySymbol = "RD$", quoteTerms = "Cotización válida por 15 días o hasta agotar existencia. Forma de pago: contado o transferencia.",
     )

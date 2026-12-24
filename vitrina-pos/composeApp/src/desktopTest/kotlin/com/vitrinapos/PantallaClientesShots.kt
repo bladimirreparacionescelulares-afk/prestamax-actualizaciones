@@ -41,7 +41,7 @@ class PantallaClientesShots {
         runBlocking {
             listOf("SENASA", "ARS Humano", "Universal", "Palic", "Mapfre Salud").forEach { g.repo.applyLocal(Op.SaveInsurer(null, it, "", 80, 30)) }
             g.repo.saveSettings(g.repo.settings.value.copy(businessName = "Farmacia Los Ángeles", onboarded = true, currencySymbol = "RD$", phone = "809-555-0123",
-                businessType = "PHARMACY", modPharma = true, modInsurance = true,
+                businessType = "PHARMACY", modPharma = true, modInsurance = true).copy(
                 tvMedia = CustomerTv.formatMedia(media), tvHours = "123456=08:00-22:00;7=09:00-18:00",
                 tvServices = "Toma de presión=0\nPrueba de glucosa=15000\nAplicación de inyecciones=10000",
                 tvPharmacist = "Lic. María Gómez", tvTicker = "2x1 en vitaminas infantiles\nToma tu presión gratis los sábados\nDelivery gratis a partir de RD$ 1,500",
@@ -76,7 +76,7 @@ class PantallaClientesShots {
             val ids = listOf("Arroz Campo 5 lb" to 19500L, "Pollo entero" to 9500L, "Leche Rica 1 L" to 8500L, "Aceite Crisol 32 oz" to 24500L, "Fab 2 kg" to 29900L, "Refresco 2 L" to 11000L)
                 .map { (n, p) -> g.repo.saveProduct(com.vitrinapos.data.ProductDraft(null, n, "", null, null, p / 2, p, 20.0, 1.0, "und", false, true, null, "")) }
             g.repo.saveSettings(g.repo.settings.value.copy(businessName = "Colmado La Esquina", onboarded = true, currencySymbol = "RD$", phone = "809-555-0123",
-                businessType = "COLMADO", modTaller = false, tvTemplate = 3, tvOfferIds = ids.joinToString(","), tvCode = "4821", tvKey = "x",
+                businessType = "COLMADO", modTaller = false).copy(tvTemplate = 3, tvOfferIds = ids.joinToString(","), tvCode = "4821", tvKey = "x",
                 tvServices = "Hielo en funda=6000\nGas propano (libra)=14500\nAgua 5 galones=9000",
                 tvExtra = CustomerTv.formatExtra(CustomerTv.Extra(payNote = "Fiamos a clientes de la casa", recharges = "Recargas Claro · Altice · Viva\nPago de luz y agua",
                     deliveryTitle = "Gratis", deliveryNote = "desde RD$ 500")),
@@ -100,12 +100,12 @@ class PantallaClientesShots {
         shot(dir, "app-colmado-computadora", 1280, 1100, screen(true))
         shot(dir, "app-colmado-servicios-celular", 412, 1500, screen(false, CustomerTv.Card.SERVICES))
         // Ferretería: otro tipo, otras tarjetas.
-        runBlocking { g.repo.saveSettings(g.repo.settings.value.copy(businessName = "Ferretería Los Pinos", businessType = "HARDWARE", tvTemplate = 2,
+        runBlocking { g.repo.saveSettings(g.repo.settings.value.copy(businessName = "Ferretería Los Pinos", businessType = "HARDWARE").copy(tvTemplate = 2,
             tvOfferIds = ids.take(4).joinToString(","), tvServices = "Copia de llave=7500\nMezcla de pintura=0\nCorte de vidrio=15000+",
             tvExtra = CustomerTv.formatExtra(CustomerTv.Extra(quotePhone = "809-555-0177", credit = "Compra hoy y paga a fin de mes.")))) }
         shot(dir, "app-ferreteria-celular", 412, 1300, screen(false))
         // Precios a la vista.
-        runBlocking { g.repo.saveSettings(g.repo.settings.value.copy(businessType = "COLMADO", businessName = "Colmado La Esquina", tvTemplate = 5,
+        runBlocking { g.repo.saveSettings(g.repo.settings.value.copy(businessType = "COLMADO", businessName = "Colmado La Esquina").copy(tvTemplate = 5,
             tvExtra = CustomerTv.formatExtra(CustomerTv.Extra(prices = ids, priceNotes = mapOf(ids[1].toString() to "la libra"))))) }
         shot(dir, "app-precios-celular", 412, 1300, screen(false))
         g.repo.close()
@@ -121,7 +121,7 @@ class PantallaClientesShots {
             listOf("Acetaminofén 500 mg" to 18500L, "Vitamina C 1000 mg" to 45000L, "Suero oral 500 ml" to 9500L, "Losartán 50 mg" to 65000L)
                 .forEach { (n, p) -> g.repo.saveProduct(com.vitrinapos.data.ProductDraft(null, n, "", null, null, p / 2, p, 20.0, 1.0, "und", false, true, null, "")) }
             g.repo.saveSettings(g.repo.settings.value.copy(businessName = "Farmacia Los Ángeles", onboarded = true, currencySymbol = "RD$", businessType = "PHARMACY",
-                modPharma = true, tvTurns = true, tvTemplate = 1, tvCode = "4821", tvKey = "x"))
+                modPharma = true).copy(tvTurns = true, tvTemplate = 1, tvCode = "4821", tvKey = "x"))
             g.repo.saveUser(null, "Bladimir", "2468", Roles.ADMIN, true)
             g.repo.metaPut("tv.turn", "12")
         }

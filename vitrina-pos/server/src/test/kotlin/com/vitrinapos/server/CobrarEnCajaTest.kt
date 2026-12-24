@@ -167,7 +167,7 @@ class CobrarEnCajaTest {
     fun elPedidoSeFacturaConECfAlCobrarlo(): Unit = runBlocking {
         val r = Repository(ServerPlatform(Files.createTempDirectory("pedido-ecf").toFile(), Secure.bytes(32)))
         r.saveSettings(r.currentSettings().copy(fiscalEnabled = true, fiscalRnc = "101010632", fiscalName = "FERRETERIA LOS PINOS SRL",
-            fiscalAddress = "Av. Principal #24", taxRate = 18.0, pricesIncludeTax = true, ordersOn = true))
+            fiscalAddress = "Av. Principal #24", taxRate = 18.0, pricesIncludeTax = true).copy(ordersOn = true))
         r.fiscal.installCertificate(p12(), pw)
         val exp = System.currentTimeMillis() + 300L * 86_400_000L
         r.saveFiscalRange(31, 1, 100, exp)

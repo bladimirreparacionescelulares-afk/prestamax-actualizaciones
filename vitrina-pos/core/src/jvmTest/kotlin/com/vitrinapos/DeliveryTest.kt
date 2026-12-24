@@ -75,7 +75,7 @@ class DeliveryTest {
 
     @Test
     fun totalConElEnvioYElCambio() {
-        val s = AppSettings(taxRate = 18.0, pricesIncludeTax = true)
+        val s = AppSettings().copy(taxRate = 18.0, pricesIncludeTax = true)
         val lines = listOf(CartLine(1, "Arroz", "", 2.0, 59_000, 0, true, null, true), CartLine(2, "Aceite", "", 1.0, 69_500, 0, true, null, true))
         // 1,180 + 695 + envío 100 (precios con ITBIS incluido: el total es lo que dice el precio).
         assertEquals(197_500, Delivery.total(lines, 10_000, "Los Mina", s))
@@ -94,8 +94,8 @@ class DeliveryTest {
         val z = Delivery.zones("Los Mina:10000;Villa Duarte:15000")
         assertEquals(listOf("Los Mina" to 10_000L, "Villa Duarte" to 15_000L), z.map { it.name to it.fee })
         assertEquals("Los Mina:10000;Villa Duarte:15000", Delivery.encodeZones(z))
-        assertEquals(15_000, Delivery.feeFor("villa duarte", AppSettings(deliveryZones = "Los Mina:10000;Villa Duarte:15000", deliveryFee = 8_000)))
-        assertEquals(8_000, Delivery.feeFor("Otra", AppSettings(deliveryZones = "Los Mina:10000", deliveryFee = 8_000)))
+        assertEquals(15_000, Delivery.feeFor("villa duarte", AppSettings().copy(deliveryZones = "Los Mina:10000;Villa Duarte:15000", deliveryFee = 8_000)))
+        assertEquals(8_000, Delivery.feeFor("Otra", AppSettings().copy(deliveryZones = "Los Mina:10000", deliveryFee = 8_000)))
     }
 
     @Test
@@ -384,7 +384,7 @@ class DeliveryTest {
         assertTrue(com.vitrinapos.data.BusinessType.SUPER.apply(s).modDelivery)
         assertFalse(com.vitrinapos.data.BusinessType.HARDWARE.apply(s).modDelivery)
         assertFalse(AppSettings().modDelivery)
-        val m = AppSettings(modDelivery = true, deliveryFee = 15_000, deliveryZones = "A:1", deliveryFeeTaxable = false).toMap()
+        val m = AppSettings().copy(modDelivery = true).copy(deliveryFee = 15_000, deliveryZones = "A:1", deliveryFeeTaxable = false).toMap()
         val back = AppSettings.fromMap(m)
         assertTrue(back.modDelivery); assertEquals(15_000, back.deliveryFee); assertEquals("A:1", back.deliveryZones); assertFalse(back.deliveryFeeTaxable)
         assertEquals(Time.startOfDay(0), Time.startOfDay(0))

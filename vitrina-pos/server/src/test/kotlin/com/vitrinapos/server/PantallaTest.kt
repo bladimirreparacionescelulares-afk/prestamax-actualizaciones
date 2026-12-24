@@ -320,11 +320,11 @@ class PantallaTest {
         assertEquals(CustomerTv.STORE, CustomerTv.kindFor("OTHER"))
         assertEquals(CustomerTv.STORE, CustomerTv.kindFor(""))
         assertEquals(CustomerTv.PHARMACY, CustomerTv.kindFor("", modPharma = true))
-        assertFalse(CustomerTv.sellsProducts(com.vitrinapos.data.AppSettings(businessType = "SPA")))
-        assertFalse(CustomerTv.sellsProducts(com.vitrinapos.data.AppSettings(businessType = "CARWASH")))
-        assertTrue(CustomerTv.sellsProducts(com.vitrinapos.data.AppSettings(businessType = "COLMADO")))
+        assertFalse(CustomerTv.sellsProducts(com.vitrinapos.data.AppSettings().copy(businessType = "SPA")))
+        assertFalse(CustomerTv.sellsProducts(com.vitrinapos.data.AppSettings().copy(businessType = "CARWASH")))
+        assertTrue(CustomerTv.sellsProducts(com.vitrinapos.data.AppSettings().copy(businessType = "COLMADO")))
         // Sugeridas en orden; las demás quedan al final, apagadas.
-        val col = CustomerTv.cards(com.vitrinapos.data.AppSettings(businessType = "COLMADO"))
+        val col = CustomerTv.cards(com.vitrinapos.data.AppSettings().copy(businessType = "COLMADO"))
         assertEquals(listOf("OFFERS", "PAY", "RECHARGE", "SERVICES", "DELIVERY", "LIVE"), col.take(6).map { it.first.name })
         assertEquals(false, col.first { it.first == CustomerTv.Card.SCALE }.second)
         assertEquals(CustomerTv.Card.entries.size, col.size)
@@ -332,11 +332,11 @@ class PantallaTest {
         assertEquals(listOf("REPAIRS", "REPAIR_STATUS", "OFFERS", "WARRANTY"), CustomerTv.suggestedCards(CustomerTv.PHONES).take(4).map { it.first.name })
         assertEquals(listOf("OFFERS", "HIGHLIGHTS", "PAY"), CustomerTv.suggestedCards(CustomerTv.STORE).take(3).map { it.first.name })
         // Lo guardado manda ("-" = apagada).
-        val saved = CustomerTv.cards(com.vitrinapos.data.AppSettings(businessType = "COLMADO", tvCards = "PAY,-OFFERS"))
+        val saved = CustomerTv.cards(com.vitrinapos.data.AppSettings().copy(businessType = "COLMADO").copy(tvCards = "PAY,-OFFERS"))
         assertEquals(listOf(CustomerTv.Card.PAY to true, CustomerTv.Card.OFFERS to false), saved.take(2))
-        assertEquals(listOf(CustomerTv.Card.PAY), CustomerTv.cardsOn(com.vitrinapos.data.AppSettings(businessType = "COLMADO", tvCards = "PAY,-OFFERS")))
+        assertEquals(listOf(CustomerTv.Card.PAY), CustomerTv.cardsOn(com.vitrinapos.data.AppSettings().copy(businessType = "COLMADO").copy(tvCards = "PAY,-OFFERS")))
         // La farmacia no usa estas tarjetas.
-        assertTrue(CustomerTv.cardsOn(com.vitrinapos.data.AppSettings(businessType = "PHARMACY")).isEmpty())
+        assertTrue(CustomerTv.cardsOn(com.vitrinapos.data.AppSettings().copy(businessType = "PHARMACY")).isEmpty())
         // "desde", nota de la unidad y dibujitos.
         val pr = CustomerTv.parsePriced("Cambio de pantalla=250000+\nDiagnóstico=0")
         assertEquals("desde 2,500", CustomerTv.pricedText(pr[0], "RD$"))

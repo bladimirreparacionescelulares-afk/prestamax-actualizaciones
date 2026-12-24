@@ -55,7 +55,7 @@ class SpaCShots {
         var giftPack = 0L; var relaxId = 0L; var lauraId = 0L
         runBlocking {
             repo.saveSettings(repo.settings.value.copy(businessName = "Spa Armonía", phone = "809-555-0100", onboarded = true, modSpa = true, modTaller = false,
-                businessType = "SPA", spaTherapists = "Ana:30;Carlos:25;Rosa:25"))
+                businessType = "SPA").copy(spaTherapists = "Ana:30;Carlos:25;Rosa:25"))
             repo.saveUser(null, "Ana", "2468", Roles.ADMIN, true)
             repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first()
             repo.openCashSession(100_000)

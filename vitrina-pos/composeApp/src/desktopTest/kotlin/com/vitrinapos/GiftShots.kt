@@ -50,7 +50,7 @@ class GiftShots {
         var serviceCode = ""
         runBlocking {
             repo.saveSettings(repo.settings.value.copy(businessName = "Spa Armonía", onboarded = true, modSpa = true, modTaller = false, businessType = "SPA",
-                spaSetupDone = true, address = "Av. Duarte 45, Santiago", phone = "809-555-0100"))
+                address = "Av. Duarte 45, Santiago", phone = "809-555-0100").copy(spaSetupDone = true))
             repo.saveUser(null, "Ana", "2468", Roles.ADMIN, true)
             repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first()
             repo.openCashSession(100_000)

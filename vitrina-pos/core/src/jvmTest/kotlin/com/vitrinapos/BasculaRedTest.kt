@@ -449,7 +449,7 @@ class BasculaRedTest {
     }
 
     private suspend fun repo(): Repository = Repository(ServerLikePlatform(java.nio.file.Files.createTempDirectory("bascula-enviar-ahora").toFile())).also { r ->
-        r.saveSettings(r.currentSettings().copy(requireCash = false, scaleOn = true, scalePrefixes = "22", scaleCodeLen = 5, scaleDecimals = 2, scaleIp = "192.168.1.150"))
+        r.saveSettings(r.currentSettings().copy(requireCash = false).copy(scaleOn = true, scalePrefixes = "22", scaleCodeLen = 5, scaleDecimals = 2, scaleIp = "192.168.1.150"))
         r.saveUser(null, "Juan Pérez", "2468", Roles.ADMIN, true)
         r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first()
     }

@@ -171,8 +171,8 @@ fun ShopSettingsScreen(wide: Boolean) {
         scope.launch {
             runCatching {
                 app.repo.updateSettings {
-                    it.copy(shopConfig = Shop.encode(d), bookingSlug = Bookings.slug(slug), deliveryZones = zonesText, deliveryFee = fee ?: 0,
-                        modDelivery = it.modDelivery || d.on)
+                    it.copy(shopConfig = Shop.encode(d), deliveryZones = zonesText, deliveryFee = fee ?: 0).copy(bookingSlug = Bookings.slug(slug))
+                        .copy(modDelivery = it.modDelivery || d.on)
                 }
             }.onSuccess { app.unsaved = null; editSlug = false; app.toast(if (d.on) "Listo: tu página de pedidos está al día" else "Cambios guardados") }
                 .onFailure { app.toast(cloudError(it)) }

@@ -47,7 +47,7 @@ class AgendaShots {
         val repo = g.repo
         var detail = 0L
         runBlocking {
-            repo.saveSettings(repo.settings.value.copy(businessName = "Spa Armonía", onboarded = true, modSpa = true, modTaller = false, businessType = "SPA",
+            repo.saveSettings(repo.settings.value.copy(businessName = "Spa Armonía", onboarded = true, modSpa = true, modTaller = false, businessType = "SPA").copy(
                 spaTherapists = "Ana:30;Carlos:25;Rosa:25"))
             repo.saveUser(null, "Ana", "2468", Roles.ADMIN, true)
             repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first()

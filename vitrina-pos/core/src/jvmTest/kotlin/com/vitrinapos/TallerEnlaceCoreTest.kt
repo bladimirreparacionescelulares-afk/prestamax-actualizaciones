@@ -121,7 +121,7 @@ class TallerEnlaceCoreTest {
         val stamped = OpRules.stamp(Op.SaveSettings(mapOf("repairKey" to "x", "repairOnline" to "false")), null, "equipo") as Op.SaveSettings
         assertEquals(mapOf("repairOnline" to "false"), stamped.values)
         // Las llaves nuevas se guardan y se leen.
-        val s = AppSettings.fromMap(AppSettings(repairOnline = false, repairKey = key, repairCustomChecks = "Face ID\nHuella").toMap())
+        val s = AppSettings.fromMap(AppSettings().copy(repairOnline = false, repairKey = key, repairCustomChecks = "Face ID\nHuella").toMap())
         assertFalse(s.repairOnline); assertEquals(key, s.repairKey); assertEquals("Face ID\nHuella", s.repairCustomChecks)
         assertTrue(AppSettings.fromMap(emptyMap()).repairOnline, "encendida de fábrica")
         r.close()

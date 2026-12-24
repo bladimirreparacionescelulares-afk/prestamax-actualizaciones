@@ -144,7 +144,8 @@ object Fiados {
 
     /**
      * Las claves en la configuración del negocio: el interruptor del módulo y lo de [Config]. Van aparte de [AppSettings]
-     * (que ya no admite más campos) y se leen con Repository.fiadoConf.
+     * (se guardan solas con saveFiadoConf y el panel enciende el módulo; ver la nota en AppSettings) y se leen con
+     * Repository.fiadoConf.
      */
     const val MOD_KEY = "modFiados"
     const val CFG_KEY = "fiados"

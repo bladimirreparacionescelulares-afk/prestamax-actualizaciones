@@ -57,7 +57,7 @@ class DeliveryUiTest {
             return runBlocking {
                 val r = g.repo
                 r.saveSettings(BusinessType.SUPER.apply(r.settings.value).copy(businessName = "Súper La Esquina", onboarded = true, currencySymbol = "RD$",
-                    requireCash = false, taxRate = 18.0, pricesIncludeTax = true, themeMode = "LIGHT", printerId = "", deliveryZones = "Los Mina:10000;Villa Duarte:15000"))
+                    requireCash = false, taxRate = 18.0, pricesIncludeTax = true, themeMode = "LIGHT", printerId = "").copy(deliveryZones = "Los Mina:10000;Villa Duarte:15000"))
                 val admin = r.saveUser(null, "Ana", "2468", Roles.ADMIN, true)
                 r.currentUser.value = r.db.appUserQueries.selectById(admin).executeAsOne()
                 val junior = r.saveUser(null, "Junior Batista", "1357", Roles.COURIER, true)

@@ -88,7 +88,7 @@ class TallerEnlaceTest {
         runBlocking {
             val r = g.repo
             r.saveSettings(BusinessType.PHONES.apply(r.settings.value).copy(businessName = "Bladi Tech Celular", onboarded = true, currencySymbol = "RD$",
-                requireCash = false, repairKey = if (cloud) key else "", paperWidthMm = 80))
+                requireCash = false, paperWidthMm = 80).copy(repairKey = if (cloud) key else ""))
             r.saveUser(null, "Bladimir", "2468", Roles.ADMIN, true)
             r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first()
         }

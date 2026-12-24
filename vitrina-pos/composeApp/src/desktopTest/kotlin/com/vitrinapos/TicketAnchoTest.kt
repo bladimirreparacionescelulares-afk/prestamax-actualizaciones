@@ -45,7 +45,7 @@ class TicketAnchoTest {
     private val longName = "María Altagracia de los Santos Fernández Rodríguez"
     private val longTech = "Bladimir Rodríguez Peña del Carmen"
 
-    private val base = com.vitrinapos.data.AppSettings(
+    private val base = com.vitrinapos.data.AppSettings().copy(
         businessName = "Bladi Tech Celular & Accesorios Multiservicios",
         businessTagline = "Tu solución Tecnológica en un solo Lugar, con garantía y servicio a domicilio",
         address = "Calle Prof. Juan Bosch esquina Av. 27 de Febrero, Plaza Comercial Las Américas, local 14-B, Santo Domingo Este",
@@ -53,8 +53,9 @@ class TicketAnchoTest {
         fiscalName = "Inversiones Tecnológicas Bladimir & Asociados, S.R.L.", fiscalRnc = "131123456",
         fiscalAddress = "Av. Winston Churchill #1099, Torre Empresarial Acrópolis, piso 17, Ensanche Piantini",
         ticketFooter = "¡Gracias por preferirnos, vuelva pronto!\nNo se aceptan devoluciones después de 30 días ni sin la factura original\nSíguenos en Instagram @bladitechcelular",
-        repairTerms = "El taller no se hace responsable por pérdida de datos, SIM o memorias dejadas en el equipo. Revise su equipo al retirarlo.",
         sellerName = "Vendedor de turno", ticketBarcode = true, modInsurance = true,
+    ).copy(
+        repairTerms = "El taller no se hace responsable por pérdida de datos, SIM o memorias dejadas en el equipo. Revise su equipo al retirarlo.",
     )
 
     private fun branch() = Branch(2, "Sucursal Megacentro, segundo nivel, frente a la plaza de comidas", "Av. San Vicente de Paúl, Megacentro, local 220-B, Santo Domingo Este", "809-555-0200", 1, 0, 0)

@@ -45,7 +45,7 @@ class CierreDelAnoShots {
         val g = AppGraph(DesktopPlatform())
         val r = g.repo
         runBlocking {
-            r.saveSettings(r.settings.value.copy(businessName = "Bladi Tech Celular", onboarded = true, currencySymbol = "RD$", taxRate = 0.0, requireCash = false,
+            r.saveSettings(r.settings.value.copy(businessName = "Bladi Tech Celular", onboarded = true, currencySymbol = "RD$", taxRate = 0.0, requireCash = false).copy(
                 accountantEmail = "contador@correo.com"))
             r.metaPut("deviceName", "Caja 1")
             r.saveUser(null, "Bladimir", "2468", Roles.ADMIN, true)

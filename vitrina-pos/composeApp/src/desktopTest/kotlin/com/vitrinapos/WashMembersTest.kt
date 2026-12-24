@@ -32,7 +32,7 @@ class WashMembersTest {
         val g = AppGraph(DesktopPlatform())
         val repo = g.repo
         runBlocking {
-            repo.saveSettings(BusinessType.CARWASH.apply(repo.settings.value.copy(businessName = "Lavadero", onboarded = true, requireCash = false,
+            repo.saveSettings(BusinessType.CARWASH.apply(repo.settings.value.copy(businessName = "Lavadero", onboarded = true, requireCash = false).copy(
                 washers = "Pedro:20")))
             repo.saveUser(null, "Ana", "2468", Roles.ADMIN, true)
             repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first()

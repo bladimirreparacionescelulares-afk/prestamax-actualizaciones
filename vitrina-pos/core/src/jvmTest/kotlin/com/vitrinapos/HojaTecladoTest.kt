@@ -151,7 +151,7 @@ class HojaTecladoTest {
     }
 
     private suspend fun repo(): Repository = Repository(ServerLikePlatform(java.nio.file.Files.createTempDirectory("hoja-teclado").toFile())).also { r ->
-        r.saveSettings(r.currentSettings().copy(requireCash = false, scaleOn = true, scalePrefixes = "22", scaleCodeLen = 5, scaleDecimals = 2))
+        r.saveSettings(r.currentSettings().copy(requireCash = false).copy(scaleOn = true, scalePrefixes = "22", scaleCodeLen = 5, scaleDecimals = 2))
         r.saveUser(null, "Juan Pérez", "2468", Roles.ADMIN, true)
         r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first()
     }

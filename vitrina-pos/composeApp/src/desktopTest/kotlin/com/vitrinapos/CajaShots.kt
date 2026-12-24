@@ -71,7 +71,7 @@ class CajaShots {
         var sentUid = ""
         runBlocking {
             repo.saveSettings(BusinessType.HARDWARE.apply(repo.settings.value.copy(businessName = "Ferretería Los Pinos", onboarded = true, currencySymbol = "RD$",
-                taxRate = 18.0, pricesIncludeTax = true, requireCash = false, modTaller = false, ordersOn = true, orderExpiry = 120,
+                taxRate = 18.0, pricesIncludeTax = true, requireCash = false, modTaller = false).copy(ordersOn = true, orderExpiry = 120,
                 orderDispatch = true, orderPrices = Orders.PRICES_PIN)))
             repo.metaPut("deviceName", "Caja 1")
             repo.saveUser(null, "Ana", "1111", Roles.ADMIN, true)
@@ -107,7 +107,7 @@ class CajaShots {
             }
             // Con facturación electrónica (el comprobante que pidió el vendedor sale en el pedido). Con updateSettings: parte
             // de lo guardado en la base (repo.settings.value puede ir unos milisegundos atrasado justo después de guardar).
-            repo.updateSettings { it.copy(fiscalEnabled = true, orderStations = stations(
+            repo.updateSettings { it.copy(fiscalEnabled = true).copy(orderStations = stations(
                 OrderStation("celular-luis", "Celular de Luis", "Mostrador", sells = true, charges = false),
                 OrderStation("tableta-2", "Tableta pasillo 2", "Pasillo", sells = true, charges = false),
                 OrderStation(me, "Caja 1", "Computadora", sells = true, charges = true),

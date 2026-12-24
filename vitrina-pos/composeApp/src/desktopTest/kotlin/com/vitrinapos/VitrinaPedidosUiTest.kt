@@ -50,7 +50,7 @@ class VitrinaPedidosUiTest {
             val sh = DeliveryUiTest.shop(name)
             val r = sh.g.repo
             val malta = runBlocking {
-                r.updateSettings { it.copy(shopConfig = Shop.encode(allDay), bookingSlug = "super-la-esquina") }
+                r.updateSettings { it.copy(shopConfig = Shop.encode(allDay)).copy(bookingSlug = "super-la-esquina") }
                 val m = r.saveProduct(com.vitrinapos.data.ProductDraft(null, "Malta Morena 12 oz", "MAL", null, null, 2_500, 4_500, 100.0, 0.0, "und", true, true, null, ""))
                 r.db.productQueries.setOffer(69_500, "", sh.aceite)
                 r.db.productQueries.setPrice(76_000, System.currentTimeMillis(), sh.aceite)
@@ -73,7 +73,7 @@ class VitrinaPedidosUiTest {
     fun elDuenoConfiguraVenderEnLaApp() {
         val (sh, _) = shop("vender-app")
         val r = sh.g.repo
-        runBlocking { r.updateSettings { it.copy(shopConfig = "", bookingSlug = "") } }
+        runBlocking { r.updateSettings { it.copy(shopConfig = "").copy(bookingSlug = "") } }
         ShopPreview.base = "https://reservas.vitrinapos.com"
         app(sh.g, phone = false, { it.selectTab(Screen.More); it.open(Screen.ShopSettings) }) {
             waitFor { has("Vender en la app") }

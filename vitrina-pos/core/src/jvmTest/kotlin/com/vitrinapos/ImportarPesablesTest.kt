@@ -41,7 +41,7 @@ import kotlin.test.assertTrue
 class ImportarPesablesTest {
     private suspend fun repo(name: String): Repository =
         Repository(ServerLikePlatform(Files.createTempDirectory(name).toFile())).also { r ->
-            r.saveSettings(r.currentSettings().copy(requireCash = false, currencySymbol = "RD$", scaleCodeLen = 5, scalePrefixes = "20,21"))
+            r.saveSettings(r.currentSettings().copy(requireCash = false, currencySymbol = "RD$").copy(scaleCodeLen = 5, scalePrefixes = "20,21"))
             r.saveUser(null, "Ana Martínez", "2468", Roles.ADMIN, true)
             r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first()
         }

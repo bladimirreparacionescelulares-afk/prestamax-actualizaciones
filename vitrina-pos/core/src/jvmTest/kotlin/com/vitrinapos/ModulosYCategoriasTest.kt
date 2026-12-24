@@ -26,7 +26,7 @@ import kotlin.test.assertTrue
  * y quedaban dos categorías "20" vacías (en Vender salían "20" "20" después de "Todos").
  */
 class ModulosYCategoriasTest {
-    private fun settings(t: BusinessType?) = t?.apply(AppSettings()) ?: AppSettings(businessType = "")
+    private fun settings(t: BusinessType?) = t?.apply(AppSettings()) ?: AppSettings().copy(businessType = "")
     private fun shown(s: AppSettings, extras: List<String>? = null) = ModuleRow.entries.filter { ModuleVisibility.shown(s, it, extras) }.toSet()
 
     @Test
@@ -50,7 +50,7 @@ class ModulosYCategoriasTest {
         // Otro o sin elegir: el dueño escoge, salen todos (aunque estén apagados).
         assertEquals(ModuleRow.entries.toSet(), shown(settings(BusinessType.OTHER).copy(modQuotes = false, modLabels = false)))
         assertEquals(ModuleRow.entries.toSet(), shown(settings(null)))
-        assertEquals(ModuleRow.entries.toSet(), shown(AppSettings(businessType = "ALGO_VIEJO")))
+        assertEquals(ModuleRow.entries.toSet(), shown(AppSettings().copy(businessType = "ALGO_VIEJO")))
     }
 
     @Test

@@ -37,7 +37,7 @@ class ImpresoraConexionTest {
 
     @Test
     fun laConexionSeGuardaEnCadaEquipo() {
-        val s = AppSettings(printerId = "net:192.168.1.50:9100", printerName = "Red · 192.168.1.50", printerLink = PrinterLink.NET,
+        val s = AppSettings().copy(printerId = "net:192.168.1.50:9100", printerName = "Red · 192.168.1.50", printerLink = PrinterLink.NET).copy(
             labelPrinterId = "usb:0416:5011", labelPrinterLink = PrinterLink.USB)
         val back = AppSettings.fromMap(s.toMap())
         assertEquals(PrinterLink.NET, back.printerLink)

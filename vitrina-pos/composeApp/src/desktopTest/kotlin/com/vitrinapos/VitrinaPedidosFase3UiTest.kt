@@ -95,7 +95,7 @@ class VitrinaPedidosFase3UiTest {
     fun pedidoPagadoConTarjetaSeEntregaYLaVentaVaConTarjeta() {
         val (sh, malta) = VitrinaPedidosUiTest.shop("tarjeta-app")
         val r = sh.g.repo
-        runBlocking { r.updateSettings { it.copy(payPractice = true, shopConfig = Shop.encode(VitrinaPedidosUiTest.allDay.copy(cardNow = true, cardProvider = Payments.PRACTICE))) } }
+        runBlocking { r.updateSettings { it.copy(payPractice = true).copy(shopConfig = Shop.encode(VitrinaPedidosUiTest.allDay.copy(cardNow = true, cardProvider = Payments.PRACTICE))) } }
         val total = r.shopQuote(listOf(ShopItemReq(sh.arroz, 2.0), ShopItemReq(malta, 3.0)), "Los Mina").total
         val pid = approvedPayment(sh, total)
         val id = accountOrder(sh, malta, pay = Shop.PAY_CARD_NOW, paymentId = pid)

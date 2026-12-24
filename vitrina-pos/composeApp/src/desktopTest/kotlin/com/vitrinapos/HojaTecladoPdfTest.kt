@@ -159,7 +159,7 @@ class HojaTecladoPdfTest {
     fun laListaEnTicketCabeEn32Y48() {
         for (paper in listOf(58, 80)) {
             for (design in Ticket.Design.entries) {
-                val s = AppSettings(businessName = "Colmado La Esquina de Doña Altagracia y sus Hijos", currencySymbol = "RD$", paperWidthMm = paper, ticketDesign = design.name)
+                val s = AppSettings().copy(businessName = "Colmado La Esquina de Doña Altagracia y sus Hijos", currencySymbol = "RD$", paperWidthMm = paper, ticketDesign = design.name)
                 val t = Ticket.forScaleList(s, items, now = 1_797_000_000_000L)
                 assertEquals(if (paper == 58) 32 else 48, t.width)
                 val text = t.preview()

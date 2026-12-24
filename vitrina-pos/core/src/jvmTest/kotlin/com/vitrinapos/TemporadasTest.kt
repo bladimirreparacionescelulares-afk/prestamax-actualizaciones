@@ -112,7 +112,7 @@ class TemporadasTest {
     @Test
     fun elInterruptorDelNegocioVaEnLaConfiguracion() {
         assertTrue(AppSettings().seasonDesigns)
-        assertFalse(AppSettings.fromMap(AppSettings(seasonDesigns = false).toMap()).seasonDesigns)
+        assertFalse(AppSettings.fromMap(AppSettings().copy(seasonDesigns = false).toMap()).seasonDesigns)
         assertTrue(AppSettings.fromMap(emptyMap()).seasonDesigns)
         assertFalse("seasonDesigns" in AppSettings.LOCAL_KEYS)
     }
