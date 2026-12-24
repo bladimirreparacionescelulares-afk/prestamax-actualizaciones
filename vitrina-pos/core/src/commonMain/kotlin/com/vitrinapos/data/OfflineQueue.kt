@@ -80,6 +80,9 @@ object OfflineQueue {
         // efectivo del mensajero (debe ver lo último que cobró) y su ficha. La ubicación de cada minuto no espera en la cola.
         is Op.MoveDelivery, is Op.WeighDelivery, is Op.ChargeDelivery, is Op.ReturnDelivery -> true
         is Op.SaveDelivery -> op.id != null
+        // Fiados de equipos (88): cobrar cuotas (sin recargo) y anotar un mensaje esperan en la cola como un abono; hacer el
+        // fiado es una venta con su comprobante y el recargo también: piden internet, como entregar en el taller.
+        is Op.FiadoOp -> Fiados.offline(op)
         // Vitrina Pedidos (81): aceptar, rechazar y la marca "en la app" esperan en la cola como "Empezar a preparar".
         is Op.AcceptShopOrder, is Op.RejectShopOrder, is Op.SetShopItems -> true
         // Taller: entregar (uno o varios equipos juntos, 85) es una venta con su comprobante y mueve piezas: pide internet,

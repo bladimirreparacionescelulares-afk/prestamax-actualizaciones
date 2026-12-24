@@ -41,6 +41,8 @@ object PlanModules {
     const val PONCHADOR = "ponchador"
     /** Recursos Humanos y nómina: permisos y vacaciones, nómina, préstamos, volantes, horas extras, regalía, TSS/IR-3 y liquidación. */
     const val HR = "rrhh"
+    /** Fiados de equipos (88): vender celulares en cuotas con contrato, recordatorios y la página del cliente. */
+    const val FIADOS = "fiados"
 
     /** Todos los módulos con su nombre, en el orden en que se muestran. */
     val labels: Map<String, String> = linkedMapOf(
@@ -70,6 +72,7 @@ object PlanModules {
         MEMBERSHIPS to "Membresías",
         TV to "Pantalla en la TV",
         COMMISSIONS to "Comisiones",
+        FIADOS to "Fiados de equipos",
     )
 
     /** Van en todos los planes (no se pueden quitar). */
@@ -89,5 +92,6 @@ object PlanModules {
         SCALE to listOf("La báscula conectada a la caja", "El peso pasa solo al vender", "Tara, peso mínimo y pesables", "Enviar los precios a la báscula de etiquetas"),
         PONCHADOR to listOf("Una tableta en la entrada para marcar", "PIN de ponchar o carnet con QR", "Foto al marcar y \"Revisar fotos de hoy\""),
         HR to listOf("Permisos y vacaciones", "Nómina con TSS e ISR y volantes", "Préstamos, aumentos y horas extras", "Regalía y liquidación", "Pago de la TSS y el IR-3"),
+        FIADOS to listOf("Fiar celulares en cuotas (semanal, quincenal o mensual)", "Contrato firmado en la pantalla, en PDF", "Recordatorios por WhatsApp y correo", "La página del cliente para ver y pagar sus cuotas", "Reportes de cartera y atrasos"),
     )
 }

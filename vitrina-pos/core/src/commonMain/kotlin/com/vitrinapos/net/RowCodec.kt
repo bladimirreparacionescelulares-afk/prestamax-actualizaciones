@@ -116,7 +116,7 @@ object RowCodec {
         t(
             "payLink", "id" to L, "code" to S, "target" to S, "clientId" to L, "quoteId" to L, "clientName" to S, "phone" to S, "concept" to S,
             "detail" to S, "amount" to L, "provider" to S, "expiresAt" to L, "status" to S, "paymentId" to L, "opens" to L, "lastOpenAt" to L,
-            "user" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L,
+            "user" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L, "fiadoId" to L,
         ),
         // Importaciones de productos (para deshacerlas).
         t("importLog", "id" to L, "batch" to S, "fileName" to S, "created" to L, "updated" to L, "undo" to S, "status" to S, "userName" to S, "createdAt" to L),
@@ -242,6 +242,18 @@ object RowCodec {
         // Vitrina Pedidos, fase 3 (83): la cuenta de la app vinculada a un cliente del negocio.
         t("shopLink", "id" to L, "customerId" to L, "clientId" to L, "name" to S, "phone" to S, "email" to S, "verified" to L, "auto" to L, "active" to L,
             "userName" to S, "createdAt" to L, "updatedAt" to L),
+        // Fiados de equipos (88): el fiado (cliente, equipo, plan, contrato y lo del bloqueo de la Fase 2), sus cobros y los
+        // comprobantes de transferencia del cliente.
+        t("fiado", "id" to L, "number" to L, "saleId" to L, "clientId" to L, "clientName" to S, "clientPhone" to S, "clientEmail" to S, "clientDoc" to S,
+            "refName" to S, "refPhone" to S, "photoFront" to S, "photoBack" to S, "photoFace" to S, "productId" to L, "device" to S, "brand" to S, "imei" to S,
+            "price" to L, "down" to L, "downMethod" to S, "rate" to D, "interest" to L, "total" to L, "freq" to S, "freqDay" to L, "cuotas" to S, "planFrom" to L,
+            "planAt" to L, "lateFee" to L, "graceDays" to L, "feesCarried" to L, "feesPaid" to L, "feesWaived" to L, "contract" to S, "signClient" to S,
+            "signSeller" to S, "signedAt" to L, "status" to S, "closedAt" to L, "closeReason" to S, "lockProvider" to S, "lockDeviceId" to S, "lockState" to S,
+            "lockLog" to S, "events" to S, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
+        t("fiadoPay", "id" to L, "fiadoId" to L, "amount" to L, "fee" to L, "cuota" to L, "method" to S, "accountId" to L, "creditNumber" to L, "feeSaleId" to L,
+            "note" to S, "status" to S, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
+        t("fiadoProof", "id" to L, "fiadoId" to L, "amount" to L, "photo" to S, "note" to S, "status" to S, "payId" to L, "decidedBy" to S, "reason" to S,
+            "branchId" to L, "createdAt" to L, "updatedAt" to L),
         t("yearClose", "id" to L, "year" to L, "closedAt" to L, "closedBy" to S, "reopenedAt" to L, "reopenedBy" to S, "note" to S, "createdAt" to L, "updatedAt" to L),
         t(
             "productUnit", "id" to L, "productId" to L, "serial" to S, "status" to S, "cost" to L, "purchaseId" to L, "saleId" to L,

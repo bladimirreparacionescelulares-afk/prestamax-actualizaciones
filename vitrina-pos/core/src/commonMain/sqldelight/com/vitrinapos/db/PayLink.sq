@@ -19,7 +19,8 @@ CREATE TABLE payLink (
   user TEXT NOT NULL DEFAULT '',
   branchId INTEGER NOT NULL DEFAULT 1,
   createdAt INTEGER NOT NULL,
-  updatedAt INTEGER NOT NULL
+  updatedAt INTEGER NOT NULL,
+  fiadoId INTEGER
 );
 CREATE UNIQUE INDEX payLink_code ON payLink(code);
 CREATE INDEX payLink_created ON payLink(createdAt);
@@ -42,6 +43,10 @@ SELECT * FROM payLink WHERE createdAt >= ? ORDER BY createdAt DESC LIMIT ?;
 
 setStatus:
 UPDATE payLink SET status = ?, paymentId = ?, updatedAt = ? WHERE id = ?;
+
+-- Fiados de equipos (88): el enlace de "Pagar mi cuota" de la página del cliente.
+setFiado:
+UPDATE payLink SET fiadoId = ? WHERE id = ?;
 
 opened:
 UPDATE payLink SET opens = opens + 1, lastOpenAt = ?, updatedAt = ? WHERE id = ?;

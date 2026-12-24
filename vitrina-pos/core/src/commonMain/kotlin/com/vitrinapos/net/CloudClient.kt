@@ -407,6 +407,9 @@ class CloudClient(
                 "product", "quoteItem" -> row.str("imagePath")
                 "repairOrder", "washTicket" -> row.str("photos")
                 "appUser" -> row.str("photo")
+                // Fiados de equipos (88): las fotos del cliente y el comprobante de transferencia que subió desde su página.
+                "fiado" -> listOfNotNull(row.str("photoFront"), row.str("photoBack"), row.str("photoFace")).joinToString(",")
+                "fiadoProof" -> row.str("photo")
                 "setting" -> if (row.str("key") == "logoPath") row.str("content") else null
                 else -> null
             }
@@ -416,7 +419,7 @@ class CloudClient(
             val bytes = withContext(repo.platform.io) { http(baseUrl, "GET", "/v1/fotos/" + enc(File(n).name), null, null, token, null, 30_000) }
             File(repo.imagesDir, File(n).name).writeBytes(bytes)
         }
-        if (names.isNotEmpty()) repo.driver.notifyListeners("product", "setting", "repairOrder", "washTicket", "appUser")
+        if (names.isNotEmpty()) repo.driver.notifyListeners("product", "setting", "repairOrder", "washTicket", "appUser", "fiado", "fiadoProof")
     }
 
     private fun JsonObject.str(k: String): String? = this[k]?.jsonPrimitive?.contentOrNull

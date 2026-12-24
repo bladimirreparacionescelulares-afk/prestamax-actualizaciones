@@ -58,8 +58,10 @@ object Modules {
     const val PONCHADOR = PlanModules.PONCHADOR
     /** Recursos Humanos y nómina; la lista de empleados, su ficha y la asistencia siguen en todos (1.87). */
     const val HR = PlanModules.HR
+    /** Fiados de equipos (88): celulares en cuotas con contrato, recordatorios y la página del cliente. */
+    const val FIADOS = PlanModules.FIADOS
     val all = listOf(SALES, INVENTORY, WORKSHOP, IMEI, VARIANTS, QUOTES, LABELS, FISCAL, AUDIT, MULTI, SPA, CARWASH, PHARMA, INSURANCE,
-        REORDER, BOOKING, MEMBERSHIPS, TV, COMMISSIONS, SCAN, BANKS, AREAS, ORDERS, SCALE, PONCHADOR, HR)
+        REORDER, BOOKING, MEMBERSHIPS, TV, COMMISSIONS, SCAN, BANKS, AREAS, ORDERS, SCALE, PONCHADOR, HR, FIADOS)
     /**
      * Nombre de cada módulo como lo ve el dueño en el panel (planes y extras), el mismo que en la app ([PlanModules]).
      * Un módulo nuevo se agrega a [all] y a PlanModules: el panel lo muestra solo.
@@ -80,6 +82,7 @@ object Modules {
         AREAS to "Cocina, bar y otras áreas del negocio", ORDERS to "Un equipo toma el pedido y otro cobra",
         SCALE to "Báscula conectada a la caja", PONCHADOR to "Tableta en la entrada para marcar con foto",
         HR to "Nómina, préstamos, vacaciones, TSS y prestaciones",
+        FIADOS to "Celulares en cuotas: contrato, recordatorios y la página del cliente",
     )
     /** Módulos de un tipo de negocio (PHARMACY, CARWASH, SPA); los demás valen para todos. */
     val kinds: Map<String, List<String>> = mapOf(
@@ -158,6 +161,10 @@ object Rules {
         // el camión del proveedor y el conteo de los vacíos son del inventario.
         is Op.EnvaseTruck, is Op.AdjustEnvases -> Modules.INVENTORY
         is Op.EnvaseOp -> null
+        // Fiados de equipos (88): hacer un fiado nuevo, con el módulo. Lo demás (cobrar, reprogramar, anular, los mensajes y
+        // los comprobantes) sigue aunque el plan ya no lo traiga: lo que ya se fió se cobra siempre.
+        is Op.SaveFiado -> Modules.FIADOS
+        is Op.FiadoOp -> null
         // "No volver a pedir" (77, Reportes → No se mueven): saca productos del pedido sugerido, que es del inventario.
         is Op.SetProductsNoReorder -> Modules.INVENTORY
         // Recetas y producción (79): la receta es del catálogo (todos los planes); producir y anular mueven el inventario.

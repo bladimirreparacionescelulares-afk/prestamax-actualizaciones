@@ -79,6 +79,8 @@ object Payments {
     const val TO_QUOTE = "QUOTE"
     /** Venta a distancia u otro cobro (queda pagado para descontarlo al registrar la venta). */
     const val TO_SALE = "SALE"
+    /** Fiados de equipos (88): "Pagar mi cuota" en la página del cliente (va a las cuotas de su fiado). */
+    const val TO_FIADO = "FIADO"
     // Estados del enlace (VENCIDO se calcula con la fecha).
     const val LINK_OPEN = "OPEN"
     const val LINK_PAID = "PAID"

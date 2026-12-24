@@ -46,8 +46,10 @@ const val PROTOCOL_VERSION = 1
  * - 34: Taller: novedad al cliente (el mensaje que ve en la página de su orden).
  * - 35: Venta al por mayor: el precio por mayor del producto, el cliente por mayor y la venta por mayor.
  * - 36: Carnet de permisos: el carnet de cada encargado, Mi carnet y lo que queda anotado de cada autorización.
+ * - 37: Fiados de equipos: el fiado (venta a crédito del equipo con su plan de cuotas), cobrar cuotas y recargos, reprogramar,
+ *   anular, firmar el contrato y los comprobantes de transferencia del cliente.
  */
-const val NET_LEVEL = 36
+const val NET_LEVEL = 37
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -119,6 +121,8 @@ const val NET_LEVEL_REPAIR_NEWS = 34
 const val NET_LEVEL_WHOLESALE = 35
 /** Desde este nivel el principal entiende los carnets de permisos (el carnet, Mi carnet y las autorizaciones anotadas). */
 const val NET_LEVEL_STAFF_CARD = 36
+/** Desde este nivel el principal entiende los fiados de equipos (venta en cuotas con contrato y recordatorios). */
+const val NET_LEVEL_DEVICE_CREDIT = 37
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

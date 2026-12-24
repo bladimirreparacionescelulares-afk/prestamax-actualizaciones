@@ -1,0 +1,137 @@
+// Fiados de equipos: la página del cliente (sus cuotas, "Pagar mi cuota" y "Pagué por transferencia").
+(function () {
+  "use strict";
+  var parts = location.pathname.replace(/\/+$/, "").split("/");
+  var id = encodeURIComponent(parts[2] || ""), code = encodeURIComponent(parts[3] || "");
+  var api = "/v1/fiado/" + id + "/" + code;
+  var app = document.getElementById("app");
+  var data = null, showAll = false, timer = null;
+
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function money(c, sym) {
+    var neg = c < 0; c = Math.abs(Math.round(c));
+    var whole = Math.floor(c / 100), cents = c % 100;
+    var s = String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    return (neg ? "-" : "") + (sym || "RD$") + s + (cents ? "." + String(cents).padStart(2, "0") : "");
+  }
+  function message(text) { app.innerHTML = ""; app.appendChild(el("div", "msg", text)); }
+
+  function load(quiet) {
+    fetch(api, { cache: "no-store" }).then(function (r) {
+      return r.json().then(function (j) { return { ok: r.ok, j: j }; });
+    }).then(function (res) {
+      if (!res.ok) { message(res.j.error || "Este enlace no es válido."); return; }
+      if (quiet && data && data.version === res.j.version) return;
+      data = res.j; render();
+    }).catch(function () { if (!quiet) message("No hay conexión. Vuelve a intentarlo en un momento."); });
+  }
+
+  function render() {
+    var d = data, sym = d.sym;
+    app.innerHTML = "";
+    document.title = d.business + " · Tu fiado " + d.code;
+    var hero = el("div", "hero"), neg = el("div", "neg"), logo = el("div", "logo");
+    if (d.logo) { var img = el("img"); img.src = d.logo; img.alt = ""; logo.appendChild(img); }
+    else logo.textContent = d.business.split(/\s+/).map(function (w) { return w.charAt(0); }).join("").slice(0, 2).toUpperCase();
+    var nd = el("div"); nd.appendChild(el("b", null, d.business)); nd.appendChild(el("small", null, "Tu fiado " + d.code));
+    neg.appendChild(logo); neg.appendChild(nd); hero.appendChild(neg); app.appendChild(hero);
+
+    var card = el("div", "card");
+    var pct = d.count ? Math.round(d.paidCount * 100 / d.count) : 100;
+    var ring = el("div", "ring");
+    ring.style.background = "conic-gradient(#0f7a69 0 " + pct + "%, #e6ebe9 " + pct + "% 100%)";
+    var ri = el("div"); ri.appendChild(el("b", null, d.paidCount + "/" + d.count)); ri.appendChild(el("small", null, "cuotas"));
+    ring.appendChild(ri); card.appendChild(ring);
+    card.appendChild(el("div", "hola", "Hola " + d.firstName + " · " + d.device));
+    card.appendChild(el("div", "big", money(d.owed, sym)));
+    card.appendChild(el("div", "lbl", d.owed > 0 ? (d.fees > 0 ? "te falta pagar (con " + money(d.fees, sym) + " de recargo)" : "te falta pagar") : "¡ya pagaste todo!"));
+    if (d.status === "ACTIVO" && d.nextText) card.appendChild(el("div", "next" + (d.lateDays > 0 ? " late" : ""), d.nextText));
+    else if (d.status === "SALDADO") card.appendChild(el("div", "next done", "Fiado saldado. ¡Gracias!"));
+    else if (d.status === "ANULADO") card.appendChild(el("div", "next late", "Este fiado se anuló. Pregunta en el negocio."));
+    if (d.pending > 0) card.appendChild(el("div", "pend", "Tu comprobante de " + money(d.pending, sym) + " está esperando a que el negocio lo revise."));
+    if (d.canPay) {
+      var pay = el("button", "btn", "💳 Pagar mi cuota · " + money(d.payAmount, sym));
+      pay.onclick = function () {
+        pay.disabled = true; pay.textContent = "Abriendo el pago…";
+        fetch(api + "/pagar", { method: "POST" }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+          .then(function (res) { if (res.ok && res.j.url) location.href = res.j.url; else { alert(res.j.error || "No se pudo abrir el pago"); render(); } })
+          .catch(function () { alert("No hay conexión"); render(); });
+      };
+      card.appendChild(pay);
+    }
+    if (d.transfer) {
+      var tr = el("button", "link", "Pagué por transferencia · subir comprobante");
+      tr.onclick = transferSheet; card.appendChild(tr);
+    }
+    app.appendChild(card);
+
+    var panel = el("div", "panel"); panel.appendChild(el("h3", null, "Tus cuotas"));
+    var tl = el("div", "tl"), list = d.cuotas;
+    var firstOpen = list.findIndex(function (c) { return c.status !== "Pagada"; });
+    var from = showAll ? 0 : Math.max(0, (firstOpen < 0 ? list.length : firstOpen) - 2);
+    var shown = showAll ? list : list.slice(from, from + 5);
+    shown.forEach(function (c) {
+      var row = el("div", "ti " + c.status);
+      row.appendChild(el("span", "d", "Cuota " + c.n + " · " + c.due));
+      row.appendChild(el("b", null, money(c.status === "Pagada" ? c.amount : c.left, sym)));
+      row.appendChild(el("span", "chip", c.status));
+      tl.appendChild(row);
+    });
+    panel.appendChild(tl);
+    if (!showAll && list.length > shown.length) {
+      var more = el("button", "more", "Ver las " + list.length + " cuotas");
+      more.onclick = function () { showAll = true; render(); }; panel.appendChild(more);
+    }
+    app.appendChild(panel);
+    if (d.whatsapp) {
+      var wa = el("a", "wa", "¿Dudas? 💬 Escríbenos por WhatsApp");
+      wa.href = "https://wa.me/" + d.whatsapp + "?text=" + encodeURIComponent("Hola, es sobre mi fiado " + d.code);
+      wa.rel = "noopener"; wa.target = "_blank"; app.appendChild(wa);
+    }
+  }
+
+  function transferSheet() {
+    var d = data, sym = d.sym, photo = "";
+    var dim = el("div", "dim"), sh = el("div", "sheet");
+    function close() { dim.remove(); sh.remove(); }
+    dim.onclick = close;
+    sh.appendChild(el("div", "grip"));
+    sh.appendChild(el("h2", null, "Pagué por transferencia"));
+    sh.appendChild(el("p", null, "Sube la foto del comprobante. El negocio lo revisa y te confirma; mientras tanto la cuota sigue pendiente."));
+    if (d.transferInfo) sh.appendChild(el("div", "info", d.transferInfo));
+    var fld = el("label", "fld"); fld.appendChild(el("small", null, "¿Cuánto transferiste?"));
+    var amount = el("input"); amount.inputMode = "decimal"; amount.value = String(Math.round((d.payAmount || d.nextAmount || d.owed) / 100));
+    fld.appendChild(amount); sh.appendChild(fld);
+    var drop = el("label", "drop", "📷 Toca para elegir la foto del comprobante");
+    var file = el("input"); file.type = "file"; file.accept = "image/*"; file.hidden = true;
+    drop.appendChild(file); sh.appendChild(drop);
+    var err = el("div", "err"); sh.appendChild(err);
+    var send = el("button", "btn", "Enviar comprobante"); send.disabled = true; sh.appendChild(send);
+    file.onchange = function () {
+      var f = file.files && file.files[0]; if (!f) return;
+      err.textContent = ""; drop.textContent = "Subiendo la foto…"; drop.appendChild(file);
+      fetch(api + "/foto", { method: "PUT", body: f }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+        .then(function (res) {
+          if (!res.ok) { drop.textContent = "📷 Toca para elegir otra foto"; drop.appendChild(file); err.textContent = res.j.error || "No se pudo subir la foto"; return; }
+          photo = res.j.photo; drop.textContent = ""; var img = el("img"); img.src = URL.createObjectURL(f); drop.appendChild(img); drop.appendChild(file); send.disabled = false;
+        }).catch(function () { err.textContent = "No hay conexión"; });
+    };
+    send.onclick = function () {
+      var v = Math.round(parseFloat(String(amount.value).replace(/[^0-9.]/g, "")) * 100);
+      if (!(v > 0)) { err.textContent = "Escribe cuánto transferiste"; return; }
+      send.disabled = true; send.textContent = "Enviando…";
+      fetch(api + "/comprobante", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ amount: v, photo: photo }) })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+        .then(function (res) {
+          if (!res.ok) { err.textContent = res.j.error || "No se pudo enviar"; send.disabled = false; send.textContent = "Enviar comprobante"; return; }
+          sh.innerHTML = ""; sh.appendChild(el("div", "grip")); sh.appendChild(el("h2", "ok", "¡Recibido!"));
+          sh.appendChild(el("p", null, "El negocio revisa tu comprobante de " + money(v, sym) + " y te confirma."));
+          var ok = el("button", "btn", "Listo"); ok.onclick = function () { close(); load(false); }; sh.appendChild(ok);
+        }).catch(function () { err.textContent = "No hay conexión"; send.disabled = false; send.textContent = "Enviar comprobante"; });
+    };
+    document.body.appendChild(dim); document.body.appendChild(sh);
+  }
+
+  load(false);
+  timer = setInterval(function () { if (!document.hidden) load(true); }, 30000);
+})();

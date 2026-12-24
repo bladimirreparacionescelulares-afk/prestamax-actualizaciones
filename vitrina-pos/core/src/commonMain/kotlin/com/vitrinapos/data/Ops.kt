@@ -873,6 +873,8 @@ sealed class Op {
     data class CreatePayLink(
         val code: String, val target: String, val clientId: Long? = null, val quoteId: Long? = null, val clientName: String, val phone: String,
         val concept: String, val detail: String = "", val amount: Long, val days: Int, val provider: String, val user: String = "",
+        /** Fiados de equipos (88): "Pagar mi cuota" (target FIADO) va a las cuotas de este fiado. */
+        val fiadoId: Long? = null,
     ) : Op()
 
     /** El negocio anula un enlace que no se ha pagado. */
@@ -1496,6 +1498,79 @@ sealed class Op {
         val auto: Boolean = false, override val user: String = "",
     ) : ShopOp()
 
+    // ---------- Fiados de equipos (88) ----------
+
+    /** Fiados de equipos: el equipo que se vende en cuotas (los aplica [Fiados] / FiadosRepo). */
+    @Serializable
+    sealed class FiadoOp : Op()
+
+    /** El cliente del fiado: uno que ya existe ([clientId]) o uno nuevo con estos datos; la referencia y las fotos (nombres de imagen). */
+    @Serializable
+    data class FiadoClient(
+        val clientId: Long? = null, val name: String, val phone: String = "", val email: String = "", val doc: String = "",
+        val refName: String = "", val refPhone: String = "", val photoFront: String = "", val photoBack: String = "", val photoFace: String = "",
+    )
+
+    /**
+     * Un fiado nuevo: vende el equipo a crédito (sale del inventario como una venta; el inicial se cobra con [downMethod]) y
+     * deja el plan de cuotas, el recargo, el contrato y las firmas. Devuelve el id del fiado.
+     */
+    @Serializable @SerialName("fiadoNew")
+    data class SaveFiado(
+        val client: FiadoClient, val productId: Long, val serial: String = "", val price: Long, val down: Long, val downMethod: String = PaymentMethods.CASH,
+        val downAccountId: Long? = null, val downRef: String = "", val rate: Double, val count: Int, val freq: String, val freqDay: Int, val first: String,
+        val lateFee: Long, val graceDays: Int, val contract: String = "", val signClient: String = "", val signSeller: String = "",
+        val fiscal: FiscalChoice? = null, val deviceId: String = "", val userId: Long? = null, val user: String = "",
+    ) : FiadoOp()
+
+    /**
+     * Cobrar: [fee] va al recargo (una venta aparte "Recargo por atraso") y lo demás a las cuotas (un abono a la venta del equipo,
+     * de la cuota más vieja a la más nueva). Devuelve el id del cobro. Sin recargo espera en la cola sin internet.
+     */
+    @Serializable @SerialName("fiadoPay")
+    data class CollectFiado(
+        val fiadoId: Long, val amount: Long, val fee: Long = 0, val method: String, val accountId: Long? = null, val ref: String = "", val note: String = "",
+        val deviceId: String = "", val userId: Long? = null, val user: String = "", val offline: Boolean = false,
+    ) : FiadoOp()
+
+    /** Reprogramar: lo que falta se reparte en un plan nuevo (sin interés nuevo). Los recargos de hasta hoy se quedan. */
+    @Serializable @SerialName("fiadoPlan")
+    data class RescheduleFiado(val fiadoId: Long, val count: Int, val freq: String, val freqDay: Int, val first: String, val reason: String, val user: String = "") : FiadoOp()
+
+    /** Perdonar recargo (todo o una parte). */
+    @Serializable @SerialName("fiadoWaive")
+    data class WaiveFiadoFees(val fiadoId: Long, val amount: Long, val reason: String, val user: String = "") : FiadoOp()
+
+    /**
+     * Anular el fiado y que el equipo vuelva (al inventario si [restock]). Lo que falta deja de deberse. Lo ya pagado: si
+     * [refund], se le devuelve con [refundMethod]; si no, se queda en el negocio. Es una devolución de la venta del equipo.
+     */
+    @Serializable @SerialName("fiadoCancel")
+    data class CancelFiado(
+        val fiadoId: Long, val reason: String, val refund: Boolean = false, val refundMethod: String = PaymentMethods.CASH, val restock: Boolean = true,
+        val deviceId: String = "", val user: String = "",
+    ) : FiadoOp()
+
+    /** Las firmas del contrato (cliente y vendedor; vacío = no se cambia). */
+    @Serializable @SerialName("fiadoSign")
+    data class SignFiado(val fiadoId: Long, val client: String = "", val seller: String = "", val user: String = "") : FiadoOp()
+
+    /** Anotar un mensaje que se le mandó (WhatsApp o correo) o una nota en el historial. */
+    @Serializable @SerialName("fiadoLog")
+    data class LogFiado(val fiadoId: Long, val kind: String, val text: String, val user: String = "") : FiadoOp()
+
+    /** Las fotos del cliente (cédula de frente, de reverso y la del cliente; null = no se cambia). */
+    @Serializable @SerialName("fiadoPhotos")
+    data class SetFiadoPhotos(val fiadoId: Long, val front: String? = null, val back: String? = null, val face: String? = null, val user: String = "") : FiadoOp()
+
+    /** "Pagué por transferencia": el comprobante que sube el cliente desde su página (lo anota la nube). Devuelve su id. */
+    @Serializable @SerialName("fiadoProof")
+    data class SaveFiadoProof(val fiadoId: Long, val amount: Long, val photo: String, val note: String = "") : FiadoOp()
+
+    /** Aprobar (se cobra como transferencia a la cuenta [accountId]) o rechazar el comprobante de un cliente. */
+    @Serializable @SerialName("fiadoProofOk")
+    data class DecideFiadoProof(val proofId: Long, val approve: Boolean, val accountId: Long? = null, val reason: String = "", val deviceId: String = "", val user: String = "") : FiadoOp()
+
     // ---------- Farmacia: seguros (ARS), 1.72 ----------
 
     /** Una ARS con la que trabaja el negocio (nueva o cambiada). Devuelve su id. */
@@ -1715,6 +1790,7 @@ enum class Permission(val title: String, val detail: String) {
     PERSONAL_DEBTS("Cuentas personales del dueño", "Ver y anotar lo que le deben al dueño de su dinero (no es del negocio). Solo los administradores lo traen"),
     DELIVER("Entregar pedidos a domicilio", "Mis entregas: salir con el pedido, cobrar en la puerta y entregarlo (el mensajero)"),
     WHOLESALE("Vender al por mayor", "Usar el botón \"Por mayor\" en Vender (sin él, pide el PIN de un encargado)"),
+    FIADOS("Fiados de equipos", "Fiar equipos en cuotas, reprogramar, perdonar recargos, anular y aprobar comprobantes (cobrar cuotas va con Cobrar abonos)"),
 }
 
 object Permissions {
@@ -1732,7 +1808,7 @@ object Permissions {
     /** Lo que trae cada rol de entrada. */
     fun defaults(role: String?): Set<Permission> = when (role) {
         null, Roles.ADMIN -> Permission.entries.toSet()
-        Roles.TECH -> seller + Permission.WORKSHOP + Permission.WORKSHOP_DELIVER + orderDefaults(role)
+        Roles.TECH -> seller + Permission.WORKSHOP + Permission.WORKSHOP_DELIVER + Permission.FIADOS + orderDefaults(role)
         Roles.CASHIER -> seller - Permission.QUOTES + Permission.RETURNS + orderDefaults(role)
         // Pedidos a domicilio (80): el mensajero solo entrega (Mis entregas); no vende, ni ve costos ni reportes.
         Roles.COURIER -> setOf(Permission.DELIVER)

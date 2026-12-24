@@ -66,6 +66,8 @@ fun main() {
     jobs.add("renovaciones") { server.autoRenew.run() }
     // Membresías de los negocios que se cobran solas (Cobros 2 · Parte B): el día que vencen, con la tarjeta que guardó el cliente.
     jobs.add("membresias") { server.memberAuto.runAll() }
+    // Fiados de equipos (88): los recordatorios por correo de 1 día antes, del día y de los atrasos (cada uno queda en el fiado).
+    jobs.add("fiados") { server.fiados.runAll() }
     // Avisos de vencimiento del plan (2.8).
     jobs.add("avisos") { server.billing.sendReminders() }
     // Registro de cambios compacto (2.7f): de cada dato queda solo su último cambio. Uno por uno, sin abrirlos todos a la vez.

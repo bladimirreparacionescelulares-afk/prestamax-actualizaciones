@@ -111,6 +111,8 @@ object OpRules {
         is Op.DebtOp -> Debts.permissionFor(op)
         // Envases retornables (74): cada cosa con su permiso (devolver el depósito en la caja, quien vende).
         is Op.EnvaseOp -> Envases.permissionFor(op)
+        // Fiados de equipos (88): hacer, reprogramar y anular con su permiso; cobrar cuotas, quien cobra abonos.
+        is Op.FiadoOp -> Fiados.permissionFor(op)
         // Recetas y producción (79): la receta, quien edita productos; producir, quien ajusta el inventario.
         is Op.RecipeOp -> Recipes.permissionFor(op)
         // Pedidos a domicilio (80): tomar y preparar, quien vende; salir, cobrar y devolver, el mensajero; recibir su efectivo, la caja.
@@ -174,7 +176,9 @@ object OpRules {
     /** Operaciones que solo hace la nube: un equipo no puede decir que un cobro con tarjeta se aprobó. */
     fun cloudOnly(op: Op) = op is Op.StartPayment || op is Op.SetPaymentResult || op is Op.ExpirePayments || op is Op.CreatePayLink || op is Op.PayLinkOpened ||
         op is Op.AutoPayLink || op is Op.AutoPayCard || op is Op.AutoPayRemove || op is Op.AutoPayCharge || op is Op.AutoPayResult || op is Op.AutoPayRenew ||
-        op is Op.AutoPayState
+        op is Op.AutoPayState ||
+        // Fiados de equipos (88): el comprobante de transferencia lo sube el cliente en su página (lo anota la nube).
+        op is Op.SaveFiadoProof
 
     fun can(user: AppUser, p: Permission) = p in Permissions.effective(user.role, user.permissions)
 
@@ -199,6 +203,7 @@ object OpRules {
         val need = permissionFor(op) ?: return null
         if (need.none { can(user, it) }) return "No tienes permiso para esto (${need.first().title})"
         if (op is Op.DebtOp) Debts.deny(op) { can(user, it) }?.let { return it }
+        if (op is Op.FiadoOp) Fiados.deny(op) { can(user, it) }?.let { return it }
         if (op is Op.DeliveryOp) Delivery.deny(op, user.role) { can(user, it) }?.let { return it }
         if (op is Op.EditProductsBatch) SheetEdit.deny(op) { can(user, it) }?.let { return it }
         if (op is Op.EnterEcfGoods && EcfEntry.touchesCatalog(op) && !can(user, Permission.CATALOG_EDIT))
@@ -352,6 +357,7 @@ object OpRules {
             is Op.SignDebt -> op.copy(user = name)
             is Op.TakeOwnerCash -> op.copy(user = name, deviceId = deviceId)
             is Op.EnvaseOp -> Envases.stamp(op, name, deviceId)
+            is Op.FiadoOp -> Fiados.stamp(op, name, deviceId)
             is Op.RecipeOp -> Recipes.stamp(op, name, deviceId)
             is Op.DeliveryOp -> Delivery.stamp(op, name, id, deviceId)
             is Op.ShopOp -> ShopOps.stamp(op, name)

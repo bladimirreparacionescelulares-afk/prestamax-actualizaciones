@@ -1288,6 +1288,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.VoidSale -> {
                         val sale = db.saleQueries.selectById(op.saleId).executeAsOneOrNull()
                         if (sale != null && sale.status != SaleStatus.VOID) {
+                            fiadoGuard(op.saleId)?.let { throw RuleException(it) }
+                            fiadoAfterSaleVoid(op.saleId, now)
                             voidSaleInsurance(op.saleId, now)
                             if (db.inventoryQueries.returnsBySale(op.saleId).executeAsList().isNotEmpty())
                                 throw RuleException("Esta venta ya tiene devoluciones. Devuelve lo que falta desde Devolución.")
@@ -1610,6 +1612,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.HrOp -> HrBook.apply(this@Repository, op, now)
                     is Op.DebtOp -> Debts.apply(this@Repository, op, now)
                     is Op.EnvaseOp -> Envases.apply(this@Repository, op, now)
+                    is Op.FiadoOp -> applyFiado(op, now)
                     is Op.PromoOp -> PromoOps.apply(this@Repository, op, now)
                     is Op.RecipeOp -> Recipes.apply(this@Repository, op, now)
                     is Op.DeliveryOp -> Delivery.apply(this@Repository, op, now)
@@ -2793,6 +2796,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     private fun returnSaleLocal(op: Op.ReturnSale, now: Long): Long {
         val sale = db.saleQueries.selectById(op.saleId).executeAsOneOrNull() ?: throw RuleException("La venta no existe")
         if (sale.status == SaleStatus.VOID) throw RuleException("Esta venta está anulada")
+        if (!fiadoReturnOn) fiadoGuard(sale.id)?.let { throw RuleException(it) }
         if (sale.insured > 0) throw RuleException("Una venta con seguro no se devuelve por partes: anúlala completa y, si hace falta, véndela otra vez.")
         if (op.reason.isBlank()) throw RuleException("Escribe el motivo de la devolución")
         val rules = currentSettings()
@@ -2832,6 +2836,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             throw RuleException("Una devolución de ${Money.format(estimate, rules.currencySymbol)} necesita un administrador")
         // Nota de crédito (E34) cuando la venta tiene comprobante electrónico.
         val original = db.fiscalQueries.docBySale(op.saleId).executeAsList().mainEcf()
+        if (fiadoKeepPaid && original != null && sale.balance < sale.total) throw RuleException("La venta del fiado tiene factura electrónica: al devolver el equipo se le devuelve lo pagado")
         var total = rows.sumOf { it.amount }
         if (original != null) {
             val retItems = rows.map { it.item.copy(qty = it.line.qty) }
@@ -2843,6 +2848,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             total = note.total
         }
         total = total.coerceAtMost(sale.total - already).coerceAtLeast(0)
+        // Fiados de equipos: lo pagado se queda en el negocio (la devolución solo baja lo que faltaba por pagar).
+        if (fiadoKeepPaid) total = minOf(total, sale.balance)
         if (rules.approvalAmount > 0 && total > rules.approvalAmount && op.authorizedBy.isBlank())
             throw RuleException("Una devolución de ${Money.format(total, rules.currencySymbol)} necesita un administrador")
         val tax = if (sale.total == 0L) 0 else (sale.tax * total.toDouble() / sale.total).roundToLong()
@@ -3300,6 +3307,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.ReturnSale, is Op.ChangeVoucherOut, is Op.ReceiveCreditPayment, is Op.PayPayable, is Op.PayPayroll, is Op.GiveAdvance, is Op.MarkCommissionPaid,
             is Op.PaySeverance, is Op.IssueDebitNote, is Op.IssuePurchaseEcf, is Op.ApplyCount -> at(now)
             is Op.VoidCreditPayment -> at(db.creditQueries.byNumber(op.number).executeAsList().firstOrNull()?.createdAt)
+            is Op.SaveFiado, is Op.CollectFiado, is Op.CancelFiado, is Op.DecideFiadoProof -> at(now)
             is Op.CashMove -> at(deviceTime(op.at, now))
             is Op.SavePurchase -> at(op.docDate.takeIf { it > 0 })
             is Op.ReceiveGoods -> at(op.docDate.takeIf { it > 0 })
@@ -3492,6 +3500,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     // ================= Deudas sin venta (69) =================
 
     /** Cambia cada vez que se agrega, se abona o se cierra una deuda (para que las pantallas se actualicen). */
+    /** Fiados de equipos (88): el interruptor del módulo y su configuración (van aparte de [AppSettings]). */
+    val fiadoConf: StateFlow<Fiados.Conf> = db.settingQueries.selectAll().asFlow().mapToList(io)
+        .map { rows -> Fiados.conf(rows.filter { it.key == Fiados.MOD_KEY || it.key == Fiados.CFG_KEY }.associate { it.key to it.content }) }
+        .distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, fiadoConfNow())
+
+    /** Fiados de equipos (88): cambia con cada fiado, cobro o comprobante (las pantallas se vuelven a leer). */
+    val fiadosVersion: StateFlow<Long> = db.fiadoQueries.version().asFlow().mapToOne(io).stateIn(scope, SharingStarted.Eagerly, db.fiadoQueries.version().executeAsOne())
+
     val debtsVersion: StateFlow<Long> = db.debtQueries.version().asFlow().mapToOne(io).stateIn(scope, SharingStarted.Eagerly, db.debtQueries.version().executeAsOne())
 
     /** Promociones (74): cambia cada vez que se crea, cambia o usa una promoción (ver PromotionsRepo). */
@@ -3830,7 +3846,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     private fun createPayLinkLocal(op: Op.CreatePayLink, now: Long): String {
         if (op.amount <= 0) throw RuleException("El monto tiene que ser mayor que cero")
-        if (op.target !in setOf(Payments.TO_RECEIVABLE, Payments.TO_QUOTE, Payments.TO_SALE)) throw RuleException("Cobro no válido")
+        if (op.target !in setOf(Payments.TO_RECEIVABLE, Payments.TO_QUOTE, Payments.TO_SALE, Payments.TO_FIADO)) throw RuleException("Cobro no válido")
+        if (op.target == Payments.TO_FIADO) {
+            val f = db.fiadoQueries.byId(op.fiadoId ?: throw RuleException("Elige el fiado")).executeAsOneOrNull()?.takeIf { it.status == Fiados.ACTIVE } ?: throw RuleException("Ese fiado ya no tiene nada pendiente")
+            val owed = fiadoRowSync(f, Time.local(now).date, full = false).balance
+            if (op.amount > owed) throw RuleException("El monto pasa lo que debe (${Money.format(owed, currentSettings().currencySymbol)})")
+        }
         if (op.days !in 1..30) throw RuleException("El enlace vence entre 1 y 30 días")
         if (op.clientName.isBlank()) throw RuleException("Escribe el nombre del cliente")
         if (op.target == Payments.TO_RECEIVABLE) {
@@ -3841,7 +3862,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             ?: throw RuleException("Esa cotización no existe")
         db.payLinkQueries.insert(op.code, op.target, op.clientId, op.quoteId, op.clientName.trim().take(80), op.phone.filter { it.isDigit() || it == '+' }.take(20),
             op.concept.trim().take(120), op.detail.take(2000), op.amount, op.provider, now + op.days * 86_400_000L, op.user.take(60), now, now)
-        tagBranch("payLink", db.payLinkQueries.lastId().executeAsOne())
+        val linkId = db.payLinkQueries.lastId().executeAsOne()
+        tagBranch("payLink", linkId)
+        if (op.target == Payments.TO_FIADO) db.payLinkQueries.setFiado(op.fiadoId, linkId)
         return op.code
     }
 
@@ -3852,6 +3875,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             db.paymentQueries.setStatus(Payments.TO_REFUND, "Pago repetido: el enlace ya estaba pagado", now, p.id); return
         }
         db.payLinkQueries.setStatus(Payments.LINK_PAID, p.id, now, l.id)
+        if (l.target == Payments.TO_FIADO) { fiadoLinkPaid(l, p, op.card, now); return }
         if (l.target != Payments.TO_RECEIVABLE || l.clientId == null) return
         val owed = db.saleQueries.openByClient(l.clientId).executeAsList().sumOf { it.balance }
         val sym = currentSettings().currencySymbol
@@ -4428,6 +4452,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.HrOp -> HrBook.describe(this, op)
             is Op.DebtOp -> Debts.describe(this, op)
             is Op.EnvaseOp -> Envases.describe(this, op)
+            is Op.FiadoOp -> describeFiado(op)
             is Op.PromoOp -> PromoOps.describe(this, op)
             is Op.RecipeOp -> Recipes.describe(this, op)
             is Op.DeliveryOp -> Delivery.describe(this, op)
@@ -4593,6 +4618,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         "modTaller" -> "módulo Taller"; "modImei" -> "módulo IMEI"; "modVariants" -> "módulo Variantes"; "modQuotes" -> "módulo Cotizaciones"
         "modLabels" -> "módulo Etiquetas"; "businessType" -> "tipo de negocio"; "lockMinutes" -> "bloqueo por inactividad"
         "modDelivery" -> "módulo Pedidos a domicilio"; "modEnvases" -> "módulo Envases"; "modPromos" -> "módulo Promociones"; "modRecipes" -> "módulo Recetas"
+        "modFiados" -> "módulo Fiados de equipos"; "fiados" -> "ajustes de Fiados de equipos"
         "extraModsSet" -> "tipo de negocio"; "loyalty" -> "puntos para clientes"
         "blindClose" -> "cierre a ciegas"; "cashDiffLimit" -> "tope de diferencia de caja"; "returnMaxDays" -> "días para devolver"; "changeVoucherDays" -> "días del vale de cambio"
         "approvalAmount" -> "tope de devolución o merma"; "fiscalEnabled" -> "facturación electrónica"; "fiscalEnv" -> "ambiente DGII"
@@ -5034,7 +5060,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val clientId = op.clientId ?: throw RuleException("Para vender a crédito elige el cliente")
         if (op.received < 0) throw RuleException("El abono inicial no puede ser negativo")
         if (op.received >= total) throw RuleException("El abono cubre toda la venta: cóbrala de contado")
-        if (op.offline) return
+        // Fiados de equipos: el fiado es su propia aprobación (con contrato y cuotas), no usa el límite de crédito del cliente.
+        if (op.offline || fiadoSaleOn) return
         val c = db.clientQueries.selectById(clientId).executeAsOneOrNull() ?: throw RuleException("El cliente no existe")
         if (c.creditLimit <= 0) throw RuleException("${c.name} no tiene crédito aprobado. Ponle un límite de crédito en su ficha.")
         val owed = db.saleQueries.balanceOfClient(clientId).executeAsOne()
@@ -5345,6 +5372,27 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     /** Recibe un abono (dentro de la transacción). Devuelve el número del recibo. */
+    // ---------- Fiados de equipos (88): lo que usa FiadosRepo de la venta a crédito ----------
+
+    /** La venta a crédito del equipo de un fiado (o la del recargo): sin el límite de crédito del cliente. */
+    private var fiadoSaleOn = false
+    /** La devolución de la venta de un fiado se hace al anular el fiado (desde Ventas no se puede). */
+    private var fiadoReturnOn = false
+    /** Al anular el fiado, lo pagado se queda en el negocio: la devolución solo baja lo que se debía. */
+    private var fiadoKeepPaid = false
+
+    internal fun fiadoSale(op: Op.RecordSale): Long {
+        fiadoSaleOn = true
+        try { return insertSale(op, number = db.saleQueries.nextNumber().executeAsOne()) } finally { fiadoSaleOn = false }
+    }
+
+    internal fun fiadoCredit(op: Op.ReceiveCreditPayment, now: Long, bank: Boolean = true): Long = receivePaymentLocal(op, now, bank)
+
+    internal fun fiadoReturn(op: Op.ReturnSale, now: Long, keepPaid: Boolean): Long {
+        fiadoReturnOn = true; fiadoKeepPaid = keepPaid
+        try { return returnSaleLocal(op, now) } finally { fiadoReturnOn = false; fiadoKeepPaid = false }
+    }
+
     private fun receivePaymentLocal(op: Op.ReceiveCreditPayment, now: Long, bank: Boolean = true): Long {
         if (op.amount <= 0) throw RuleException("Escribe el monto del abono")
         if (op.method !in PaymentMethods.all) throw RuleException("Elige cómo paga")
@@ -5377,6 +5425,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             tagBranch("creditPayment", db.creditQueries.lastId().executeAsOne())
             db.saleQueries.setBalance(sale.balance - a, sale.id)
             left -= a
+            // Fiados de equipos: si era la venta de un fiado y ya no debe nada, queda saldado.
+            fiadoAfterCredit(sale.id, now)
         }
         // Por transferencia: entra al banco por confirmar; con tarjeta, a "Tarjetas por depositar".
         if (bank) bankForCredit(number, op.method, op.amount, op.accountId,
@@ -5396,6 +5446,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         refundCashPayments(rows, op.deviceId, "Anulación del recibo #${op.number} · ${op.reason.trim()}", op.user, now)
         db.bankQueries.voidByCredit(op.number)
         db.creditQueries.setStatusByNumber(CreditStatus.VOID, op.number)
+        fiadoAfterCreditVoid(op.number, now)
     }
 
     /** Abonos en efectivo de turnos anteriores que se devuelven: salen de la caja abierta de hoy. */
@@ -6425,6 +6476,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     private fun queued(op: Op): Op = when (op) {
         is Op.ReceiveCreditPayment -> op.copy(offline = true)
         is Op.PayPayable -> op.copy(offline = true)
+        is Op.CollectFiado -> op.copy(offline = true)
         // Editar en hoja sin internet: lo que otra caja cambió mientras tanto no lo frena (se guarda como un cambio normal).
         is Op.EditProductsBatch -> op.copy(offline = true)
         else -> op

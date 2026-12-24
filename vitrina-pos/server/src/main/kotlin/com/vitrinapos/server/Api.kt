@@ -161,6 +161,8 @@ class VitrinaServer(
     val memberAuto by lazy { MemberAutoPay(this) }
     /** Vitrina Pedidos: la página de cada negocio, las cuentas de los clientes, el directorio y "Tarjeta ahora". */
     val tienda by lazy { Tienda(this) }
+    /** Fiados de equipos (88): la página del cliente, sus pagos, los recordatorios y el recibo por correo. */
+    val fiados by lazy { FiadoCloud(this) }
 
     /** Catálogo Vitrina: códigos de barras compartidos (Escanear y crear). */
     val catalog by lazy { CatalogoVitrina(this) }
@@ -497,7 +499,7 @@ class VitrinaServer(
         /** Módulo del plan → interruptor en Configuración → Módulos de la app. */
         private val MODULE_SETTING = mapOf(Modules.SPA to "modSpa", Modules.CARWASH to "modCarwash", Modules.WORKSHOP to "modTaller", Modules.IMEI to "modImei",
             Modules.VARIANTS to "modVariants", Modules.QUOTES to "modQuotes", Modules.LABELS to "modLabels",
-            Modules.PHARMA to "modPharma", Modules.INSURANCE to "modInsurance")
+            Modules.PHARMA to "modPharma", Modules.INSURANCE to "modInsurance", Modules.FIADOS to "modFiados")
         private const val PHARMA_DONE = "migrado.farmacia"
         private val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$")
         fun isEmail(s: String) = EMAIL.matches(s)
@@ -543,7 +545,7 @@ class RateLimiter(private val perMinute: Int, private val windowMs: Long = 60_00
 /** El módulo del plan que hace falta para encender cada parte en Configuración. */
 private val SETTING_MODULE = mapOf("modSpa" to Modules.SPA, "modCarwash" to Modules.CARWASH, "modPharma" to Modules.PHARMA,
     "modInsurance" to Modules.INSURANCE, "modTaller" to Modules.WORKSHOP, "modImei" to Modules.IMEI, "modVariants" to Modules.VARIANTS,
-    "ordersOn" to Modules.ORDERS, "areasOn" to Modules.AREAS)
+    "ordersOn" to Modules.ORDERS, "areasOn" to Modules.AREAS, "modFiados" to Modules.FIADOS)
 
 /** Formularios públicos (sin sesión) que solo llevan unos pocos datos. */
 private val PUBLIC_FORMS = listOf("/v1/cuentas", "/v1/sesion/", "/v1/contrasena", "/sitio/registro", "/reservas/", "/v1/tarjeta-socio/", "/v1/tienda/", "/v1/clientes/")
@@ -718,6 +720,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         appPedidosRoutes()
         // Pantalla para los clientes (farmacia): la página de la TV (dirección/tv + código).
         pantallaRoutes(tv)
+        // Fiados de equipos (88): la página del cliente con sus cuotas (dirección/fiado/<negocio>.<firma>/<F-0012>.<firma>).
+        fiadoRoutes(s.fiados)
         // La página web pública de Vitrina POS (planes, descargas, términos, privacidad y reembolsos).
         sitioRoutes(s, loginLimit)
         // Plantillas de productos por tipo de negocio (la app las carga; la página las ofrece en Excel).
@@ -766,6 +770,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             // Vitrina Pedidos (fase 2): las cuentas de los clientes.
             clientesApi(tienda.clientes)
             pantallaApi(s, tv)
+            fiadoApi(s.fiados) { reservas.baseUrl(it.request.host()) }
             catalogoApi(s)
             catalogoEnLineaApi(s.catalogo)
             // Temporadas (diseños de fechas especiales): público y liviano, lo piden la app y Vitrina Pedidos.
@@ -1082,6 +1087,10 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 }
                 // Recursos Humanos: al pagar la nómina, cada empleado con correo recibe su volante (sin que haya que hacer nada más).
                 if (op is Op.PayPayroll && !repeated) runCatching { s.sendPayslips(biz, repo, op) }
+                // Fiados de equipos: el recibo por correo al cliente (si está encendido y tiene correo).
+                if (op is Op.CollectFiado && !repeated) (result as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull()?.let { id ->
+                    runCatching { s.fiados.receipt(biz, repo, id) }.onFailure { log.warn("Fiados: no se envió el recibo {}", id, it) }
+                }
                 // Un usuario eliminado ya no tiene acceso con su correo ni sus celulares.
                 if (op is Op.DeleteUser && !repeated) runCatching { s.control.revokeMember(biz, op.id) }
                 call.respond(ApiResponse(result = result, last = repo.maxSeq(), orphanEncf = if (repeated) repo.voidOrphan(op) else ""))
