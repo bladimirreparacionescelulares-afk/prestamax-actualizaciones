@@ -100,6 +100,7 @@ class SyncClient(
                     flushOutbox()
                     pull()
                     setOnline()
+                    catchUpLater()
                     flushPhotos()
                     backoff = 1_000L
                     // Espera cambios del principal (responde en cuanto hay algo nuevo, o a los 25 s).
@@ -165,6 +166,29 @@ class SyncClient(
             val resp = call(ApiRequest("changes", since = lastSeq, recent = recent))
             apply(resp)
             if (!resp.more) break
+        }
+        // Lo copió todo desde cero con esta versión: ya tiene todas sus tablas y columnas.
+        if (recent) SchemaSync.done(repo)
+    }
+
+    /**
+     * Ponerse al día al actualizar la app ([SchemaSync]): pide de nuevo al principal, desde el inicio, solo las tablas que
+     * la versión anterior no guardaba (o guardaba sin sus columnas nuevas). Un principal anterior al nivel
+     * [NET_LEVEL_RESYNC] no sabe dar tablas sueltas y manda todo desde el inicio (sin el historial viejo): pesa más, pero
+     * queda igual de bien. Devuelve cuántas filas llegaron.
+     */
+    suspend fun catchUpSchema(): Int = SchemaSync.catchUp(repo, lastSeq, pullLock) { tables, from ->
+        call(ApiRequest("changes", since = from, recent = true, tables = tables), timeoutMs = 30_000)
+    }
+
+    @Volatile private var schemaJob: Job? = null
+    @Volatile private var schemaDone = false
+
+    /** Se pone al día aparte (no detiene los cambios en vivo); si falla, lo repite al volver a conectarse. */
+    private fun catchUpLater() {
+        if (schemaDone || schemaJob?.isActive == true) return
+        schemaJob = scope.launch {
+            try { catchUpSchema(); schemaDone = true } catch (e: CancellationException) { throw e } catch (e: Exception) { }
         }
     }
 

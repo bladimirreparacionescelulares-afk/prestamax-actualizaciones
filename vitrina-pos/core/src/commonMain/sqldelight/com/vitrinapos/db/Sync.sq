@@ -54,6 +54,13 @@ SELECT COALESCE(MAX(seq), 0) FROM changeLog;
 changesSince:
 SELECT tbl, rowKey, MAX(seq) AS seq FROM changeLog WHERE seq > ? GROUP BY tbl, rowKey ORDER BY MAX(seq) LIMIT ?;
 
+-- Lo mismo, solo de algunas tablas (un equipo que se actualizó vuelve a pedir las tablas que no conocía): el último cambio de
+-- cada registro, en orden. Recorre el registro por su número (+tbl: sin el índice por tabla, que obliga a ordenar todo).
+changesSinceIn:
+SELECT tbl, rowKey, seq FROM changeLog c WHERE seq > :since AND +tbl IN :tables
+  AND seq = (SELECT MAX(c2.seq) FROM changeLog c2 WHERE c2.tbl = c.tbl AND c2.rowKey = c.rowKey)
+  ORDER BY seq LIMIT :limit;
+
 clearChangeLog:
 DELETE FROM changeLog;
 

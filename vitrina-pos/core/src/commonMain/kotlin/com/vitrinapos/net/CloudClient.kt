@@ -173,6 +173,7 @@ class CloudClient(
                     flushOrHold()
                     pull()
                     setOnline()
+                    catchUpLater()
                     flushPhotos()
                     sendCrashReports()
                     backoff = 1_000L
@@ -375,6 +376,28 @@ class CloudClient(
             notePlan(resp)
             val again = apply(resp, since)
             if (!again && !resp.more) break
+        }
+        // Lo copió todo desde cero con esta versión: ya tiene todas sus tablas y columnas.
+        if (recent) SchemaSync.done(repo)
+    }
+
+    /**
+     * Ponerse al día al actualizar la app ([SchemaSync]): pide de nuevo, desde el inicio, solo las tablas que la versión
+     * anterior no guardaba (o guardaba sin sus columnas nuevas). Sin el historial viejo, como la primera descarga.
+     * Devuelve cuántas filas llegaron.
+     */
+    suspend fun catchUpSchema(): Int = SchemaSync.catchUp(repo, lastSeq, pullLock) { tables, from ->
+        get("/v1/cambios?desde=$from&reciente=1&tablas=" + enc(tables.joinToString(",")), ApiResponse.serializer(), timeoutMs = 30_000)
+    }
+
+    @Volatile private var schemaJob: Job? = null
+    @Volatile private var schemaDone = false
+
+    /** Se pone al día aparte (no detiene los cambios en vivo); si falla, lo repite al volver a conectarse. */
+    private fun catchUpLater() {
+        if (schemaDone || schemaJob?.isActive == true) return
+        schemaJob = scope.launch {
+            try { catchUpSchema(); schemaDone = true } catch (e: CancellationException) { throw e } catch (e: Exception) { }
         }
     }
 

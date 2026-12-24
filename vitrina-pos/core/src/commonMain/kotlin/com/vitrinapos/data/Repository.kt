@@ -6752,14 +6752,19 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
      * Una página de cambios para un equipo. [recent]: es su primera descarga y no lleva el historial viejo (2.7f · B3);
      * esas filas se saltan, pero el cursor avanza igual.
      */
-    fun changesPage(since: Long, limit: Long, recent: Boolean): ChangesPage {
-        val rows = changesSince(since, limit)
+    fun changesPage(since: Long, limit: Long, recent: Boolean, tables: Collection<String>? = null): ChangesPage {
+        // [tables]: solo esas tablas (un equipo que se actualizó vuelve a pedir lo que su versión anterior no guardaba).
+        // Las que no son tablas compartidas no se buscan; ninguna conocida: página vacía.
+        val only = tables?.filter { it in RowCodec.tables }?.distinct()
+        if (only != null && only.isEmpty()) return ChangesPage(emptyList(), since, false)
+        val rows = if (only == null) changesSince(since, limit).map { Triple(it.tbl, it.rowKey, it.seq ?: since) }
+        else db.syncQueries.changesSinceIn(since, only, limit).executeAsList().map { Triple(it.tbl, it.rowKey, it.seq) }
         val filter = if (recent) History.Filter(db) else null
-        val list = rows.mapNotNull { r ->
-            val row = readRow(r.tbl, r.rowKey)
-            if (filter != null && filter.skip(r.tbl, row)) null else com.vitrinapos.net.Change(r.tbl, r.rowKey, row)
+        val list = rows.mapNotNull { (tbl, key, _) ->
+            val row = readRow(tbl, key)
+            if (filter != null && filter.skip(tbl, row)) null else com.vitrinapos.net.Change(tbl, key, row)
         }
-        return ChangesPage(list, rows.maxOfOrNull { it.seq ?: since } ?: since, rows.size.toLong() == limit)
+        return ChangesPage(list, rows.maxOfOrNull { it.third } ?: since, rows.size.toLong() == limit)
     }
 
     /**

@@ -50,8 +50,10 @@ const val PROTOCOL_VERSION = 1
  *   anular, firmar el contrato y los comprobantes de transferencia del cliente. Mejoras (migración 90, el mismo nivel: todavía
  *   no se publicó): varios productos, vendedor y cobrador, recuperar el equipo, anular quedándose una parte, devolver pagos de
  *   más y los mensajes de los clientes.
+ * - 38: Ponerse al día al actualizar: un equipo pide de nuevo, desde el inicio, solo las tablas que su versión anterior no
+ *   conocía o que tienen columnas nuevas ("changes" con [ApiRequest.tables]).
  */
-const val NET_LEVEL = 37
+const val NET_LEVEL = 38
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -125,6 +127,8 @@ const val NET_LEVEL_WHOLESALE = 35
 const val NET_LEVEL_STAFF_CARD = 36
 /** Desde este nivel el principal entiende los fiados de equipos (venta en cuotas con contrato y recordatorios). */
 const val NET_LEVEL_DEVICE_CREDIT = 37
+/** Desde este nivel el principal da los cambios de solo algunas tablas (un equipo que se actualizó se pone al día). */
+const val NET_LEVEL_RESYNC = 38
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)
@@ -150,6 +154,8 @@ data class ApiRequest(
     val recent: Boolean = false,
     /** Ventas viejas que el equipo pide al abrirlas (2.7f). */
     val history: HistoryQuery? = null,
+    /** "changes" de solo estas tablas (vacío: todas). Un equipo que se actualizó vuelve a pedir lo que no conocía ([SchemaSync]). */
+    val tables: List<String> = emptyList(),
 )
 
 /** Pedido de ventas viejas: una venta (por id o número), o las anteriores a [before] (de un cliente o todas). */

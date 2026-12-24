@@ -1123,7 +1123,10 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val plan = s.control.planRevision(ctx.claims.business)
                 val rev = plan.value
                 val known = call.request.queryParameters["plan"]?.toLongOrNull()
-                if (call.request.queryParameters["esperar"] == "1" && repo.maxSeq() <= since && !s.stopping.value && (known == null || known == rev)) {
+                // &tablas=a,b: un equipo que se actualizó pide de nuevo, desde el inicio y por páginas, las filas de ahora de
+                // solo las tablas que su versión anterior no guardaba (o guardaba sin sus columnas nuevas). Nunca espera.
+                val tables = call.request.queryParameters["tablas"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }
+                if (tables == null && call.request.queryParameters["esperar"] == "1" && repo.maxSeq() <= since && !s.stopping.value && (known == null || known == rev)) {
                     // Espera sin ocupar ningún hilo (se suspende) hasta un cambio, un cambio del plan (un pago aprobado), 25 s
                     // o que el servidor se apague.
                     withTimeoutOrNull(25_000) {
@@ -1132,7 +1135,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 }
                 val limit = 400L
                 // Primera descarga de un equipo: sin el historial viejo (2.7f). Lo pide después, al abrirlo.
-                val page = repo.changesPage(since, limit, recent = call.request.queryParameters["reciente"] == "1")
+                val page = repo.changesPage(since, limit, recent = call.request.queryParameters["reciente"] == "1", tables = tables)
                 // El celular propio de un empleado no recibe los datos de Recursos Humanos de los demás.
                 // Las cuentas personales del dueño (deudas personales) solo le llegan si tiene ese permiso.
                 val changes = ctx.device.memberUserId?.let { m ->
