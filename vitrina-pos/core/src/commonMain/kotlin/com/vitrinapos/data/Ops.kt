@@ -1525,7 +1525,17 @@ sealed class Op {
         val downAccountId: Long? = null, val downRef: String = "", val rate: Double, val count: Int, val freq: String, val freqDay: Int, val first: String,
         val lateFee: Long, val graceDays: Int, val contract: String = "", val signClient: String = "", val signSeller: String = "",
         val fiscal: FiscalChoice? = null, val deviceId: String = "", val userId: Long? = null, val user: String = "",
+        /** Mejoras (90): los productos de más que se lleva en el mismo fiado (accesorios del inventario). */
+        val extras: List<FiadoExtra> = emptyList(),
+        /** El vendedor (su comisión sale al saldarse; null = quien lo hace) y el cobrador de la ruta (opcional). */
+        val sellerId: Long? = null, val sellerName: String = "", val collectorId: Long? = null, val collectorName: String = "",
+        /** Quién permitió fiar fuera de las reglas ("No fiar" o la regla del tipo de equipo), con su PIN o su carnet. */
+        val authorizedBy: String = "",
     ) : FiadoOp()
+
+    /** Un producto de más en el fiado (sin IMEI): cuántos y a cuánto cada uno. */
+    @Serializable
+    data class FiadoExtra(val productId: Long, val qty: Double = 1.0, val price: Long)
 
     /**
      * Cobrar: [fee] va al recargo (una venta aparte "Recargo por atraso") y lo demás a las cuotas (un abono a la venta del equipo,
@@ -1555,7 +1565,39 @@ sealed class Op {
     data class CancelFiado(
         val fiadoId: Long, val reason: String, val refund: Boolean = false, val refundMethod: String = PaymentMethods.CASH, val restock: Boolean = true,
         val deviceId: String = "", val user: String = "",
+        /**
+         * Mejoras (90): lo que se queda el negocio por el uso (null = como antes: con [refund] nada, sin él todo lo pagado). Se le
+         * devuelve lo pagado menos esto; con factura electrónica, la nota de crédito es por todo menos lo que se queda.
+         */
+        val keep: Long? = null,
     ) : FiadoOp()
+
+    /**
+     * Recuperar el equipo (90): vuelve al inventario como usado a [value] (su costo) y lo que debe baja ese valor. Lo que
+     * quede: se sigue cobrando (en Por cobrar) o, con [forgive], se perdona (con permiso del dueño: [authorizedBy]).
+     * [condition]: BUENO, REGULAR o DANADO.
+     */
+    @Serializable @SerialName("fiadoRecover")
+    data class RecoverFiado(
+        val fiadoId: Long, val condition: String, val value: Long, val forgive: Boolean = false, val reason: String = "", val authorizedBy: String = "",
+        val deviceId: String = "", val user: String = "",
+    ) : FiadoOp()
+
+    /** El cobrador de la ruta de un fiado (null = ninguno). */
+    @Serializable @SerialName("fiadoCollector")
+    data class SetFiadoCollector(val fiadoId: Long, val collectorId: Long?, val collectorName: String = "", val user: String = "") : FiadoOp()
+
+    /** Devolver lo que un cliente pagó de más en línea (de la caja o de una cuenta del banco): el aviso se quita. */
+    @Serializable @SerialName("fiadoOverpayBack")
+    data class RefundFiadoOverpay(val payId: Long, val method: String, val accountId: Long? = null, val deviceId: String = "", val user: String = "") : FiadoOp()
+
+    /** Un mensaje que mandó un cliente por WhatsApp (lo anota la nube al recibirlo). Devuelve su id. */
+    @Serializable @SerialName("clientMsg")
+    data class SaveClientMsg(val clientId: Long?, val fiadoId: Long?, val phone: String, val text: String) : FiadoOp()
+
+    /** Marcar un mensaje de cliente como visto o respondido. */
+    @Serializable @SerialName("clientMsgState")
+    data class SetClientMsg(val id: Long, val status: String, val user: String = "") : FiadoOp()
 
     /** Las firmas del contrato (cliente y vendedor; vacío = no se cambia). */
     @Serializable @SerialName("fiadoSign")

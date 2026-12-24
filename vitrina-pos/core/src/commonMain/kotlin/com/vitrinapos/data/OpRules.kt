@@ -178,7 +178,9 @@ object OpRules {
         op is Op.AutoPayLink || op is Op.AutoPayCard || op is Op.AutoPayRemove || op is Op.AutoPayCharge || op is Op.AutoPayResult || op is Op.AutoPayRenew ||
         op is Op.AutoPayState ||
         // Fiados de equipos (88): el comprobante de transferencia lo sube el cliente en su página (lo anota la nube).
-        op is Op.SaveFiadoProof
+        op is Op.SaveFiadoProof ||
+        // Mejoras (90): los mensajes que mandan los clientes por WhatsApp los anota la nube al recibirlos.
+        op is Op.SaveClientMsg
 
     fun can(user: AppUser, p: Permission) = p in Permissions.effective(user.role, user.permissions)
 

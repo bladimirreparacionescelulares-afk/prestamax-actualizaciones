@@ -66,6 +66,14 @@ object WhatsAppAuto {
             "Hola {{1}}, tu {{2}} (orden {{3}}) ya está listo para retirar. {{4}} ¡Te esperamos!",
             listOf("María", "Galaxy A15", "T-0042", "Saldo pendiente: RD\$1,500."),
             "\"Tu {equipo} está listo para recoger\"",
+        ),
+        /** Fiados (90): el resumen de cada mañana para el dueño (a su número, si lo pidió en Configuración de fiados). */
+        DAILY(
+            "resumen", "Resumen diario (para el dueño)", "vitrina_resumen_diario",
+            "Resumen de fiados de {{1}} ({{2}}): vencen hoy {{3}}; atrasados {{4}}; cobrado ayer {{5}}; pagos en línea por revisar {{6}}; " +
+                "comprobantes por aprobar {{7}}. Los detalles están en Vitrina.",
+            listOf("Bladi Tech", "martes 24 dic", "3 por RD\$4,617", "2 por RD\$11,600", "RD\$6,250 en 5 cobros", "1", "0"),
+            "\"Vencen hoy {n} · Atrasados {n} · Cobrado ayer {monto}…\"",
         );
 
         companion object {
@@ -175,6 +183,12 @@ object WhatsAppAuto {
         }
         return listOf(r.clientName.trim().substringBefore(' ').ifBlank { "cliente" }, r.deviceName, r.code, money).map(::param)
     }
+
+    /** El resumen diario del dueño (90): lo que va en cada {{n}}. */
+    fun daily(d: Fiados.Daily, business: String, day: LocalDate, sym: String): List<String> = listOf(
+        business, DatePick.dayShort(day), "${d.todayCount} por ${Money.whole(d.todayAmount, sym)}", "${d.lateCount} por ${Money.whole(d.lateAmount, sym)}",
+        "${Money.whole(d.yesterdayAmount, sym)} en ${d.yesterdayCount} ${if (d.yesterdayCount == 1) "cobro" else "cobros"}", d.onlineToCheck.toString(), d.proofs.toString(),
+    ).map(::param)
 
     /** El texto de la plantilla con sus variables (para la prueba y lo que se anota). */
     fun fill(t: Tpl, params: List<String>): String = params.foldIndexed(t.body) { i, acc, p -> acc.replace("{{${i + 1}}}", p) }

@@ -11,6 +11,8 @@ import com.vitrinapos.data.Repository
 import com.vitrinapos.data.RuleException
 import com.vitrinapos.data.Time
 import com.vitrinapos.data.fiadoConfNow
+import com.vitrinapos.data.fiadoDailySync
+import com.vitrinapos.data.fiadoStatementSync
 import com.vitrinapos.data.fiadoRemindersDue
 import com.vitrinapos.data.fiadoRowSync
 import com.vitrinapos.net.ErrorBody
@@ -62,6 +64,18 @@ import java.util.UUID
     val pending: Long, val whatsapp: String, val version: String = "",
     /** "A pagar hoy" desglosado: las cuotas, el recargo por atraso (con sus días) y el total ([payAmount]). */
     val payLines: List<PubPayLine> = emptyList(), val payFee: Long = 0, val feeLabel: String = "",
+    /** Mejoras (90): "Pagar todo hoy" con el descuento por saldar antes (si el negocio lo tiene encendido): lo que falta, el descuento y el total. */
+    val canPayAll: Boolean = false, val allOwed: Long = 0, val allDiscount: Long = 0, val allTotal: Long = 0,
+    /** El estado de cuenta se puede ver e imprimir (o guardar en PDF) desde la página. */
+    val statement: Boolean = true,
+)
+
+/** Una línea del estado de cuenta en la página del cliente: la fecha, qué fue y el monto (las rebajas en negativo). */
+@Serializable data class PubStatementLine(val date: String, val detail: String, val amount: Long)
+
+@Serializable data class PubStatement(
+    val business: String, val code: String, val clientName: String, val device: String, val date: String, val sym: String,
+    val paid: Long, val owed: Long, val nextText: String, val lines: List<PubStatementLine>,
 )
 
 @Serializable data class PubFiadoPay(val url: String)
@@ -127,6 +141,9 @@ class FiadoCloud(private val s: VitrinaServer) {
             r.pendingProofs.sumOf { it.amount }, com.vitrinapos.data.whatsappNumber(c.st.phone, c.st.whatsappCountry).orEmpty(),
             payLines = if (canPay) today.lines.map { PubPayLine(it.first, it.second) } else emptyList(),
             payFee = if (canPay) today.fee else 0, feeLabel = if (canPay && today.fee > 0) Fiados.feeLabel(today.feeDays) else "",
+            canPayAll = canPay && cfg.earlyDiscount && r.balance > 0, allOwed = if (canPay) r.owed else 0,
+            allDiscount = if (canPay && cfg.earlyDiscount) Fiados.earlyDiscount(r, cfg) else 0,
+            allTotal = if (canPay && cfg.earlyDiscount) r.owed - Fiados.earlyDiscount(r, cfg) else 0,
         )
         return out.copy(version = Secure.sha256(kotlinx.serialization.json.Json.encodeToString(PubFiado.serializer(), out)).take(16))
     }
@@ -135,27 +152,60 @@ class FiadoCloud(private val s: VitrinaServer) {
      * "Pagar mi cuota": crea un enlace de pago del negocio por lo de hoy (las cuotas que vencen ya o la próxima, más el recargo
      * por atraso calculado aquí con las reglas de la app) y devuelve su dirección.
      */
-    fun pay(call: ApplicationCall, id: String, code: String, base: String): PubFiadoPay {
+    fun pay(call: ApplicationCall, id: String, code: String, base: String, all: Boolean = false): PubFiadoPay {
         val c = ctx(call, id, code)
         if (!actionLimit.allow("fiop:${call.ip()}")) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un rato y vuelve a probar.")
         val r = c.repo.fiadoRowSync(c.f)
         if (!r.active || r.owed <= 0) throw ApiError(HttpStatusCode.Conflict, "Este fiado no tiene cuotas pendientes")
         val provider = Payments.linkProvider(c.st) ?: Payments.PAYPAL.takeIf { Payments.linkPaypal(c.st) }
             ?: throw ApiError(HttpStatusCode.Conflict, "Este negocio no cobra en línea. Paga en el negocio o por transferencia.")
-        val today = Fiados.payToday(r)
-        val amount = today.total
-        if (amount <= 0) throw ApiError(HttpStatusCode.Conflict, "No hay cuota para pagar ahora")
         val link = newCode(c.biz)
+        val (concept, lines, amount) = if (all) {
+            // "Pagar todo hoy" (90): lo que falta, el recargo y el descuento por saldar antes (la misma cuenta de la tienda).
+            val cfg = c.repo.fiadoConfNow().cfg
+            if (!cfg.earlyDiscount) throw ApiError(HttpStatusCode.Conflict, "Este negocio no tiene \"Pagar todo hoy\" en línea")
+            val disc = Fiados.earlyDiscount(r, cfg)
+            Triple("Saldar el fiado ${r.code} · ${c.f.device}",
+                listOfNotNull("Lo que falta" to r.balance, (Fiados.feeLabel(0) to r.feesDue).takeIf { r.feesDue > 0 }, (Fiados.DISCOUNT_REASON to -disc).takeIf { disc > 0 }),
+                r.owed - disc)
+        } else {
+            val today = Fiados.payToday(r)
+            Triple((if (today.fee > 0) "Cuota y recargo del fiado " else "Cuota del fiado ") + "${r.code} · ${c.f.device}",
+                today.lines + listOfNotNull((Fiados.feeLabel(today.feeDays) to today.fee).takeIf { today.fee > 0 }), today.total)
+        }
+        if (amount <= 0) throw ApiError(HttpStatusCode.Conflict, "No hay cuota para pagar ahora")
         try {
-            c.repo.applyLocal(Op.CreatePayLink(link, Payments.TO_FIADO, c.f.clientId, null, c.f.clientName, c.f.clientPhone,
-                ((if (today.fee > 0) "Cuota y recargo del fiado " else "Cuota del fiado ") + "${r.code} · ${c.f.device}").take(120),
-                // El desglose en la página del enlace ("texto|monto" por línea): las cuotas y el recargo.
-                (today.lines + listOfNotNull((Fiados.feeLabel(today.feeDays) to today.fee).takeIf { today.fee > 0 }))
-                    .joinToString("\n") { "${it.first.replace('|', '/')}|${it.second}" },
+            c.repo.applyLocal(Op.CreatePayLink(link, Payments.TO_FIADO, c.f.clientId, null, c.f.clientName, c.f.clientPhone, concept.take(120),
+                // El desglose en la página del enlace ("texto|monto" por línea): las cuotas, el recargo y el descuento.
+                lines.joinToString("\n") { "${it.first.replace('|', '/')}|${it.second}" },
                 amount, 2, provider, "Página del cliente", fiadoId = c.f.id),
                 "Página del cliente", "Página del cliente", MAIN_BRANCH)
         } catch (e: RuleException) { throw ApiError(HttpStatusCode.Conflict, e.message ?: "No se pudo") }
         return PubFiadoPay(base + "/p/" + link)
+    }
+
+    /** El estado de cuenta (90): lo pagado, lo que falta, la próxima y cada pago (con recargos y rebajas). */
+    fun statement(call: ApplicationCall, id: String, code: String): PubStatement {
+        val c = ctx(call, id, code)
+        val r = c.repo.fiadoRowSync(c.f)
+        val sym = c.st.currencySymbol
+        val lines = c.repo.fiadoStatementSync(c.f)
+        val n = r.next
+        return PubStatement(c.name, r.code, r.firstName, c.f.device.take(60), Time.date(System.currentTimeMillis()), sym,
+            r.credits.sumOf { it.amount }, r.owed, if (r.active && n != null) "${DatePick.dayShort(n.c.due)} · ${Money.whole(n.left, sym)}" else "",
+            lines.map { PubStatementLine(DatePick.dayMonth(Time.local(it.at).date), it.detail, it.amount) })
+    }
+
+    /**
+     * Un enlace de un fiado se pagó en línea (90): el recibo por correo y por WhatsApp, como al cobrar en la tienda. Si llegó
+     * cuando ya no debía (queda por devolver) no hay recibo.
+     */
+    fun onlinePaid(repo: Repository, p: com.vitrinapos.db.Payment) {
+        val l = p.linkId?.let { repo.db.payLinkQueries.byId(it).executeAsOneOrNull() }?.takeIf { it.target == Payments.TO_FIADO } ?: return
+        val fid = l.fiadoId ?: return
+        val pay = repo.db.fiadoQueries.paysOf(fid).executeAsList().lastOrNull { it.paymentId == p.id } ?: return
+        val biz = s.tenants.idOf(repo) ?: return
+        receipt(biz, repo, pay.id, "Pago en línea")
     }
 
     /** El código del enlace de pago: el número del negocio y 8 letras al azar (como los enlaces de Cobros en línea). */
@@ -243,6 +293,15 @@ class FiadoCloud(private val s: VitrinaServer) {
         val day = local.toLocalDate().toString()
         var sent = 0
         for (id in eligible()) {
+            // El resumen del día para el dueño (90): a la misma hora, una vez al día.
+            val sumKey = summaryKey(id)
+            if (runCatching { s.control.setting(sumKey) }.getOrNull() != day) runCatching {
+                s.tenants.use(id) { repo ->
+                    if (!hourDue(repo.fiadoConfNow().cfg.remindHour, local.hour)) return@use
+                    daily(id, repo, now)
+                    s.control.setSetting(sumKey, day)
+                }
+            }.onFailure { log.error("Falló el resumen de fiados del negocio {}", id, it) }
             val key = doneKey(id)
             if (runCatching { s.control.setting(key) }.getOrNull() == day) continue
             runCatching {
@@ -312,7 +371,35 @@ class FiadoCloud(private val s: VitrinaServer) {
             repo.applyLocal(Op.LogFiado(f.id, Fiados.EV_EMAIL, "Recibo por correo (${Money.whole(p.amount, st.currencySymbol)})"), "Recibos", "Nube", MAIN_BRANCH)
     }
 
+    /**
+     * El resumen del día para el dueño (90), si lo encendió: lo que vence hoy, los atrasados, lo cobrado ayer, los pagos en
+     * línea por revisar y los comprobantes por aprobar. Por correo (al correo de la cuenta) y, si lo pidió y WhatsApp
+     * automático está conectado con "Resumen diario" aprobada, por WhatsApp a su número. Devuelve por dónde salió.
+     */
+    fun daily(biz: Long, repo: Repository, now: Long = System.currentTimeMillis()): List<String> {
+        val cfg = repo.fiadoConfNow().cfg
+        if (!cfg.dailySummary || !repo.fiadoConfNow().on) return emptyList()
+        val st = repo.currentSettings()
+        val name = st.businessName.ifBlank { s.control.business(biz)?.name.orEmpty() }
+        val day = Time.local(now).date
+        val d = repo.fiadoDailySync(day)
+        val out = mutableListOf<String>()
+        val to = s.control.business(biz)?.let { s.control.account(it.accountId)?.email }?.takeIf { it.contains('@') }
+        if (to != null && s.mailer.send(to, "$name · Resumen de fiados", Fiados.dailyText(d, name, day, st.currencySymbol) +
+                "\nLos detalles están en Vitrina POS → Fiados de equipos.")) out += "correo"
+        if (cfg.summaryWhatsApp && cfg.summaryPhone.isNotBlank() && com.vitrinapos.data.WhatsAppAuto.ready(repo.waConfNow(), com.vitrinapos.data.WhatsAppAuto.Tpl.DAILY)) {
+            val t = com.vitrinapos.data.WhatsAppAuto.Tpl.DAILY
+            val res = runCatching { s.whatsapp.sendTemplate(biz, repo, t.metaName, com.vitrinapos.data.WhatsAppAuto.LANG, cfg.summaryPhone,
+                com.vitrinapos.data.WhatsAppAuto.daily(d, name, day, st.currencySymbol), t.key, null, "Resumen diario") }.getOrNull()
+            if (res?.result == WhatsAppCloud.Result.SENT) out += "whatsapp"
+        }
+        return out
+    }
+
     companion object {
+        /** Dónde queda anotado el último día en que salió el resumen del dueño (base central). */
+        fun summaryKey(biz: Long) = "fiados.resumen.$biz"
+
         /** Horas de gracia para ponerse al día si el servidor estuvo apagado a la hora de los recordatorios. */
         const val CATCH_UP = 2
 
@@ -352,7 +439,12 @@ fun Route.fiadoApi(f: FiadoCloud, base: (ApplicationCall) -> String) {
     }
     post("/fiado/{id}/{codigo}/pagar") {
         call.response.headers.append("Cache-Control", "no-store")
-        call.respond(f.pay(call, call.parameters["id"].orEmpty().take(40), call.parameters["codigo"].orEmpty().take(40), base(call)))
+        call.respond(f.pay(call, call.parameters["id"].orEmpty().take(40), call.parameters["codigo"].orEmpty().take(40), base(call),
+            all = call.request.queryParameters["todo"] == "1"))
+    }
+    get("/fiado/{id}/{codigo}/estado") {
+        call.response.headers.append("Cache-Control", "no-store")
+        call.respond(f.statement(call, call.parameters["id"].orEmpty().take(40), call.parameters["codigo"].orEmpty().take(40)))
     }
     put("/fiado/{id}/{codigo}/foto") {
         call.respond(f.upload(call, call.parameters["id"].orEmpty().take(40), call.parameters["codigo"].orEmpty().take(40)))

@@ -353,13 +353,117 @@ class WhatsAppCloud(private val s: VitrinaServer) {
         return res to null
     }
 
-    /** El recibo de un cobro por WhatsApp automático (si el cliente aceptó y la plantilla está aprobada y encendida). */
+    /**
+     * El recibo de un cobro por WhatsApp automático (si el cliente aceptó y la plantilla está aprobada y encendida). Si Meta
+     * está ocupado (90), queda en la fila y se vuelve a probar solo ([runRetries]).
+     */
     fun fiadoReceipt(biz: Long, repo: Repository, r: Fiados.Row, amount: Long, left: Long, who: String): Sent? {
         if (whyNot(repo, Tpl.RECEIPT, r.f.clientId, r.f.clientPhone) != null) return null
-        val res = sendTemplate(biz, repo, Tpl.RECEIPT.metaName, WhatsAppAuto.LANG, r.f.clientPhone, WhatsAppAuto.receipt(r, amount, left, repo.currentSettings().currencySymbol),
-            Tpl.RECEIPT.key, r.f.id, who)
+        val params = WhatsAppAuto.receipt(r, amount, left, repo.currentSettings().currencySymbol)
+        val res = sendTemplate(biz, repo, Tpl.RECEIPT.metaName, WhatsAppAuto.LANG, r.f.clientPhone, params, Tpl.RECEIPT.key, r.f.id, who)
         if (res.result == Result.SENT) repo.applyLocal(Op.LogFiado(r.f.id, Fiados.EV_WHATSAPP, WhatsAppAuto.logText(Tpl.RECEIPT, "enviado")), who, "Nube", MAIN_BRANCH)
+        if (res.result == Result.RETRY) enqueue(biz, repo, Retry(Tpl.RECEIPT.key, r.f.id, params, who, next = clock() + BACKOFF_MIN[0] * 60_000L, first = clock()))
         return res
+    }
+
+    // ---------- La fila de reintentos (90): cuando Meta está ocupado ----------
+
+    /** Un mensaje que no salió porque Meta estaba ocupado (429 o 5xx): se vuelve a probar con esperas cada vez más largas. */
+    @Serializable
+    data class Retry(val tpl: String, val fiadoId: Long, val params: List<String> = emptyList(), val who: String, val tries: Int = 0, val next: Long, val first: Long)
+
+    /** La hora (las pruebas la cambian). */
+    var clock: () -> Long = { System.currentTimeMillis() }
+    private val retryLock = Any()
+
+    private fun queue(repo: Repository): List<Retry> = runCatching {
+        json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(Retry.serializer()), repo.metaGet(RETRY_KEY).orEmpty().ifBlank { "[]" })
+    }.getOrDefault(emptyList())
+
+    private fun saveQueue(biz: Long, repo: Repository, list: List<Retry>) {
+        repo.metaPut(RETRY_KEY, json.encodeToString(kotlinx.serialization.builtins.ListSerializer(Retry.serializer()), list.takeLast(200)))
+        // Los negocios con mensajes en la fila quedan anotados en la base central (para revisarlos aunque el servidor se reinicie).
+        val ids = runCatching { s.control.setting(RETRY_BIZ) }.getOrNull().orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }.toMutableSet()
+        if (list.isEmpty()) ids -= biz else ids += biz
+        runCatching { s.control.setSetting(RETRY_BIZ, ids.joinToString(",")) }
+    }
+
+    fun enqueue(biz: Long, repo: Repository, r: Retry) = synchronized(retryLock) {
+        val list = queue(repo)
+        if (list.any { it.tpl == r.tpl && it.fiadoId == r.fiadoId && it.params == r.params }) return@synchronized
+        saveQueue(biz, repo, list + r)
+        log.info("WhatsApp: Meta ocupado, {} del fiado {} queda en la fila", r.tpl, r.fiadoId)
+    }
+
+    /** Lo que hay en la fila de un negocio (pantallas y pruebas). */
+    fun pending(repo: Repository): List<Retry> = synchronized(retryLock) { queue(repo) }
+
+    /**
+     * Vuelve a probar los mensajes de la fila a los que ya les tocó (cada 15 minutos). Esperas: 5, 15, 30, 60 y 120 minutos
+     * (unas 4 horas en total). Si al final sigue sin salir, queda anotado en el fiado para mandarlo a mano.
+     */
+    fun runRetries(now: Long = clock()): Int {
+        val ids = runCatching { s.control.setting(RETRY_BIZ) }.getOrNull().orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }
+        var sent = 0
+        for (biz in ids) runCatching {
+            if (!s.tenants.exists(biz)) return@runCatching
+            sent += retryOne(biz, s.tenants.repo(biz), now)
+        }.onFailure { log.warn("WhatsApp: falló la fila del negocio {}", biz, it) }
+        return sent
+    }
+
+    fun retryOne(biz: Long, repo: Repository, now: Long = clock()): Int = synchronized(retryLock) {
+        val list = queue(repo)
+        if (list.isEmpty()) { saveQueue(biz, repo, list); return@synchronized 0 }
+        var sent = 0
+        val keep = mutableListOf<Retry>()
+        for (r in list) {
+            if (r.next > now) { keep += r; continue }
+            val f = repo.db.fiadoQueries.byId(r.fiadoId).executeAsOneOrNull() ?: continue
+            val t = Tpl.of(r.tpl) ?: continue
+            val res: Sent? = if (t == Tpl.RECEIPT) {
+                if (whyNot(repo, t, f.clientId, f.clientPhone) != null) null
+                else sendTemplate(biz, repo, t.metaName, WhatsAppAuto.LANG, f.clientPhone, r.params, t.key, f.id, r.who).also {
+                    if (it.result == Result.SENT) repo.applyLocal(Op.LogFiado(f.id, Fiados.EV_WHATSAPP, WhatsAppAuto.logText(t, "enviado")), r.who, "Nube", MAIN_BRANCH)
+                }
+            } else {
+                // El recordatorio se arma de nuevo (si mientras tanto pagó, ya no sale).
+                val row = repo.fiadoRowSync(f)
+                if (!row.active || row.owed <= 0) null else fiadoReminder(biz, repo, row, s.fiados.link(biz, repo.currentSettings(), f.number), r.who).first
+            }
+            when (res?.result) {
+                Result.SENT -> sent++
+                Result.RETRY -> {
+                    val tries = r.tries + 1
+                    if (tries < BACKOFF_MIN.size) keep += r.copy(tries = tries, next = now + BACKOFF_MIN[tries] * 60_000L)
+                    else repo.applyLocal(Op.LogFiado(f.id, Fiados.EV_WHATSAPP, "WhatsApp automático · no salió (Meta siguió ocupado) · ${t.title}: mándalo a mano"),
+                        "WhatsApp automático", "Nube", MAIN_BRANCH)
+                }
+                else -> {}
+            }
+        }
+        saveQueue(biz, repo, keep)
+        sent
+    }
+
+    // ---------- Responder a un cliente (90) ----------
+
+    /** Responde con texto libre a un mensaje de un cliente (Meta solo lo deja dentro de las 24 horas de su último mensaje). */
+    fun reply(biz: Long, repo: Repository, msgId: Long, text: String, who: String): String {
+        val c = creds(repo) ?: throw ApiError(HttpStatusCode.Conflict, "Primero conecta tu número de WhatsApp Business")
+        val m = repo.db.fiadoQueries.msgById(msgId).executeAsOneOrNull() ?: throw ApiError(HttpStatusCode.NotFound, "Ese mensaje no existe")
+        val body = text.trim().take(1_000).ifBlank { throw ApiError(HttpStatusCode.BadRequest, "Escribe la respuesta") }
+        val last = repo.db.fiadoQueries.msgsAll().executeAsList().filter { it.phone == m.phone }.maxOfOrNull { it.createdAt } ?: m.createdAt
+        if (clock() - last > 24 * 3_600_000L) throw ApiError(HttpStatusCode.Conflict, "Pasaron más de 24 horas de su último mensaje: respóndele desde tu WhatsApp")
+        val req = buildJsonObject {
+            put("messaging_product", "whatsapp"); put("to", m.phone.filter(Char::isDigit)); put("type", "text")
+            putJsonObject("text") { put("body", body) }
+        }.toString()
+        val (code, resp) = call(c, "POST", "/${c.phoneNumberId}/messages", req)
+        if (code !in 200..299) throw ApiError(HttpStatusCode.UnprocessableEntity, if (code == 599) "No se pudo hablar con Meta. Vuelve a probar." else "Meta no lo mandó: ${metaError(resp).message}")
+        repo.applyLocal(Op.SetClientMsg(m.id, Fiados.MSG_ANSWERED, who), who, "Nube", MAIN_BRANCH)
+        m.fiadoId?.let { repo.applyLocal(Op.LogFiado(it, Fiados.EV_WHATSAPP, "Le respondió: \"${body.take(80)}\" · $who"), who, "Nube", MAIN_BRANCH) }
+        return "Respuesta enviada por WhatsApp"
     }
 
     /** "Recordar" desde la app: manda a los que puede y dice por qué no a los demás (esos se hacen a mano, como antes). */
@@ -374,7 +478,11 @@ class WhatsAppCloud(private val s: VitrinaServer) {
                 Result.SENT -> WaRemindResult(id, true)
                 null -> WaRemindResult(id, false, why.orEmpty())
                 Result.NO_WHATSAPP -> WaRemindResult(id, false, "No tiene WhatsApp en ese número")
-                Result.RETRY -> WaRemindResult(id, false, "Meta está ocupado ahora")
+                // Meta ocupado (90): queda en la fila y sale solo en unos minutos (no hay que mandarlo a mano).
+                Result.RETRY -> {
+                    enqueue(biz, repo, Retry(WhatsAppAuto.reminder(r, st.currencySymbol, "").first.key, id, emptyList(), who, next = clock() + BACKOFF_MIN[0] * 60_000L, first = clock()))
+                    WaRemindResult(id, false, "Meta está ocupado: sale solo en unos minutos", queued = true)
+                }
                 Result.AUTH -> WaRemindResult(id, false, WhatsAppAuto.CHECK_TOKEN)
                 Result.REJECTED -> WaRemindResult(id, false, res.detail.ifBlank { "Meta no lo mandó" })
             }
@@ -465,15 +573,28 @@ class WhatsAppCloud(private val s: VitrinaServer) {
             repo.applyLocal(Op.LogFiado(fid, Fiados.EV_WHATSAPP, WhatsAppAuto.logText(t, WhatsAppAuto.stateText(new))), "WhatsApp automático", "Nube", MAIN_BRANCH)
     }
 
-    /** Un mensaje del cliente: si es "BAJA" (o "STOP"…), deja de recibir avisos y se le confirma. */
+    /**
+     * Un mensaje del cliente: si es "BAJA" (o "STOP"…), deja de recibir avisos y se le confirma. Cualquier otro (90) se guarda
+     * en "Mensajes de clientes" (con su cliente y su fiado activo, si se sabe) para responderle.
+     */
     private fun inbound(biz: Long, repo: Repository, c: Creds, m: JsonObject, country: String) {
         val from = m["from"]?.jsonPrimitive?.contentOrNull ?: return
         val text = when (m["type"]?.jsonPrimitive?.contentOrNull) {
             "text" -> m["text"]?.jsonObject?.get("body")?.jsonPrimitive?.contentOrNull
             "button" -> m["button"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+            "image" -> "📷 (mandó una foto)"
+            "audio" -> "🎤 (mandó una nota de voz)"
+            "document" -> "📄 (mandó un documento)"
+            "video" -> "🎬 (mandó un video)"
+            "location" -> "📍 (mandó su ubicación)"
             else -> null
         } ?: return
-        if (!WhatsAppAuto.isOptOut(text)) return
+        if (!WhatsAppAuto.isOptOut(text)) {
+            val cl = repo.db.clientQueries.selectAll().executeAsList().firstOrNull { WhatsAppAuto.samePhone(it.phone, from, country) }
+            val f = repo.db.fiadoQueries.active().executeAsList().lastOrNull { (cl != null && it.clientId == cl.id) || WhatsAppAuto.samePhone(it.clientPhone, from, country) }
+            repo.applyLocal(Op.SaveClientMsg(cl?.id ?: f?.clientId, f?.id, from.filter(Char::isDigit), text.take(1_000)), "WhatsApp automático", "Nube", MAIN_BRANCH)
+            return
+        }
         val clients = repo.db.clientQueries.selectAll().executeAsList().filter { it.waOptIn == 1L && WhatsAppAuto.samePhone(it.phone, from, country) }
         for (cl in clients) {
             repo.applyLocal(Op.SaveClient(cl.id, cl.name, cl.phone, cl.email, cl.docId, cl.address, cl.notes, waOptIn = false), "WhatsApp automático", "Nube", MAIN_BRANCH)
@@ -493,6 +614,13 @@ class WhatsAppCloud(private val s: VitrinaServer) {
     companion object {
         /** Dónde se guarda lo secreto, cifrado, en la base del negocio (no se copia a los equipos). */
         const val KEY = "wa.cloud"
+
+        /** La fila de reintentos de cada negocio (en su base) y la lista de negocios con algo en la fila (base central). */
+        const val RETRY_KEY = "wa.retry"
+        const val RETRY_BIZ = "whatsapp.reintentos"
+
+        /** Las esperas entre intentos, en minutos (unas 4 horas en total). */
+        val BACKOFF_MIN = listOf(5L, 15L, 30L, 60L, 120L)
 
         fun hmac256(secret: String, body: ByteArray): String {
             val mac = Mac.getInstance("HmacSHA256")
@@ -543,6 +671,18 @@ fun Route.whatsappApi(s: VitrinaServer, settingsManager: (ApplicationCall) -> Pa
     post("/whatsapp/plantilla") {
         val (biz, who) = settingsManager(call)
         call.respond(wa.toggle(biz, s.tenants.repo(biz), call.receive<WaTemplateReq>(), who))
+    }
+    // Mejoras (90): responder a un cliente por WhatsApp automático (dentro de las 24 horas): quien cobra o maneja los fiados.
+    post("/whatsapp/responder") {
+        val ctx = s.device(call)
+        val biz = ctx.claims.business
+        val repo = s.tenants.repo(biz)
+        val u = s.user(call, ctx, repo)
+        val users = com.vitrinapos.data.Hr.loginUsers(repo.db.appUserQueries.selectAll().executeAsList())
+        if (users.isNotEmpty() && (u == null || !(Rules.can(u, Permission.COLLECT) || Rules.can(u, Permission.FIADOS))))
+            throw ApiError(HttpStatusCode.Forbidden, "No tienes permiso para responder mensajes")
+        val r = call.receive<com.vitrinapos.net.WaReplyReq>()
+        call.respond(Message(message = wa.reply(biz, repo, r.msgId, r.text, u?.name ?: "Dueño")))
     }
     // "Recordar" de los fiados: quien cobra abonos o maneja los fiados.
     post("/whatsapp/recordar") {

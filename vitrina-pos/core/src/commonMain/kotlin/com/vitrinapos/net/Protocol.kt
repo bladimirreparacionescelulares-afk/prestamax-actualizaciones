@@ -47,7 +47,9 @@ const val PROTOCOL_VERSION = 1
  * - 35: Venta al por mayor: el precio por mayor del producto, el cliente por mayor y la venta por mayor.
  * - 36: Carnet de permisos: el carnet de cada encargado, Mi carnet y lo que queda anotado de cada autorización.
  * - 37: Fiados de equipos: el fiado (venta a crédito del equipo con su plan de cuotas), cobrar cuotas y recargos, reprogramar,
- *   anular, firmar el contrato y los comprobantes de transferencia del cliente.
+ *   anular, firmar el contrato y los comprobantes de transferencia del cliente. Mejoras (migración 90, el mismo nivel: todavía
+ *   no se publicó): varios productos, vendedor y cobrador, recuperar el equipo, anular quedándose una parte, devolver pagos de
+ *   más y los mensajes de los clientes.
  */
 const val NET_LEVEL = 37
 const val NET_LEVEL_ORDERS = 2

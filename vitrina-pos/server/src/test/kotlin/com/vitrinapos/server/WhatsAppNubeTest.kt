@@ -172,7 +172,7 @@ class WhatsAppNubeTest {
         val (s, repo, _) = c.setup("clave@celulares.com", optIn = false)
         // Sin conectar: todo apagado.
         val st0 = c.status(s)
-        assertFalse(st0.on); assertEquals(4, st0.templates.size); assertTrue(st0.templates.all { it.status == WhatsAppAuto.NONE && !it.on })
+        assertFalse(st0.on); assertEquals(5, st0.templates.size); assertTrue(st0.templates.all { it.status == WhatsAppAuto.NONE && !it.on })
         // Datos malos: no se guarda nada.
         assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/whatsapp/cuenta", WaAccountReq("abc", "201234567890123", token), s.token, s.user).status)
         meta = { _, _, _ -> 401 to """{"error":{"message":"Invalid OAuth access token","type":"OAuthException","code":190}}""" }
@@ -226,7 +226,7 @@ class WhatsAppNubeTest {
         calls.clear()
         val made: WaStatus = c.postJson("/v1/whatsapp/plantillas/crear", "{}", s.token, s.user).body()
         val creates = calls.filter { it[0] == "POST" && it[1]!!.endsWith("/201234567890123/message_templates") }
-        assertEquals(4, creates.size)
+        assertEquals(5, creates.size)
         val t1 = Json.parseToJsonElement(creates.first()[2]!!).jsonObject
         assertEquals("UTILITY", t1["category"]!!.jsonPrimitive.content); assertEquals("es", t1["language"]!!.jsonPrimitive.content)
         assertEquals("vitrina_recordatorio_cuota", t1["name"]!!.jsonPrimitive.content)

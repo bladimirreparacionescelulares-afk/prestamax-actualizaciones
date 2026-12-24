@@ -77,6 +77,25 @@ main{max-width:520px;margin:0 auto;padding-bottom:28px}
 .drop img{max-width:100%;max-height:180px;border-radius:10px;display:block;margin:0 auto}
 .err{color:var(--red);font-weight:700;font-size:13.5px;margin-top:8px}
 .ok{color:var(--g)}
+.all{margin-top:14px;border:1.5px solid var(--line);border-radius:18px;padding:12px 14px;text-align:left}
+.all h4{margin:0 0 6px;font-size:16px}
+.all .li{display:flex;justify-content:space-between;gap:10px;font-size:14.5px;padding:5px 0}
+.all .off{color:var(--g)}
+.btn.g{background:var(--g)}
+.link.block{display:block;margin:14px auto 0}
+.stmt{max-height:88vh;overflow:auto}
+.sthead{display:flex;justify-content:space-between;align-items:flex-start}
+.who{font-weight:800;color:var(--ink)!important}
+.facts{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px}
+.facts small{display:block;color:var(--mut);font-size:12px}
+.facts b{font-size:16px}
+.stmt table{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px}
+.stmt th{text-align:left;color:var(--mut);font-weight:700;border-bottom:1px solid var(--line);padding:6px 4px}
+.stmt th:last-child,.stmt td:last-child{text-align:right}
+.stmt td{border-bottom:1px solid var(--line);padding:7px 4px}
+.stmt td.neg{color:var(--g)}
+@media print{body.printing main,body.printing .dim,body.printing .stmt .btn,body.printing .stmt .link,body.printing .grip{display:none!important}
+body.printing .stmt{position:static;max-height:none;box-shadow:none;border-radius:0}}
 </style>
 </head>
 <body>

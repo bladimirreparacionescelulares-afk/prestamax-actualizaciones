@@ -734,6 +734,10 @@ class CloudClient(
     suspend fun waRemind(ids: List<Long>): WaRemindReply =
         json.decodeFromString(WaRemindReply.serializer(), send("POST", "/v1/whatsapp/recordar", json.encodeToString(WaRemindReq.serializer(), WaRemindReq(ids)), timeoutMs = 60_000))
 
+    /** Mejoras de fiados (90): responder un mensaje de un cliente por WhatsApp automático (dentro de las 24 horas). */
+    suspend fun waReply(msgId: Long, text: String): Message =
+        json.decodeFromString(Message.serializer(), send("POST", "/v1/whatsapp/responder", json.encodeToString(WaReplyReq.serializer(), WaReplyReq(msgId, text)), timeoutMs = 40_000))
+
     /** La nube prueba las claves con el proveedor. */
     suspend fun testPayAccount(provider: String): Message =
         json.decodeFromString(Message.serializer(), send("POST", "/v1/cobros/cuenta/probar", json.encodeToString(PayProviderReq.serializer(), PayProviderReq(provider)), timeoutMs = 40_000))

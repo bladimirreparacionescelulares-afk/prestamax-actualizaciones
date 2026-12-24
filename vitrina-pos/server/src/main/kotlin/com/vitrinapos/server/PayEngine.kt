@@ -644,7 +644,12 @@ class PayEngine(private val tenants: Tenants) {
         repo.applyLocal(Op.SetPaymentResult(p.id, o.status, o.authCode, o.card, o.message, o.ref), "Nube", "Nube", MAIN_BRANCH)
         // Renovación de una membresía pagada en línea: se registra la venta (y se guarda la tarjeta si el cliente lo pidió).
         if (o.status == Payments.APPROVED && p.autoPayId != null) runCatching { onRenewalPaid(repo, p, o) }
+        // Fiados (90): la cuota, el recargo o "pagar todo" pagado en línea manda su recibo (correo y WhatsApp), como en la tienda.
+        if (o.status == Payments.APPROVED && p.linkId != null) runCatching { onFiadoPaid(repo, p) }
     }
+
+    /** Lo pone el servidor: qué hacer cuando se paga en línea el enlace de un fiado (el recibo). */
+    var onFiadoPaid: (Repository, Payment) -> Unit = { _, _ -> }
 
     /** Lo pone el servidor: qué hacer cuando se aprueba la renovación de una membresía (Cobros 2 · Parte B). */
     var onRenewalPaid: (Repository, Payment, PayOutcome) -> Unit = { _, _, _ -> }

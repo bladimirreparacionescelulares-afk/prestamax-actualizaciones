@@ -86,7 +86,10 @@ import kotlinx.serialization.Serializable
 @Serializable data class WaTemplateReq(val key: String, val on: Boolean)
 /** "Recordar" con WhatsApp automático: la nube manda a los que puede y dice cuáles quedan para hacerlo a mano. */
 @Serializable data class WaRemindReq(val ids: List<Long>)
-@Serializable data class WaRemindResult(val fiadoId: Long, val sent: Boolean, val reason: String = "")
+/** [queued] (90): Meta estaba ocupado y el mensaje quedó en la fila: la nube lo vuelve a probar sola (no hay que mandarlo a mano). */
+@Serializable data class WaRemindResult(val fiadoId: Long, val sent: Boolean, val reason: String = "", val queued: Boolean = false)
+/** Responder a un mensaje de un cliente por WhatsApp automático (90; solo dentro de las 24 horas de su último mensaje). */
+@Serializable data class WaReplyReq(val msgId: Long, val text: String)
 @Serializable data class WaRemindReply(val results: List<WaRemindResult>)
 /** Pedido de un enlace de pago. [target]: RECEIVABLE, QUOTE o SALE (ver Payments). [detail]: renglones "nombre|monto". */
 @Serializable data class PayLinkReq(

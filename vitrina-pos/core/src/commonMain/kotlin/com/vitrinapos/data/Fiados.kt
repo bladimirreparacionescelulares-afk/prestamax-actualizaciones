@@ -29,6 +29,8 @@ object Fiados {
     const val ACTIVE = "ACTIVO"
     const val PAID = "SALDADO"
     const val CANCELLED = "ANULADO"
+    /** Mejoras (90): el negocio recuperó el equipo por falta de pago (lo que quedó se cobra en Por cobrar o se perdonó). */
+    const val RECOVERED = "RECUPERADO"
 
     // Cada cuánto paga.
     const val WEEKLY = "S"
@@ -116,7 +118,33 @@ object Fiados {
         val earlyPct: Int = 50,
         /** La hora (del negocio, de 6 a. m. a 9 p. m.) a la que salen los recordatorios por correo de cada día. */
         val remindHour: Int = 9,
+        // ---------- Mejoras (90) ----------
+        /** "Revisar al cliente antes de fiar": su historial con el negocio y la etiqueta Buen pagador / Cuidado / No fiar. */
+        val checkClient: Boolean = true,
+        /** "No fiar" si tiene un fiado atrasado más de estos días (o si se le recuperó un equipo). */
+        val noLateDays: Int = 7,
+        /** "Cuidado" si pagó a tiempo menos de este % de sus cuotas o si alguna vez se atrasó más de [carefulDays] días. */
+        val carefulPct: Int = 80,
+        val carefulDays: Int = 15,
+        /** Inicial mínima y cuotas máximas por tipo de equipo (la primera que cuadra manda). Vacía = sin límites, como antes. */
+        val rules: List<DeviceRule> = emptyList(),
+        /** Comisión del vendedor: % del precio de lo que se llevó (sin el interés), se gana al saldarse. 0 = apagado. */
+        val commissionPct: Double = 0.0,
+        /** El valor con que vuelve un equipo recuperado: % del precio según cómo esté (bueno, regular, dañado). */
+        val recoverPcts: List<Int> = listOf(60, 40, 10),
+        /** El resumen de cada día para el dueño (a la hora de los recordatorios): por correo y, si quiere, por WhatsApp. */
+        val dailySummary: Boolean = false,
+        val summaryWhatsApp: Boolean = false,
+        val summaryPhone: String = "",
     )
+
+    /**
+     * Una regla por tipo de equipo. [brand]: IPHONE (todas las de marca Apple), SAMSUNG, "" (cualquiera: "Los demás") o un
+     * texto que debe tener el nombre ("Redmi"). [fromPrice]: desde qué precio del equipo cuenta (0 = cualquiera).
+     * [minDownPct]: la inicial mínima (% del precio); [maxCuotas]: cuántas cuotas como mucho (0 = sin límite).
+     */
+    @Serializable
+    data class DeviceRule(val brand: String = "", val fromPrice: Long = 0, val minDownPct: Int = 0, val maxCuotas: Int = 0)
 
     /** Lo que se puede rebajar al saldar antes: 25, 50 o 100 % del interés que falta. */
     val earlyPcts = listOf(25, 50, 100)
@@ -172,7 +200,187 @@ object Fiados {
         counts = c.counts.filter { it in 1..MAX_CUOTAS }.distinct().take(4).ifEmpty { listOf(8, 12, 16) }, lateEvery = c.lateEvery.coerceIn(1, 30),
         clauses = c.clauses.take(4_000), transferInfo = c.transferInfo.trim().take(300),
         earlyPct = c.earlyPct.takeIf { it in earlyPcts } ?: 50, remindHour = c.remindHour.coerceIn(remindHours.first, remindHours.last),
+        noLateDays = c.noLateDays.coerceIn(0, 120), carefulPct = c.carefulPct.coerceIn(0, 100), carefulDays = c.carefulDays.coerceIn(0, 365),
+        rules = c.rules.take(20).map { it.copy(brand = it.brand.trim().take(30), fromPrice = it.fromPrice.coerceIn(0, 100_000_000_00), minDownPct = it.minDownPct.coerceIn(0, 99),
+            maxCuotas = it.maxCuotas.coerceIn(0, MAX_CUOTAS)) },
+        commissionPct = if (c.commissionPct.isNaN()) 0.0 else c.commissionPct.coerceIn(0.0, 50.0),
+        recoverPcts = (c.recoverPcts + listOf(60, 40, 10)).take(3).map { it.coerceIn(0, 100) },
+        summaryPhone = c.summaryPhone.filter { it.isDigit() || it == '+' }.take(20),
     )
+
+    // ---------------- Reglas por tipo de equipo (90) ----------------
+
+    /** ¿Esta regla es para este equipo? Por la marca (o un texto del nombre) y desde qué precio. */
+    fun ruleMatches(rule: DeviceRule, device: String, price: Long): Boolean {
+        val b = rule.brand.trim()
+        val brandOk = when {
+            b.isEmpty() -> true
+            b == IPHONE || b == SAMSUNG -> brandOf(device) == b
+            else -> device.lowercase().contains(b.lowercase())
+        }
+        return brandOk && price >= rule.fromPrice
+    }
+
+    /** La regla del equipo: la primera que cuadra (null = sin límites). */
+    fun ruleFor(rules: List<DeviceRule>, device: String, price: Long): DeviceRule? = rules.firstOrNull { ruleMatches(it, device, price) }
+
+    /** "iPhone (todas las de marca Apple)", "Samsung de RD$30,000 o más", "Los demás". */
+    fun ruleLabel(r: DeviceRule, sym: String): String {
+        val b = r.brand.trim()
+        val name = when {
+            b == IPHONE -> "iPhone (todas las de marca Apple)"
+            b == SAMSUNG -> "Samsung"
+            b.isEmpty() -> if (r.fromPrice > 0) "Cualquier equipo" else "Los demás"
+            else -> "\"$b\""
+        }
+        return name + if (r.fromPrice > 0) " de ${Money.whole(r.fromPrice, sym)} o más" else ""
+    }
+
+    /** "iPhone" / "Samsung" / "Los demás": el nombre corto para el aviso del paso de las cuotas. */
+    fun ruleShort(r: DeviceRule): String = when (val b = r.brand.trim()) { IPHONE -> "iPhone"; SAMSUNG -> "Samsung"; "" -> "Este equipo"; else -> b }
+
+    /** La inicial mínima en pesos (redondeada hacia arriba a pesos enteros). */
+    fun minDown(r: DeviceRule, price: Long): Long = if (r.minDownPct <= 0) 0 else ((price * r.minDownPct + 9_999) / 10_000) * 100
+
+    /** Lo que no cumple la regla (null = cumple): la inicial y las cuotas. */
+    fun ruleProblem(r: DeviceRule?, price: Long, down: Long, count: Int, sym: String): String? {
+        if (r == null) return null
+        val min = minDown(r, price)
+        return when {
+            down < min -> "La inicial mínima es ${r.minDownPct} % (${Money.whole(min, sym)})"
+            r.maxCuotas > 0 && count > r.maxCuotas -> "Son ${r.maxCuotas} cuotas como mucho"
+            else -> null
+        }
+    }
+
+    /** El aviso del paso de las cuotas: "iPhone: inicial mínima 40 % (RD$18,000) y máximo 12 cuotas." */
+    fun ruleBanner(r: DeviceRule, price: Long, sym: String): String = ruleShort(r) + ": " + listOfNotNull(
+        if (r.minDownPct > 0) "inicial mínima ${r.minDownPct} % (${Money.whole(minDown(r, price), sym)})" else null,
+        if (r.maxCuotas > 0) "máximo ${r.maxCuotas} cuotas" else null,
+    ).ifEmpty { listOf("sin límites") }.joinToString(" y ") + "."
+
+    // ---------------- Revisar al cliente (90) ----------------
+
+    enum class Risk(val label: String, val icon: String) { GOOD("Buen pagador", "👍"), CAREFUL("Cuidado", "⚠"), NO("No fiar", "⛔"), NEW("Cliente nuevo", "🆕") }
+
+    /**
+     * El historial de un cliente con el negocio: fiados de antes (saldados, recuperados, anulados), cuotas pagadas a tiempo
+     * (dentro de sus días de gracia), el peor atraso (también el de ahora), el fiado activo más atrasado y la etiqueta.
+     */
+    data class History(
+        val settled: Int, val recovered: Int, val cancelled: Int, val paidCuotas: Int, val onTime: Int, val worstDelay: Int,
+        val activeCode: String?, val activeLate: Int, val active: Int, val risk: Risk, val reason: String,
+    ) {
+        val onTimePct: Int get() = if (paidCuotas == 0) 100 else onTime * 100 / paidCuotas
+        val past: Int get() = settled + recovered + cancelled
+    }
+
+    fun history(rows: List<Row>, cfg: Config): History {
+        var paid = 0; var onTime = 0; var worst = 0
+        for (r in rows) {
+            r.cuotas.forEachIndexed { i, c ->
+                val on = r.payoff.getOrNull(i)
+                if (on != null) {
+                    paid++
+                    val d = c.due.daysUntil(on)
+                    if (d <= r.f.graceDays.toInt()) onTime++
+                    worst = maxOf(worst, d)
+                } else if (r.active && c.due < r.today) worst = maxOf(worst, c.due.daysUntil(r.today))
+            }
+        }
+        val act = rows.filter { it.active }
+        val late = act.maxByOrNull { it.lateDays }
+        val settled = rows.count { it.f.status == PAID }
+        val recovered = rows.count { it.f.status == RECOVERED }
+        val cancelled = rows.count { it.f.status == CANCELLED }
+        val pct = if (paid == 0) 100 else onTime * 100 / paid
+        val lateDays = late?.lateDays ?: 0
+        val (risk, why) = when {
+            lateDays > cfg.noLateDays -> Risk.NO to "No se puede hacer un fiado nuevo mientras tenga uno atrasado."
+            recovered > 0 -> Risk.NO to "Se le recuperó un equipo por falta de pago."
+            rows.isEmpty() -> Risk.NEW to "No tiene fiados con nosotros todavía."
+            lateDays > 0 -> Risk.CAREFUL to "Tiene una cuota atrasada ahora."
+            paid > 0 && pct < cfg.carefulPct -> Risk.CAREFUL to "Pagó a tiempo solo el $pct % de sus cuotas."
+            worst > cfg.carefulDays -> Risk.CAREFUL to "Se atrasó $worst días una vez."
+            else -> Risk.GOOD to "Paga a tiempo."
+        }
+        return History(settled, recovered, cancelled, paid, onTime, worst, late?.takeIf { it.lateDays > 0 }?.code ?: act.firstOrNull()?.code,
+            lateDays, act.size, risk, why)
+    }
+
+    /** "2 saldados", "1 saldado · 1 recuperado", "Ninguno". */
+    fun pastText(h: History): String = listOfNotNull(
+        h.settled.takeIf { it > 0 }?.let { "$it ${if (it == 1) "saldado" else "saldados"}" },
+        h.recovered.takeIf { it > 0 }?.let { "$it ${if (it == 1) "recuperado" else "recuperados"}" },
+        h.cancelled.takeIf { it > 0 }?.let { "$it ${if (it == 1) "anulado" else "anulados"}" },
+    ).ifEmpty { listOf("Ninguno") }.joinToString(" · ")
+
+    // ---------------- Varios productos, comisión y equipo recuperado (90) ----------------
+
+    /** Un producto de más del fiado (lo que va en [com.vitrinapos.db.Fiado.extras]). */
+    data class Extra(val name: String, val qty: Double, val amount: Long)
+
+    fun encodeExtras(list: List<Extra>): String = list.joinToString("\n") { "${it.name.replace('|', '/').replace('\n', ' ').take(80)}|${it.qty}|${it.amount}" }
+    fun extras(s: String): List<Extra> = s.lines().mapNotNull { l ->
+        val p = l.split('|'); if (p.size < 3) null else Extra(p[0], p[1].toDoubleOrNull() ?: 1.0, p[2].toLongOrNull() ?: return@mapNotNull null)
+    }
+
+    /** La comisión del vendedor: [pct] % de [price] (el precio de lo que se llevó, sin el interés), en pesos redondos. */
+    fun commissionOf(price: Long, pct: Double): Long = if (pct <= 0 || price <= 0) 0 else Math.round(price * pct / 100.0 / 100.0) * 100
+
+    const val GOOD_COND = "BUENO"
+    const val FAIR_COND = "REGULAR"
+    const val DAMAGED_COND = "DANADO"
+    val conditions = listOf(GOOD_COND, FAIR_COND, DAMAGED_COND)
+    fun conditionName(c: String) = when (c) { GOOD_COND -> "Bueno"; FAIR_COND -> "Regular"; else -> "Dañado" }
+
+    /** El valor de entrada de un equipo recuperado: el % de su precio según cómo esté (en pesos redondos). */
+    fun recoverValue(price: Long, condition: String, cfg: Config): Long {
+        val pct = cfg.recoverPcts.getOrElse(conditions.indexOf(condition).coerceAtLeast(0)) { 0 }
+        return Math.round(price * pct / 100.0 / 100.0) * 100
+    }
+
+    /** Las cuentas de recuperar: lo que debía (cuotas y recargo), lo que baja el equipo (hasta lo que faltaba) y lo que queda. */
+    data class Recover(val owed: Long, val value: Long, val left: Long)
+
+    fun recoverMath(r: Row, value: Long): Recover {
+        val v = value.coerceIn(0, r.balance)
+        return Recover(r.owed, v, (r.owed - v).coerceAtLeast(0))
+    }
+
+    /** El motivo de lo que se perdona al recuperar (así se ve en los reportes de devoluciones). */
+    const val FORGIVE_REASON = "Perdonado al recuperar el equipo"
+    const val RECOVER_REASON = "Equipo recuperado"
+
+    // ---------------- Ruta de cobro (90) ----------------
+
+    /** Los de la ruta de hoy: los activos con algo que vence ya (o recargo); primero los atrasados, después por dirección. */
+    fun route(rows: List<Row>, address: (Row) -> String): List<Row> =
+        rows.filter { it.active && (it.dueNow > 0 || it.feesDue > 0) }
+            .sortedWith(compareBy<Row> { if (it.lateDays > 0) 0 else 1 }.thenBy { address(it).trim().lowercase().ifBlank { "\uFFFF" } }.thenBy { it.f.clientName.lowercase() })
+
+    /** Lo que se cobra en la visita: lo que vence ya y el recargo. */
+    fun routeAmount(r: Row): Long = r.dueNow + r.feesDue
+
+    /** El enlace del mapa para una dirección (Google Maps; en Android abre la app de mapas). */
+    fun mapsUrl(address: String): String = "https://www.google.com/maps/search/?api=1&query=" + java.net.URLEncoder.encode(address.trim(), "UTF-8").replace("+", "%20")
+
+    // ---------------- Resumen del día para el dueño (90) ----------------
+
+    data class Daily(
+        val todayCount: Int, val todayAmount: Long, val lateCount: Int, val lateAmount: Long,
+        val yesterdayCount: Int, val yesterdayAmount: Long, val onlineToCheck: Int, val proofs: Int,
+    )
+
+    /** El correo del resumen. */
+    fun dailyText(d: Daily, business: String, day: LocalDate, sym: String): String = buildString {
+        append("📱 Fiados · ${DatePick.dayShort(day)}\n$business\n\n")
+        append("Vencen hoy: ${d.todayCount} · ${Money.whole(d.todayAmount, sym)}\n")
+        append("Atrasados: ${d.lateCount} · ${Money.whole(d.lateAmount, sym)}\n")
+        append("Cobrado ayer: ${Money.whole(d.yesterdayAmount, sym)} (${d.yesterdayCount} ${if (d.yesterdayCount == 1) "cobro" else "cobros"})\n")
+        append("Pagos en línea por revisar: ${d.onlineToCheck}\n")
+        append("Comprobantes de transferencia por aprobar: ${d.proofs}\n")
+    }
 
     // ---------------- Fechas de las cuotas ----------------
 
@@ -376,6 +584,18 @@ object Fiados {
     /** El motivo de la devolución de interés con que se rebaja la venta (así se reconoce en los reportes). */
     const val DISCOUNT_REASON = "Descuento por saldar antes"
 
+    /**
+     * "Pagar todo hoy" en la página del cliente (90): el enlace de pago lleva en su desglose la línea del descuento por saldar
+     * antes ("Descuento por saldar antes|-56300"); al pagarse se anota como el saldar de la tienda con ese descuento.
+     */
+    fun payoffDiscountOf(detail: String): Long = detail.lines().firstOrNull { it.startsWith("$DISCOUNT_REASON|") }
+        ?.substringAfter('|')?.toLongOrNull()?.let { -it }?.takeIf { it > 0 } ?: 0L
+
+    // El estado de un mensaje de cliente por WhatsApp (90).
+    const val MSG_NEW = "NUEVO"
+    const val MSG_SEEN = "VISTO"
+    const val MSG_ANSWERED = "RESPONDIDO"
+
     // ---------------- Pagar hoy en la página del cliente ----------------
 
     /** Lo que se paga hoy en línea: las cuotas que vencen ya (o la próxima), el recargo y el total. */
@@ -407,7 +627,7 @@ object Fiados {
 
     // ---------------- Cómo va (para las pantallas, la página del cliente y los recordatorios) ----------------
 
-    enum class Chip(val label: String) { OK("Al día"), TODAY("Vence hoy"), LATE("Atrasado"), PAID("Saldado"), CANCELLED("Anulado"), FEES("Debe recargo") }
+    enum class Chip(val label: String) { OK("Al día"), TODAY("Vence hoy"), LATE("Atrasado"), PAID("Saldado"), CANCELLED("Anulado"), FEES("Debe recargo"), RECOVERED("Recuperado") }
 
     /**
      * Un fiado con lo que debe la venta, sus abonos y cómo va hoy. [balance]: lo que le falta a la venta (la suma de las cuotas
@@ -443,6 +663,7 @@ object Fiados {
         val pendingProofs get() = proofs.filter { it.status == PROOF_PENDING }
         val chip: Chip get() = when {
             f.status == CANCELLED -> Chip.CANCELLED
+            f.status == RECOVERED -> Chip.RECOVERED
             f.status == PAID -> Chip.PAID
             lateDays > 0 -> Chip.LATE
             balance <= 0 && feesDue > 0 -> Chip.FEES
@@ -460,6 +681,7 @@ object Fiados {
     /** Lo que sale debajo del cliente en la tarjeta: "RD$1,250 cada viernes", "RD$2,800 hoy", "3 días · +RD$150 de recargo". */
     fun cardLine(r: Row, sym: String): String = when (r.chip) {
         Chip.CANCELLED -> "Anulado" + if (r.f.closeReason.isNotBlank()) " · ${r.f.closeReason}" else ""
+        Chip.RECOVERED -> "Equipo recuperado" + if (r.owed > 0) " · debe ${Money.whole(r.owed, sym)}" else ""
         Chip.PAID -> "Saldado" + (r.f.closedAt?.let { " el ${DatePick.dayMonth(Time.local(it).date)}" } ?: "")
         Chip.FEES -> "Pagó las cuotas · debe ${Money.whole(r.feesDue, sym)} de recargo"
         Chip.LATE -> "${r.lateDays} ${if (r.lateDays == 1) "día" else "días"}" + if (r.feesDue > 0) " · +${Money.whole(r.feesDue, sym)} de recargo" else ""
@@ -537,9 +759,11 @@ object Fiados {
     fun earlyOf(cfg: Config) = if (cfg.earlyDiscount) cfg.earlyPct else 0
 
     /** Los datos de arriba del contrato: cliente, equipo, precio, plan y atraso. */
-    fun contractFacts(clientName: String, doc: String, device: String, imei: String, plan: Plan, freq: String, lateFee: Long, grace: Int, rate: Double, sym: String): List<Pair<String, String>> = listOfNotNull(
+    fun contractFacts(clientName: String, doc: String, device: String, imei: String, plan: Plan, freq: String, lateFee: Long, grace: Int, rate: Double, sym: String,
+                      extras: List<String> = emptyList()): List<Pair<String, String>> = listOfNotNull(
         "Cliente" to (clientName + if (doc.isNotBlank()) " · Cédula $doc" else ""),
         "Equipo" to (device + if (imei.isNotBlank()) " · IMEI $imei" else ""),
+        ("También se lleva" to extras.joinToString(", ")).takeIf { extras.isNotEmpty() },
         "Precio" to ("${Money.whole(plan.price, sym)} · Inicial ${Money.whole(plan.down, sym)} · " + cuotasText(plan.cuotas, freq, sym)),
         ("Interés" to "${Debts.pct(rate)} de lo financiado (${Money.whole(plan.interest, sym)}) · Total a pagar ${Money.whole(plan.grand, sym)}").takeIf { plan.interest > 0 },
         ("Atraso" to "recargo de ${Money.whole(lateFee, sym)} por día" + if (grace > 0) " desde el día ${grace + 1}." else ".").takeIf { lateFee > 0 },
@@ -582,7 +806,7 @@ object Fiados {
     /** Hacer, reprogramar, perdonar recargo, anular y aprobar comprobantes: quien maneja los fiados. Cobrar: quien cobra abonos. */
     fun permissionFor(op: Op.FiadoOp): List<Permission> = when (op) {
         is Op.CollectFiado -> listOf(Permission.COLLECT)
-        is Op.LogFiado -> listOf(Permission.COLLECT, Permission.FIADOS)
+        is Op.LogFiado, is Op.SetClientMsg -> listOf(Permission.COLLECT, Permission.FIADOS)
         is Op.CancelFiado -> listOf(Permission.FIADOS)
         else -> listOf(Permission.FIADOS)
     }
@@ -605,13 +829,18 @@ object Fiados {
         is Op.SaveFiadoProof -> op
         is Op.DecideFiadoProof -> op.copy(user = name, deviceId = deviceId)
         is Op.SetFiadoPhotos -> op.copy(user = name)
+        is Op.RecoverFiado -> op.copy(user = name, deviceId = deviceId)
+        is Op.SetFiadoCollector -> op.copy(user = name)
+        is Op.RefundFiadoOverpay -> op.copy(user = name, deviceId = deviceId)
+        is Op.SaveClientMsg -> op
+        is Op.SetClientMsg -> op.copy(user = name)
     }
 
     /**
      * Lo que espera en la cola sin internet: el cobro de cuotas (sin recargo: el recargo es una venta; sin descuento: el
      * descuento es una nota de crédito) y anotar un mensaje.
      */
-    fun offline(op: Op.FiadoOp): Boolean = (op is Op.CollectFiado && op.fee == 0L && op.discount == 0L) || op is Op.LogFiado
+    fun offline(op: Op.FiadoOp): Boolean = (op is Op.CollectFiado && op.fee == 0L && op.discount == 0L) || op is Op.LogFiado || op is Op.SetClientMsg
 
     // ---------------- Historial ----------------
 

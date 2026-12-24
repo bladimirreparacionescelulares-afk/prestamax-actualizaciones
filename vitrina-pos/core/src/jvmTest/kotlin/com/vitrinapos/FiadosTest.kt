@@ -287,8 +287,8 @@ class FiadosTest {
         assertEquals(2, row.late.size)
         // Faltan 14 cuotas por vencer: 13 × 1,238 + 1,230 = RD$17,324 → × 1,800 ÷ 19,800 = RD$1,574.91.
         assertEquals(157_491, Fiados.interestLeft(row))
-        // Sin interés no hay nada que rebajar.
-        val id2 = r.createFiado(op(pid, Fiados.firstDue(today, Fiados.WEEKLY, 5), rate = 0.0).copy(serial = "356789012345679"))
+        // Sin interés no hay nada que rebajar. (El mismo cliente tiene un fiado 8 días atrasado: "No fiar" sin el permiso del dueño.)
+        val id2 = r.createFiado(op(pid, Fiados.firstDue(today, Fiados.WEEKLY, 5), rate = 0.0).copy(serial = "356789012345679", authorizedBy = "Bladimir"))
         assertEquals(0, Fiados.interestLeft(r.fiadoRow(id2)!!))
         r.close()
     }

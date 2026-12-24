@@ -251,9 +251,15 @@ object RowCodec {
             "price" to L, "down" to L, "downMethod" to S, "rate" to D, "interest" to L, "total" to L, "freq" to S, "freqDay" to L, "cuotas" to S, "planFrom" to L,
             "planAt" to L, "lateFee" to L, "graceDays" to L, "feesCarried" to L, "feesPaid" to L, "feesWaived" to L, "contract" to S, "signClient" to S,
             "signSeller" to S, "signedAt" to L, "status" to S, "closedAt" to L, "closeReason" to S, "lockProvider" to S, "lockDeviceId" to S, "lockState" to S,
-            "lockLog" to S, "events" to S, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
+            "lockLog" to S, "events" to S, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L,
+            // Mejoras (90): vendedor y comisión, cobrador, productos de más y el equipo recuperado.
+            "sellerId" to L, "sellerName" to S, "commissionPct" to D, "commission" to L, "collectorId" to L, "collectorName" to S, "extras" to S,
+            "recoverValue" to L, "recoverCond" to S),
         t("fiadoPay", "id" to L, "fiadoId" to L, "amount" to L, "fee" to L, "cuota" to L, "method" to S, "accountId" to L, "creditNumber" to L, "feeSaleId" to L,
-            "note" to S, "status" to S, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
+            "note" to S, "status" to S, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L,
+            "paymentId" to L, "overpay" to L, "overpayBackAt" to L, "overpayBack" to S),
+        // Mensajes de clientes por WhatsApp (90).
+        t("clientMsg", "id" to L, "clientId" to L, "fiadoId" to L, "phone" to S, "text" to S, "status" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
         t("fiadoProof", "id" to L, "fiadoId" to L, "amount" to L, "photo" to S, "note" to S, "status" to S, "payId" to L, "decidedBy" to S, "reason" to S,
             "branchId" to L, "createdAt" to L, "updatedAt" to L),
         t("yearClose", "id" to L, "year" to L, "closedAt" to L, "closedBy" to S, "reopenedAt" to L, "reopenedBy" to S, "note" to S, "createdAt" to L, "updatedAt" to L),

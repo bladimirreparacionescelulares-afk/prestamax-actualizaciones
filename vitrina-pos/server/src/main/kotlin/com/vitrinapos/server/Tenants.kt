@@ -89,6 +89,9 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
      */
     var onOpen: (Long, Repository) -> Unit = { _, _ -> }
 
+    /** El negocio de una base abierta (null si ya se cerró). */
+    fun idOf(r: Repository): Long? = synchronized(open) { open.entries.firstOrNull { it.value === r }?.key }
+
     /** La base del negocio (se crea la primera vez). */
     fun repo(businessId: Long): Repository {
         synchronized(open) { open[businessId]?.let { return it } }

@@ -88,6 +88,8 @@ fun main() {
         // Cobros automáticos que quedaron sin respuesta del banco: se pregunta cómo quedaron (nunca se cobran otra vez).
         runCatching { server.autoRenew.resolveUnsure() }.onFailure { log.error("Falló la revisión de cobros automáticos", it) }
         runCatching { server.memberAuto.resolveAll() }.onFailure { log.error("Falló la revisión de cobros de membresías", it) }
+        // WhatsApp automático (90): los recibos y "Recordar" que no salieron porque Meta estaba ocupado.
+        runCatching { server.whatsapp.runRetries() }.onFailure { log.error("Falló la fila de WhatsApp automático", it) }
     }, 1, 15, TimeUnit.MINUTES)
 
     val port = env("PORT")?.toIntOrNull() ?: 8080

@@ -93,3 +93,7 @@ UPDATE payment SET autoPayId = ?, updatedAt = ? WHERE id = ?;
 -- Renovaciones de una membresía que se cobra sola (las últimas primero).
 byAutoPay:
 SELECT * FROM payment WHERE autoPayId = ? ORDER BY id DESC LIMIT ?;
+
+-- Los cobros en línea que quedaron por devolver (Fiados 90: "Pagos de más por devolver").
+toRefund:
+SELECT * FROM payment WHERE status = 'TO_REFUND' ORDER BY createdAt;

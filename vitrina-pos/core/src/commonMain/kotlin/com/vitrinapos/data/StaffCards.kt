@@ -22,7 +22,11 @@ enum class AuthAction(val title: String, val perm: Permission?, val pinByDefault
     BELOW_COST("Vender por debajo del costo", null, false),
     DISCOUNT("Dar descuento", null, false),
     STOCK_LOSS("Registrar una merma grande", null, false),
-    WHOLESALE("Vender al por mayor", Permission.WHOLESALE, false);
+    WHOLESALE("Vender al por mayor", Permission.WHOLESALE, false),
+    /** Fiados de equipos (90): fiar a un cliente marcado "No fiar" o fuera de la regla de su tipo de equipo. */
+    FIADO_RULES("Fiar fuera de las reglas", null, false),
+    /** Fiados de equipos (90): perdonar lo que queda al recuperar un equipo. */
+    FIADO_FORGIVE("Perdonar lo que falta de un fiado", null, false);
 
     companion object {
         fun of(key: String): AuthAction? = entries.firstOrNull { it.name == key }

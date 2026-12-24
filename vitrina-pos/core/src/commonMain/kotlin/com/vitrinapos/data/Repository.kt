@@ -2837,20 +2837,24 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             throw RuleException("Una devolución de ${Money.format(estimate, rules.currencySymbol)} necesita un administrador")
         // Nota de crédito (E34) cuando la venta tiene comprobante electrónico.
         val original = db.fiscalQueries.docBySale(op.saleId).executeAsList().mainEcf()
-        if (fiadoKeepPaid && original != null && sale.balance < sale.total) throw RuleException("La venta del fiado tiene factura electrónica: al devolver el equipo se le devuelve lo pagado")
+        // Fiados (90): lo que se queda el negocio por el uso no se devuelve ni sale en la nota de crédito.
+        val keepCap = if (fiadoKeep >= 0) (sale.total - already - fiadoKeep).coerceAtLeast(0) else Long.MAX_VALUE
         var total = rows.sumOf { it.amount }
         if (original != null) {
-            val retItems = rows.map { it.item.copy(qty = it.line.qty) }
+            val base = (sale.total - already).coerceAtLeast(1)
+            // Con lo que se queda el negocio, cada línea va en la nota por su parte (todo menos lo que se queda).
+            val factor = if (fiadoKeep > 0) keepCap.toDouble() / base else 1.0
+            val retItems = rows.map { it.item.copy(qty = it.line.qty, price = if (factor < 1.0) Math.round(it.item.price * factor) else it.item.price) }
             val retGross = retItems.sumOf { LineInput(it.qty, it.price, it.taxable == 1L).amount }
             val disc = if (gross == 0L) 0 else (sale.discount * retGross.toDouble() / gross).roundToLong()
             val whole = rows.sumOf { it.line.qty } + prior.sumOf { it.qty } >= items.sumOf { it.qty } - 1e-9
-            val note = fiscal.issueCreditNote(sale, retItems, original, op.reason.trim(), now, discount = disc, code = if (whole && already == 0L) 1 else 3)
+            val note = fiscal.issueCreditNote(sale, retItems, original, op.reason.trim(), now, discount = disc, code = if (whole && already == 0L && factor >= 1.0) 1 else 3)
             fiscal.store(note, op.saleId, deviceId, now)
             total = note.total
         }
         total = total.coerceAtMost(sale.total - already).coerceAtLeast(0)
-        // Fiados de equipos: lo pagado se queda en el negocio (la devolución solo baja lo que faltaba por pagar).
-        if (fiadoKeepPaid) total = minOf(total, sale.balance)
+        // Fiados de equipos: lo que se queda el negocio (todo lo pagado o una parte) no se devuelve.
+        if (fiadoKeep >= 0) total = minOf(total, keepCap)
         if (rules.approvalAmount > 0 && total > rules.approvalAmount && op.authorizedBy.isBlank())
             throw RuleException("Una devolución de ${Money.format(total, rules.currencySymbol)} necesita un administrador")
         val tax = if (sale.total == 0L) 0 else (sale.tax * total.toDouble() / sale.total).roundToLong()
@@ -3308,7 +3312,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.ReturnSale, is Op.ChangeVoucherOut, is Op.ReceiveCreditPayment, is Op.PayPayable, is Op.PayPayroll, is Op.GiveAdvance, is Op.MarkCommissionPaid,
             is Op.PaySeverance, is Op.IssueDebitNote, is Op.IssuePurchaseEcf, is Op.ApplyCount -> at(now)
             is Op.VoidCreditPayment -> at(db.creditQueries.byNumber(op.number).executeAsList().firstOrNull()?.createdAt)
-            is Op.SaveFiado, is Op.CollectFiado, is Op.CancelFiado, is Op.DecideFiadoProof -> at(now)
+            is Op.SaveFiado, is Op.CollectFiado, is Op.CancelFiado, is Op.DecideFiadoProof, is Op.RecoverFiado, is Op.RefundFiadoOverpay -> at(now)
             is Op.CashMove -> at(deviceTime(op.at, now))
             is Op.SavePurchase -> at(op.docDate.takeIf { it > 0 })
             is Op.ReceiveGoods -> at(op.docDate.takeIf { it > 0 })
@@ -3515,6 +3519,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** Fiados de equipos (88): cambia con cada fiado, cobro o comprobante (las pantallas se vuelven a leer). */
     val fiadosVersion: StateFlow<Long> = db.fiadoQueries.version().asFlow().mapToOne(io).stateIn(scope, SharingStarted.Eagerly, db.fiadoQueries.version().executeAsOne())
+
+    /** Mensajes de clientes por WhatsApp (90): cambia cuando llega uno o se marca como visto o respondido. */
+    val clientMsgVersion: StateFlow<Long> = db.fiadoQueries.msgVersion().asFlow().mapToOne(io).stateIn(scope, SharingStarted.Eagerly, db.fiadoQueries.msgVersion().executeAsOne())
 
     val debtsVersion: StateFlow<Long> = db.debtQueries.version().asFlow().mapToOne(io).stateIn(scope, SharingStarted.Eagerly, db.debtQueries.version().executeAsOne())
 
@@ -4697,7 +4704,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         return if (r.asExtra) "extra" else "main"
     }
 
-    private fun newCode(): String = com.vitrinapos.labels.Codes.newInternalEan { db.productQueries.selectByCode(it).executeAsOneOrNull() != null }
+    internal fun newCode(): String = com.vitrinapos.labels.Codes.newInternalEan { db.productQueries.selectByCode(it).executeAsOneOrNull() != null }
 
     /** Guarda la orden (dentro de una transacción). Devuelve su id. */
     private fun saveRepairLocal(op: Op.SaveRepair, now: Long): Long {
@@ -5387,8 +5394,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     private var fiadoSaleOn = false
     /** La devolución de la venta de un fiado se hace al anular el fiado (desde Ventas no se puede). */
     private var fiadoReturnOn = false
-    /** Al anular el fiado, lo pagado se queda en el negocio: la devolución solo baja lo que se debía. */
-    private var fiadoKeepPaid = false
+    /** Al anular el fiado, lo que se queda el negocio por el uso (-1 = se devuelve todo lo que se devuelva). */
+    private var fiadoKeep = -1L
 
     /** El recargo pagado en línea (Pagar mi cuota): ya entró a "Tarjetas por depositar" al aprobarse el cobro. */
     private var fiadoOnline = false
@@ -5410,6 +5417,54 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
      * interés ("Financiamiento"), como cualquier devolución de una venta a crédito: rebaja Cuentas por cobrar (no sale dinero
      * de la caja) y, si la venta tiene comprobante electrónico, lleva su nota de crédito (E34) por ese monto. Devuelve lo rebajado.
      */
+    /**
+     * Fiados (90): baja lo que debe la venta del fiado en [amount] sin que entre ni salga dinero (equipo recuperado y lo que se
+     * perdona), como una devolución de la venta a crédito: primero de la línea del interés, después del equipo y de lo demás.
+     * Con comprobante electrónico lleva su nota de crédito (E34) por ese monto. Devuelve lo rebajado.
+     */
+    internal fun fiadoWriteDown(saleId: Long, amount: Long, reason: String, deviceId: String, user: String, now: Long, deviceFirst: Boolean = false): Long {
+        val sym = currentSettings().currencySymbol
+        val sale = db.saleQueries.selectById(saleId).executeAsOneOrNull()?.takeIf { it.status == SaleStatus.OK } ?: throw RuleException("La venta del fiado no existe")
+        if (amount <= 0) return 0
+        if (amount > sale.balance) throw RuleException("Pasa lo que debe (${Money.format(sale.balance, sym)})")
+        val items = db.saleQueries.itemsBySale(saleId).executeAsList()
+        val gross = items.sumOf { LineInput(it.qty, it.price, it.taxable == 1L).amount }
+        val ratio = if (gross == 0L) 0.0 else sale.total.toDouble() / gross
+        val prior = db.inventoryQueries.returnItemsBySale(saleId).executeAsList()
+        fun isFin(i: SaleItem) = i.productId == null && i.name.startsWith("Financiamiento")
+        val ordered = items.sortedBy { if (deviceFirst) (if (isFin(it)) 1 else 0) else (if (isFin(it)) 0 else 1) }
+        // Cuánto le toca a cada línea (lo que le queda de su valor, en orden).
+        var left = amount
+        val parts = ordered.mapNotNull { i ->
+            if (left <= 0) return@mapNotNull null
+            val value = Math.round(LineInput(i.qty, i.price, i.taxable == 1L).amount * ratio) - prior.filter { it.saleItemId == i.id }.sumOf { it.amount }
+            val take = minOf(left, value.coerceAtLeast(0))
+            if (take <= 0) return@mapNotNull null
+            left -= take
+            Triple(i, take, value + prior.filter { it.saleItemId == i.id }.sumOf { it.amount })
+        }
+        if (left > 0) throw RuleException("No queda tanto por rebajar en la venta del fiado")
+        var total = amount
+        val original = db.fiscalQueries.docBySale(saleId).executeAsList().mainEcf()
+        if (original != null) {
+            val note = fiscal.issueCreditNote(sale, parts.map { (i, take, full) -> i.copy(price = if (full > 0) Math.round(i.price * take.toDouble() / full) else 0) },
+                original, reason, now, discount = 0, code = 3)
+            fiscal.store(note, saleId, deviceId, now)
+            total = note.total.coerceIn(0, sale.balance)
+        }
+        db.saleQueries.setBalance(sale.balance - total, sale.id)
+        db.inventoryQueries.insertReturn(saleId, total, 0, 0, PaymentMethods.CREDIT, reason.take(200), deviceId, user, now, total)
+        val id = db.inventoryQueries.lastId().executeAsOne()
+        tagBranch("saleReturn", id)
+        var rest = total
+        parts.forEachIndexed { k, (i, take, _) ->
+            val a = if (k == parts.lastIndex) rest else minOf(rest, take)
+            rest -= a
+            db.inventoryQueries.insertReturnItem(id, i.id, null, i.name, 0.0, a, 0, "")
+        }
+        return total
+    }
+
     internal fun fiadoDiscount(saleId: Long, amount: Long, reason: String, deviceId: String, user: String, now: Long): Long {
         val sym = currentSettings().currencySymbol
         val sale = db.saleQueries.selectById(saleId).executeAsOneOrNull()?.takeIf { it.status == SaleStatus.OK } ?: throw RuleException("La venta del fiado no existe")
@@ -5438,9 +5493,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     internal fun fiadoCredit(op: Op.ReceiveCreditPayment, now: Long, bank: Boolean = true): Long = receivePaymentLocal(op, now, bank)
 
-    internal fun fiadoReturn(op: Op.ReturnSale, now: Long, keepPaid: Boolean): Long {
-        fiadoReturnOn = true; fiadoKeepPaid = keepPaid
-        try { return returnSaleLocal(op, now) } finally { fiadoReturnOn = false; fiadoKeepPaid = false }
+    /** [keep]: lo que se queda el negocio de lo pagado (null = nada). */
+    internal fun fiadoReturn(op: Op.ReturnSale, now: Long, keep: Long?): Long {
+        fiadoReturnOn = true; fiadoKeep = keep ?: -1L
+        try { return returnSaleLocal(op, now) } finally { fiadoReturnOn = false; fiadoKeep = -1L }
     }
 
     private fun receivePaymentLocal(op: Op.ReceiveCreditPayment, now: Long, bank: Boolean = true): Long {

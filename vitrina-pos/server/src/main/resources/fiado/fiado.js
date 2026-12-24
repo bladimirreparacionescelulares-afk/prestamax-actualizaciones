@@ -49,6 +49,7 @@
     else if (d.status === "ACTIVO" && d.nextText) card.appendChild(el("div", "next", d.nextText));
     else if (d.status === "SALDADO") card.appendChild(el("div", "next done", "Fiado saldado. ¡Gracias!"));
     else if (d.status === "ANULADO") card.appendChild(el("div", "next late", "Este fiado se anuló. Pregunta en el negocio."));
+    else if (d.status === "RECUPERADO") card.appendChild(el("div", "next late", "El equipo volvió al negocio. Pregunta en el negocio por lo que falta."));
     if (d.pending > 0) card.appendChild(el("div", "pend", "Tu comprobante de " + money(d.pending, sym) + " está esperando a que el negocio lo revise."));
     if (d.canPay) {
       // Con atraso: el desglose (las cuotas, el recargo y "A pagar hoy"); el botón cobra todo junto.
@@ -69,6 +70,22 @@
       };
       card.appendChild(pay);
       card.appendChild(el("div", "note", "Al pagar se anota solo en tus cuotas"));
+    }
+    if (d.canPayAll && d.allTotal > 0) {
+      // "Pagar todo hoy": lo que falta, el descuento por saldar antes (si el negocio lo tiene) y el total.
+      var all = el("div", "all");
+      all.appendChild(el("h4", null, "Pagar todo hoy"));
+      var l1 = el("div", "li"); l1.appendChild(el("span", null, "Lo que falta")); l1.appendChild(el("b", null, money(d.allOwed, sym))); all.appendChild(l1);
+      if (d.allDiscount > 0) { var l2 = el("div", "li off"); l2.appendChild(el("span", null, "Descuento por pagar antes")); l2.appendChild(el("b", null, "−" + money(d.allDiscount, sym))); all.appendChild(l2); }
+      var payAll = el("button", "btn g", "Pagar todo · " + money(d.allTotal, sym));
+      payAll.onclick = function () {
+        payAll.disabled = true; payAll.textContent = "Abriendo el pago…";
+        fetch(api + "/pagar?todo=1", { method: "POST" }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+          .then(function (res) { if (res.ok && res.j.url) location.href = res.j.url; else { alert(res.j.error || "No se pudo abrir el pago"); render(); } })
+          .catch(function () { alert("No hay conexión"); render(); });
+      };
+      all.appendChild(payAll);
+      card.appendChild(all);
     }
     if (d.transfer) {
       var tr = el("button", "link", "Pagué por transferencia · subir comprobante");
@@ -94,6 +111,10 @@
       more.onclick = function () { showAll = true; render(); }; panel.appendChild(more);
     }
     app.appendChild(panel);
+    if (d.statement) {
+      var stb = el("button", "link block", "📄 Estado de cuenta (para guardar o imprimir)");
+      stb.onclick = statement; app.appendChild(stb);
+    }
     if (d.whatsapp) {
       var wa = el("a", "wa", "¿Dudas? 💬 Escríbenos por WhatsApp");
       wa.href = "https://wa.me/" + d.whatsapp + "?text=" + encodeURIComponent("Hola, es sobre mi fiado " + d.code);
@@ -141,6 +162,40 @@
         }).catch(function () { err.textContent = "No hay conexión"; send.disabled = false; send.textContent = "Enviar comprobante"; });
     };
     document.body.appendChild(dim); document.body.appendChild(sh);
+  }
+
+  // El estado de cuenta: lo pagado, lo que falta, la próxima y cada pago. Se imprime o se guarda en PDF desde el navegador.
+  function statement() {
+    fetch(api + "/estado", { cache: "no-store" }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); }).then(function (res) {
+      if (!res.ok) { alert(res.j.error || "No se pudo abrir"); return; }
+      var st = res.j, sym = st.sym;
+      var dim = el("div", "dim"), sh = el("div", "sheet stmt");
+      function close() { dim.remove(); sh.remove(); document.body.classList.remove("printing"); }
+      dim.onclick = close;
+      sh.appendChild(el("div", "grip"));
+      var head = el("div", "sthead");
+      var t = el("div"); t.appendChild(el("h2", null, "Estado de cuenta")); t.appendChild(el("p", null, st.business + " · " + st.code + " · " + st.date));
+      head.appendChild(t); sh.appendChild(head);
+      sh.appendChild(el("p", "who", st.clientName + " · " + st.device));
+      var facts = el("div", "facts");
+      [["Pagado", money(st.paid, sym)], ["Falta", money(st.owed, sym)], ["Próxima", st.nextText || "—"]].forEach(function (f) {
+        var x = el("div"); x.appendChild(el("small", null, f[0])); x.appendChild(el("b", null, f[1])); facts.appendChild(x);
+      });
+      sh.appendChild(facts);
+      var tb = el("table"), hr = el("tr");
+      ["Fecha", "Detalle", "Monto"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+      tb.appendChild(hr);
+      st.lines.forEach(function (l) {
+        var r = el("tr"); r.appendChild(el("td", null, l.date)); r.appendChild(el("td", null, l.detail)); r.appendChild(el("td", l.amount < 0 ? "neg" : null, money(l.amount, sym)));
+        tb.appendChild(r);
+      });
+      sh.appendChild(tb);
+      var pr = el("button", "btn", "🖨️ Imprimir o guardar en PDF");
+      pr.onclick = function () { document.body.classList.add("printing"); window.print(); setTimeout(function () { document.body.classList.remove("printing"); }, 500); };
+      sh.appendChild(pr);
+      var cl = el("button", "link", "Cerrar"); cl.onclick = close; sh.appendChild(cl);
+      document.body.appendChild(dim); document.body.appendChild(sh);
+    }).catch(function () { alert("No hay conexión"); });
   }
 
   load(false);

@@ -156,7 +156,12 @@ class VitrinaServer(
     /** Set de pruebas de la certificación con la DGII. */
     val certTests by lazy { CertTestRunner(tenants) }
     /** Cobros en línea con tarjeta (Azul, CardNET y práctica). Al aprobarse la renovación de una membresía, se registra (Cobros 2 · Parte B). */
-    val pay by lazy { PayEngine(tenants).also { e -> e.onRenewalPaid = { repo, p, o -> memberAuto.onPaid(repo, p, o) } } }
+    val pay by lazy {
+        PayEngine(tenants).also { e ->
+            e.onRenewalPaid = { repo, p, o -> memberAuto.onPaid(repo, p, o) }
+            e.onFiadoPaid = { repo, p -> fiados.onlinePaid(repo, p) }
+        }
+    }
     /** Membresías que se cobran solas con la tarjeta que guardó el cliente (Cobros 2 · Parte B). */
     val memberAuto by lazy { MemberAutoPay(this) }
     /** Vitrina Pedidos: la página de cada negocio, las cuentas de los clientes, el directorio y "Tarjeta ahora". */
@@ -1095,6 +1100,10 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 if (op is Op.PayPayroll && !repeated) runCatching { s.sendPayslips(biz, repo, op) }
                 // Fiados de equipos: el recibo por correo al cliente (si está encendido y tiene correo) y por WhatsApp automático.
                 if (op is Op.CollectFiado && !repeated) (result as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull()?.let { id ->
+                    runCatching { s.fiados.receipt(biz, repo, id, user?.name ?: "Dueño") }.onFailure { log.warn("Fiados: no se envió el recibo {}", id, it) }
+                }
+                // Mejoras (90): al aprobar el comprobante de transferencia que subió el cliente, también su recibo.
+                if (op is Op.DecideFiadoProof && op.approve && !repeated) repo.db.fiadoQueries.proofById(op.proofId).executeAsOneOrNull()?.payId?.let { id ->
                     runCatching { s.fiados.receipt(biz, repo, id, user?.name ?: "Dueño") }.onFailure { log.warn("Fiados: no se envió el recibo {}", id, it) }
                 }
                 // Taller: al quedar lista la orden, "Equipo listo" por WhatsApp automático (si el cliente aceptó).
