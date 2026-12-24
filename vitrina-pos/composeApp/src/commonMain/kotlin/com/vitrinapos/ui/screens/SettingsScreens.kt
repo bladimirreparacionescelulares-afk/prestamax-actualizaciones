@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Category
@@ -170,6 +171,9 @@ fun MoreScreen() {
         if (s.modSpa) add(MoreItem(Icons.Rounded.Spa, "Masajes", "Agenda, paquetes, membresías y terapeutas", Screen.SpaHome))
         if (app.chargesOrders(s)) add(MoreItem(Icons.Rounded.ReceiptLong, "Por cobrar", "${app.repo.openOrders.collectAsState().value.count { it.branchId == app.repo.branchId }} pedidos esperando en la caja", Screen.OrdersToCharge))
         if (app.deliversOrders(s)) add(MoreItem(Icons.Rounded.Inventory2, "Por entregar", "Pedidos pagados para despachar", Screen.OrdersToDeliver))
+        // Fiados de equipos (88): con el módulo encendido o si ya hay fiados.
+        app.repo.fiadoConf.collectAsState().value
+        if (app.fiadosShown()) add(MoreItem(Icons.Rounded.PhoneAndroid, "Fiados de equipos", "Celulares en cuotas: cobrar, recordar y contratos", Screen.Fiados))
         add(MoreItem(Icons.Rounded.AccountBalanceWallet, "Cuentas por cobrar", "Ventas a crédito, deudas y préstamos", Screen.Receivables))
         add(MoreItem(Icons.Rounded.ReceiptLong, "Cuentas por pagar", "Compras a crédito, facturas de suplidores y gastos fijos", Screen.Payables))
         add(MoreItem(Icons.Rounded.CardGiftcard, "Tarjetas de regalo", "Lotes para vender o regalar, imprimir y canjear", Screen.GiftCards))
@@ -524,6 +528,8 @@ fun SettingsScreen(section: String? = null) {
                     if (show(com.vitrinapos.data.ModuleRow.QUOTES)) SwitchRow("Cotizaciones", "Presupuestos en PDF para clientes", d.modQuotes) { d = d.copy(modQuotes = it) }
                 }
                 if (show(com.vitrinapos.data.ModuleRow.LABELS)) SwitchRow("Etiquetas", "QR y precio para los productos", d.modLabels) { d = d.copy(modLabels = it) }
+                // Fiados de equipos (88): en las tiendas de celulares y los talleres (se guarda al tocarlo).
+                if (!closedType) FiadoModuleRow(d.businessType, extras, planModules)
                 // Pedidos a domicilio, envases, promociones, puntos y recetas: según el tipo de negocio (ver ExtraModules).
                 ExtraModuleRows(d, saved, closedType) { d = it }
                 if (bt != null && bt != com.vitrinapos.data.BusinessType.OTHER && !closedType) Text(

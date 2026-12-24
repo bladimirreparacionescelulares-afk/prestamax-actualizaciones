@@ -75,6 +75,7 @@ object HelpLinks {
         is Screen.CreditReceipt -> "7.3"
         Screen.Receivables -> "7.4"
         is Screen.DebtForm, is Screen.DebtDetail -> "7.6"
+        Screen.Fiados, is Screen.FiadoNew, is Screen.FiadoDetail, Screen.FiadoReports, Screen.FiadoSettings -> "9.11"
         Screen.LoyaltySettings -> "7.7"
         Screen.WholesaleSettings -> "2.17"
         Screen.StaffCardSettings, Screen.MiCarnet, Screen.Authorizations -> "1.10"

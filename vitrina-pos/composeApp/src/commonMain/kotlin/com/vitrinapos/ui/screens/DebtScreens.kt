@@ -67,6 +67,7 @@ import com.vitrinapos.data.Banks
 import com.vitrinapos.data.CreditStatus
 import com.vitrinapos.data.DatePick
 import com.vitrinapos.data.Debts
+import com.vitrinapos.data.fiadoRows
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.PayFrom
 import com.vitrinapos.data.PaymentMethods
@@ -228,13 +229,16 @@ private fun SegPills(options: List<Pair<String, String>>, selected: String, tagP
 
 // ================= Por cobrar =================
 
-private class ReceivablesData(val sales: List<Sale>, val debts: List<Debts.Row>, val credits: List<com.vitrinapos.db.CreditPayment>, val clients: Map<Long, Client>)
+private class ReceivablesData(val sales: List<Sale>, val debts: List<Debts.Row>, val credits: List<com.vitrinapos.db.CreditPayment>, val clients: Map<Long, Client>,
+    /** Fiados de equipos (88): los activos (su venta a crédito sale como el fiado, no como una venta suelta). */
+    val fiados: List<com.vitrinapos.data.Fiados.Row> = emptyList())
 
 /** Una tarjeta de la lista: una deuda sin venta, o las ventas a crédito de un cliente. */
 private class OweItem(
     val name: String, val kind: String?, val pill: String, val balance: Long, val total: Long, val lateDays: Long,
     /** La próxima fecha que le toca (para "Esta semana"). */
     val due: LocalDate?, val dueAmount: Long, val free: Boolean, val row: Debts.Row? = null, val clientId: Long? = null, val phone: String = "", val sales: Int = 0,
+    val fiado: com.vitrinapos.data.Fiados.Row? = null,
 )
 
 private enum class OweFilter(val label: String) { ALL("Todas"), LATE("Vencidas"), WEEK("Esta semana"), OK("Al día") }
@@ -252,7 +256,8 @@ fun ReceivablesScreen() {
     val canBusiness = app.can(Permission.SELL_CREDIT)
     val data by produceState<ReceivablesData?>(null, recent, payments, version, canPersonal, allClients) {
         value = ReceivablesData(app.repo.receivables(), app.repo.debtRows(if (canPersonal) null else false),
-            app.repo.creditPaymentsBetween(Time.startOfMonth(), Long.MAX_VALUE), allClients.associateBy { it.id })
+            app.repo.creditPaymentsBetween(Time.startOfMonth(), Long.MAX_VALUE), allClients.associateBy { it.id },
+            app.repo.fiadoRows().filter { it.active && it.f.saleId != null })
     }
     val loaded = data
     var tab by rememberSaveable { mutableIntStateOf(DebtPreview.tab ?: 0) }
@@ -261,6 +266,8 @@ fun ReceivablesScreen() {
     var adding by remember { mutableStateOf(DebtPreview.addOpen) }
     var paying by remember { mutableStateOf<Debts.Row?>(null) }
     var creditPay by remember { mutableStateOf<OweItem?>(null) }
+    var fiadoPay by remember { mutableStateOf<Long?>(null) }
+    fiadoPay?.let { id -> FiadoCollectSheet(id) { fiadoPay = null } }
     if (adding) AddDebtSheet(onDismiss = { adding = false; DebtPreview.addOpen = false }) { kind -> adding = false; DebtPreview.addOpen = false; app.open(Screen.DebtForm(kind)) }
     paying?.let { r -> DebtPayDialog(r) { paying = null } }
     creditPay?.let { it -> CreditPaymentDialog(it.clientId, it.name, null, it.balance) { n -> creditPay = null; if (n != null) app.open(Screen.CreditReceipt(n)) } }
@@ -275,7 +282,12 @@ fun ReceivablesScreen() {
             }
             val d = loaded ?: return@Column
             if (!canPersonal) tab = 0
-            val salesItems = d.sales.groupBy { it.clientId to it.clientName }.map { (k, list) ->
+            val fiadoSales = d.fiados.mapNotNull { it.f.saleId }.toSet()
+            val fiadoItems = d.fiados.filter { it.owed > 0 }.map { r ->
+                OweItem(r.f.clientName, null, "📱 Fiado ${r.code}", r.owed, r.planTotal + r.feesDue, r.lateDays.toLong(), r.next?.c?.due, r.next?.left ?: 0, false,
+                    clientId = r.f.clientId, phone = r.f.clientPhone, fiado = r)
+            }
+            val salesItems = d.sales.filter { it.id !in fiadoSales }.groupBy { it.clientId to it.clientName }.map { (k, list) ->
                 val late = list.maxOf { overdueDays(it) }
                 val nextSale = list.filter { it.dueAt != null }.minByOrNull { it.dueAt!! }
                 OweItem(k.second, null, if (list.size == 1) "Venta a crédito" else "${list.size} ventas a crédito", list.sumOf { it.balance }, list.sumOf { it.total }, late,
@@ -284,7 +296,7 @@ fun ReceivablesScreen() {
             }
             fun item(r: Debts.Row) = OweItem(r.d.clientName, r.d.kind, Debts.reasonLabel(r.d.kind, r.d.reason), r.d.balance, r.d.total, r.lateDays,
                 r.next?.c?.due, r.next?.left ?: 0, r.d.plan == Debts.FREE, row = r)
-            val biz = salesItems + d.debts.filter { !it.personal && it.open }.map(::item)
+            val biz = salesItems + fiadoItems + d.debts.filter { !it.personal && it.open }.map(::item)
             val mine = d.debts.filter { it.personal && it.open }.map(::item)
             val items = if (tab == 1) mine else biz
             val weekEnd = today.plus(kotlinx.datetime.DatePeriod(days = 7))
@@ -331,7 +343,7 @@ fun ReceivablesScreen() {
                         shown.chunked(cols).forEach { pair ->
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 pair.forEach { i -> OweCard(i, sym, today, wide, Modifier.weight(1f), onPay = {
-                                    if (i.row != null) paying = i.row else creditPay = i
+                                    if (i.fiado != null) fiadoPay = i.fiado.f.id else if (i.row != null) paying = i.row else creditPay = i
                                 }) }
                                 if (pair.size < cols) Spacer(Modifier.weight(1f))
                             }
@@ -359,7 +371,9 @@ private fun OweHero(d: ReceivablesData, personal: Boolean, sym: String, wide: Bo
     } else {
         val ds = debtSummary(d.debts.filter { !it.personal })
         owed = d.sales.sumOf { it.balance } + ds.owed
-        late = d.sales.filter { overdueDays(it) > 0 }.sumOf { it.balance } + ds.lateAmount
+        // Fiados de equipos: su venta vence con la última cuota; lo vencido es lo de sus cuotas atrasadas.
+        val fiadoSales = d.fiados.mapNotNull { it.f.saleId }.toSet()
+        late = d.sales.filter { it.id !in fiadoSales && overdueDays(it) > 0 }.sumOf { it.balance } + ds.lateAmount + d.fiados.filter { it.lateDays > 0 }.sumOf { it.owed }
         collected = d.credits.filter { it.status == CreditStatus.OK }.sumOf { it.amount } + ds.collectedMonth
         interest = ds.interestYear
     }
@@ -409,6 +423,7 @@ private fun OweCard(i: OweItem, sym: String, today: LocalDate, wide: Boolean, mo
         else -> MaterialTheme.colorScheme.primary to AppTheme.extra.okSoft
     }
     val open: (() -> Unit)? = when {
+        i.fiado != null -> ({ app.open(Screen.FiadoDetail(i.fiado.f.id)) })
         r != null -> ({ app.open(Screen.DebtDetail(r.d.id)) })
         i.clientId != null -> ({ app.open(Screen.ClientDetail(i.clientId)) })
         else -> null
@@ -437,7 +452,7 @@ private fun OweCard(i: OweItem, sym: String, today: LocalDate, wide: Boolean, mo
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             val (status, color) = when {
                 i.lateDays > 0 -> "⚠️ Vencida hace ${i.lateDays} ${if (i.lateDays == 1L) "día" else "días"}" to AppTheme.extra.danger
-                i.due != null && (r == null || r.d.plan != Debts.FREE) -> (if (r?.d?.plan == Debts.ON_DATE) "Paga todo: " else if (r == null) "Vence: " else "Próxima cuota: ") +
+                i.due != null && (r == null || r.d.plan != Debts.FREE) -> (if (r?.d?.plan == Debts.ON_DATE) "Paga todo: " else if (r == null && i.fiado == null) "Vence: " else "Próxima cuota: ") +
                     (if (i.due == today) "hoy" else DatePick.dayShort(i.due)) + " · " + Money.whole(i.dueAmount, sym) to MaterialTheme.colorScheme.primary
                 else -> (if (r == null) "Sin fecha de pago" else "Cuando pueda") to AppTheme.extra.muted
             }
@@ -446,7 +461,7 @@ private fun OweCard(i: OweItem, sym: String, today: LocalDate, wide: Boolean, mo
             CardChip("💵 Abono", "abono-${i.name}", canPay, onPay)
             Spacer(Modifier.width(6.dp))
             CardChip(if (wide) "💬 Recordar" else "💬", "recordar-${i.name}") {
-                if (r != null) remind(app, r) else remindText(app, i.name, i.phone, Debts.reminderText(i.name, app.settingsNow.businessName, i.balance, null, sym, false))
+                if (i.fiado != null) app.remindFiado(i.fiado) else if (r != null) remind(app, r) else remindText(app, i.name, i.phone, Debts.reminderText(i.name, app.settingsNow.businessName, i.balance, null, sym, false))
             }
         }
     }

@@ -162,6 +162,14 @@ sealed interface Screen {
     data class DebtForm(val kind: String, val clientId: Long? = null) : Screen
     /** La ficha de una deuda sin venta: lo que falta, sus cuotas, abonos, acuerdo firmado y "⋯ Más". */
     data class DebtDetail(val id: Long) : Screen
+    /** Fiados de equipos (88): el tablero del módulo. */
+    data object Fiados : Screen
+    /** Nuevo fiado en 4 pasos ([productId]: con ese equipo ya elegido). */
+    data class FiadoNew(val productId: Long? = null) : Screen
+    /** La ficha de un fiado: sus cuotas, cobrar, recordar, el contrato y el enlace de la página del cliente. */
+    data class FiadoDetail(val id: Long) : Screen
+    data object FiadoReports : Screen
+    data object FiadoSettings : Screen
     /** Pagar el plan de la nube (2.8). */
     data object PayPlan : Screen
     /** Mi plan (1.70): plan, días, uso, lo que incluye y pagos. */
@@ -588,6 +596,9 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         graph.cloud?.plan?.value?.let { p ->
             val key = when (screen) {
                 Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail, is Screen.RepairDeliver, is Screen.RepairDeliverMany, Screen.RepairStatuses, Screen.WorkshopReport -> "taller"
+                // Fiados de equipos (88): hacer uno nuevo, con el módulo en el plan; lo que ya se fió se sigue viendo y cobrando.
+                is Screen.FiadoNew -> com.vitrinapos.data.PlanModules.FIADOS
+                Screen.Fiados, is Screen.FiadoDetail, Screen.FiadoReports, Screen.FiadoSettings -> if (repo.fiadosVersion.value > 0) null else com.vitrinapos.data.PlanModules.FIADOS
                 Screen.Quotes, is Screen.QuoteEditor -> "cotizaciones"
                 Screen.Labels, Screen.LabelDesigner, Screen.LabelPrinter -> "etiquetas"
                 is Screen.ProductUnits, Screen.ImeiSearch -> "imei"
@@ -622,6 +633,9 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         val s = repo.settings.value
         return when (screen) {
             Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail, is Screen.RepairDeliver, is Screen.RepairDeliverMany, Screen.RepairStatuses, Screen.WorkshopReport -> s.modTaller
+            is Screen.FiadoNew -> repo.fiadoConf.value.on
+            Screen.Fiados, is Screen.FiadoDetail, Screen.FiadoReports -> repo.fiadoConf.value.on || repo.fiadosVersion.value > 0
+            Screen.FiadoSettings -> true
             Screen.Quotes, is Screen.QuoteEditor -> s.modQuotes
             Screen.Labels, Screen.LabelDesigner, Screen.LabelPrinter -> s.modLabels
             is Screen.ProductUnits, Screen.ImeiSearch -> s.modImei
@@ -2020,6 +2034,11 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         // Deudas sin venta: la personal, solo con su permiso; la del negocio, quien vende a crédito (anotarla) o cobra (verla).
         is Screen.DebtForm -> if (screen.kind == com.vitrinapos.data.Debts.PERSONAL) listOf(Permission.PERSONAL_DEBTS) else listOf(Permission.SELL_CREDIT)
         is Screen.DebtDetail -> listOf(Permission.COLLECT, Permission.SALES_HISTORY, Permission.PERSONAL_DEBTS)
+        // Fiados de equipos (88): verlos y cobrar, quien cobra abonos o los maneja; hacer uno, quien los maneja.
+        Screen.Fiados, is Screen.FiadoDetail -> listOf(Permission.FIADOS, Permission.COLLECT)
+        is Screen.FiadoNew -> listOf(Permission.FIADOS)
+        Screen.FiadoReports -> listOf(Permission.FIADOS, Permission.REPORTS)
+        Screen.FiadoSettings -> listOf(Permission.SETTINGS)
         Screen.PayPlan, Screen.SpaSetup, Screen.MyPlan -> listOf(Permission.SETTINGS)
         Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> listOf(Permission.REPORTS)
         Screen.Expiry -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)

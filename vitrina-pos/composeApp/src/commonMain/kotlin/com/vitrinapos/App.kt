@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Store
 import androidx.compose.material.icons.rounded.DeliveryDining
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
@@ -121,6 +122,8 @@ private val sideItems = listOf(
     NavItem(Screen.Deliveries, "A domicilio", Icons.Rounded.DeliveryDining),
     NavItem(Screen.Catalog, "Catálogo", Icons.Rounded.GridView),
     NavItem(Screen.Taller, "Taller", Icons.Rounded.Build),
+    // Fiados de equipos (88): con el módulo encendido (o si ya hay fiados).
+    NavItem(Screen.Fiados, "Fiados de equipos", Icons.Rounded.PhoneAndroid),
     NavItem(Screen.Clients, "Clientes", Icons.Rounded.People),
     NavItem(Screen.Quotes, "Cotizaciones", Icons.Rounded.Description),
     NavItem(Screen.Suppliers, "Proveedores", Icons.Rounded.LocalShipping),
@@ -145,7 +148,7 @@ private val sideItems = listOf(
 )
 
 /** Pantallas que ocupan todo el alto (sin barra de pestañas). */
-private fun Screen.isTab() = this is Screen.Home || this is Screen.Catalog || this is Screen.Pos || this is Screen.Taller || this is Screen.More ||
+private fun Screen.isTab() = this is Screen.Home || this is Screen.Catalog || this is Screen.Pos || this is Screen.Taller || this is Screen.More || this is Screen.Fiados ||
     this is Screen.OrdersToCharge || this is Screen.OrdersToDeliver ||
     this is Screen.WashHome || this is Screen.WashBoard || this is Screen.SpaHome || this is Screen.Agenda ||
     this is Screen.PharmaHome || this is Screen.Insurance || this is Screen.Expiry
@@ -294,6 +297,9 @@ private fun MainShell(app: AppState) {
     LaunchedEffect(app.user?.id) { kotlinx.coroutines.delay(3_000); app.cleanDuplicateCategories() }
     // Taller en la nube: la llave de los enlaces de las órdenes (WhatsApp y QR del recibo) se pide una vez si falta.
     LaunchedEffect(app.graph.cloud, mods.modTaller, mods.repairOnline) { app.ensureRepairKey() }
+    // Fiados de equipos: la página del cliente usa la misma llave de los enlaces.
+    val fiadoConf by app.repo.fiadoConf.collectAsState()
+    LaunchedEffect(app.graph.cloud, fiadoConf.on) { app.ensureFiadoKey() }
     if (app.workspace == com.vitrinapos.ui.Workspace.CARWASH) {
         LaunchedEffect(Unit) { app.watchWashOpen() }
         LaunchedEffect(app.graph.cloud) { app.loadBookingBase() }
@@ -566,6 +572,11 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.Receivables -> ReceivablesScreen()
         is Screen.DebtForm -> com.vitrinapos.ui.screens.DebtFormScreen(screen.kind, screen.clientId)
         is Screen.DebtDetail -> com.vitrinapos.ui.screens.DebtDetailScreen(screen.id)
+        Screen.Fiados -> com.vitrinapos.ui.screens.FiadosScreen()
+        is Screen.FiadoNew -> com.vitrinapos.ui.screens.FiadoNewScreen(screen.productId)
+        is Screen.FiadoDetail -> com.vitrinapos.ui.screens.FiadoDetailScreen(screen.id)
+        Screen.FiadoReports -> com.vitrinapos.ui.screens.FiadoReportsScreen()
+        Screen.FiadoSettings -> com.vitrinapos.ui.screens.FiadoSettingsScreen()
         Screen.PayPlan -> com.vitrinapos.ui.screens.PayPlanScreen()
         Screen.MyPlan -> com.vitrinapos.ui.screens.MyPlanScreen()
         Screen.Insurance -> com.vitrinapos.ui.screens.InsuranceScreen()
@@ -738,6 +749,7 @@ private fun SideBar(app: AppState) {
                 }
                 Spacer(Modifier.height(6.dp))
             }
+            app.repo.fiadoConf.collectAsState().value // el menú se vuelve a dibujar al encender o apagar Fiados de equipos
             sideItems.filter { (s.modTaller || it.screen != Screen.Taller) && (s.modQuotes || it.screen != Screen.Quotes) && (s.modLabels || it.screen != Screen.Labels) &&
                 (it.screen != Screen.OrdersToCharge || app.chargesOrders(s)) && (it.screen != Screen.OrdersToDeliver || app.deliversOrders(s)) &&
                 (it.screen != Screen.Deliveries || s.modDelivery) && !hiddenFor(s.businessType, it.screen) && app.allows(it.screen) }
