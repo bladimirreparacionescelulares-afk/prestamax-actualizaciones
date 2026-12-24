@@ -50,6 +50,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.data.deviceName
 import com.vitrinapos.data.Permission
 import com.vitrinapos.data.RepairInfo
 import com.vitrinapos.data.RepairMessages
@@ -299,6 +300,21 @@ fun ReadyWhatsAppDialog(r: RepairOrder, onDismiss: () -> Unit) {
     val text = RepairMessages.ready(s, r, link, RepairInfo.linesTotal(r, allLines))
     val number = whatsappNumber(r.clientPhone, s.whatsappCountry)
     val green = Color(0xFF1FA45B)
+    // WhatsApp automático: si el cliente aceptó y "Equipo listo" está aprobado y encendido, la nube ya se lo avisa sola.
+    val clients by app.repo.clients.collectAsState()
+    val waConf by app.repo.waConf.collectAsState()
+    val client = r.clientId?.let { id -> clients.firstOrNull { it.id == id } }
+    if (app.graph.cloud != null && com.vitrinapos.data.WhatsAppAuto.willSend(waConf, com.vitrinapos.data.WhatsAppAuto.Tpl.REPAIR_READY,
+            client?.copy(phone = r.clientPhone.ifBlank { client.phone }), s.whatsappCountry)) {
+        AppAlertDialog(
+            onDismissRequest = onDismiss,
+            modifier = Modifier.testTag("listo-whatsapp-automatico"),
+            title = { Text("✅ Listo para entregar", fontWeight = FontWeight.ExtraBold, fontSize = 21.sp) },
+            text = { Text("💬 A ${r.clientName.trim()} le llega solo por WhatsApp automático que su ${r.deviceName} está listo.", fontSize = 14.sp, lineHeight = 20.sp) },
+            confirmButton = { EnterButton(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = green, contentColor = Color.White), shape = RoundedCornerShape(12.dp)) { Text("Listo", fontWeight = FontWeight.Bold) } },
+        )
+        return
+    }
     AppAlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("listo-whatsapp"),

@@ -101,6 +101,8 @@ data class FiadoDraft(
     val price: Long? = null, val down: Long? = null, val downMethod: String = PaymentMethods.CASH,
     val freq: String = Fiados.WEEKLY, val day: Int = 5, val count: Int = 12, val rate: String = "10", val lateFee: Long = 5_000, val grace: Int = 1,
     val first: String = "", val signClient: String = "", val signSeller: String = "",
+    /** WhatsApp automático: "Acepta recibir avisos por WhatsApp" (queda en el cliente). */
+    val waOptIn: Boolean = false,
 )
 
 /** Para las capturas y las pruebas: el paso en que abre y lo que trae escrito. */
@@ -148,7 +150,7 @@ fun FiadoNewScreen(productId: Long? = null) {
         scope.launch {
             runCatching {
                 app.repo.createFiado(Op.SaveFiado(
-                    Op.FiadoClient(d.clientId, d.name.trim(), d.phone.trim(), d.email.trim(), d.doc.trim(), d.refName.trim(), d.refPhone.trim(), d.front, d.back, d.face),
+                    Op.FiadoClient(d.clientId, d.name.trim(), d.phone.trim(), d.email.trim(), d.doc.trim(), d.refName.trim(), d.refPhone.trim(), d.front, d.back, d.face, waOptIn = d.waOptIn),
                     d.productId!!, d.serial.trim(), d.price ?: 0, d.down ?: 0, d.downMethod, rate = rate, count = d.count, freq = d.freq, freqDay = d.day,
                     first = DatePick.parse(d.first)!!.toString(), lateFee = d.lateFee, graceDays = d.grace, contract = contract, signClient = d.signClient, signSeller = d.signSeller,
                 ))
@@ -281,9 +283,11 @@ private fun ClientStep(d: FiadoDraft, onChange: (FiadoDraft) -> Unit) {
             OutlinedButton(onClick = { picking = true }, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(56.dp).padding(top = 6.dp)) { Text("👥 Elegir") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextInput(d.phone, { onChange(d.copy(phone = it)) }, "Teléfono", Modifier.weight(1f).testTag("fiado-telefono"), keyboard = KeyboardType.Phone)
+            TextInput(d.phone, { onChange(d.copy(phone = it)) }, "Teléfono (WhatsApp)", Modifier.weight(1f).testTag("fiado-telefono"), keyboard = KeyboardType.Phone)
             TextInput(d.doc, { onChange(d.copy(doc = it)) }, "Cédula", Modifier.weight(1f).testTag("fiado-cedula"), keyboard = KeyboardType.Number)
         }
+        // WhatsApp automático: solo a quien acepta le llegan los avisos solos (queda en el cliente, con la fecha).
+        WaOptInBox(d.waOptIn) { onChange(d.copy(waOptIn = it)) }
         TextInput(d.email, { onChange(d.copy(email = it.trim())) }, "Correo (para los recordatorios y el recibo)", keyboard = KeyboardType.Email)
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).border(1.5.dp, Color(0xFFC5CFCB), RoundedCornerShape(16.dp)).padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -299,7 +303,8 @@ private fun ClientStep(d: FiadoDraft, onChange: (FiadoDraft) -> Unit) {
     }
     if (picking) com.vitrinapos.ui.components.ClientPickerDialog(clients.filter { it.archived == 0L }, onPick = { c ->
         picking = false
-        if (c != null) onChange(d.copy(clientId = c.id, name = c.name, phone = c.phone.ifBlank { d.phone }, email = c.email.ifBlank { d.email }, doc = c.docId.ifBlank { d.doc }))
+        if (c != null) onChange(d.copy(clientId = c.id, name = c.name, phone = c.phone.ifBlank { d.phone }, email = c.email.ifBlank { d.email }, doc = c.docId.ifBlank { d.doc },
+            waOptIn = c.waOptIn == 1L))
     }, onNew = { picking = false }, onDismiss = { picking = false })
 }
 

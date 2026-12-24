@@ -11,7 +11,7 @@ import com.vitrinapos.data.Repository
 import com.vitrinapos.data.RuleException
 import com.vitrinapos.data.Time
 import com.vitrinapos.data.fiadoConfNow
-import com.vitrinapos.data.fiadoRemindersToday
+import com.vitrinapos.data.fiadoRemindersDue
 import com.vitrinapos.data.fiadoRowSync
 import com.vitrinapos.net.ErrorBody
 import com.vitrinapos.net.Message
@@ -247,9 +247,12 @@ class FiadoCloud(private val s: VitrinaServer) {
             if (runCatching { s.control.setting(key) }.getOrNull() == day) continue
             runCatching {
                 s.tenants.use(id) { repo ->
-                    if (!hourDue(repo.fiadoConfNow().cfg.remindHour, local.hour)) return@use
-                    sent += remindOne(id, repo, now)
-                    s.control.setSetting(key, day)
+                    val hour = repo.fiadoConfNow().cfg.remindHour
+                    if (!hourDue(hour, local.hour)) return@use
+                    val (n, retry) = remind(id, repo, now)
+                    sent += n
+                    // Si Meta estaba ocupado (WhatsApp automático), se vuelve a probar la hora siguiente mientras quede tiempo.
+                    if (!retry || !hourDue(hour, local.hour + 1)) s.control.setSetting(key, day)
                 }
             }.onFailure { log.error("Falló los recordatorios de fiados del negocio {}", id, it) }
         }
@@ -257,30 +260,51 @@ class FiadoCloud(private val s: VitrinaServer) {
         return sent
     }
 
-    fun remindOne(biz: Long, repo: Repository, now: Long = System.currentTimeMillis()): Int {
+    fun remindOne(biz: Long, repo: Repository, now: Long = System.currentTimeMillis()): Int = remind(biz, repo, now).first
+
+    /**
+     * Los recordatorios de hoy de un negocio: por WhatsApp automático (si está conectado, la plantilla aprobada y encendida, y
+     * el cliente aceptó) y por correo (si tiene correo). Cada canal se anota en el fiado y no se repite el mismo día.
+     * Devuelve cuántos salieron y si Meta pidió probar más tarde.
+     */
+    fun remind(biz: Long, repo: Repository, now: Long = System.currentTimeMillis()): Pair<Int, Boolean> {
         val st = repo.currentSettings()
-        if (!repo.fiadoConfNow().on && repo.db.fiadoQueries.active().executeAsList().isEmpty()) return 0
+        if (!repo.fiadoConfNow().on && repo.db.fiadoQueries.active().executeAsList().isEmpty()) return 0 to false
         val name = st.businessName.ifBlank { s.control.business(biz)?.name.orEmpty() }
+        val today = Time.local(now).date
+        val wa = repo.waConfNow().on
         var sent = 0
-        for ((r, kind) in repo.fiadoRemindersToday(Time.local(now).date)) {
+        var retry = false
+        for ((r, kind) in repo.fiadoRemindersDue(today)) {
+            val tag = Fiados.remindTag(kind)
+            val link = link(biz, st, r.f.number)
+            if (wa && !Fiados.remindedOn(r.f.events, today, tag, Fiados.EV_WHATSAPP)) {
+                val res = runCatching { s.whatsapp.fiadoReminder(biz, repo, r, link, "Recordatorios", tag).first }.onFailure { log.warn("WhatsApp: falló el recordatorio de {}", r.code, it) }.getOrNull()
+                when (res?.result) { WhatsAppCloud.Result.SENT -> sent++; WhatsAppCloud.Result.RETRY -> retry = true; else -> {} }
+            }
+            if (Fiados.remindedOn(r.f.events, today, tag)) continue
             val to = r.f.clientEmail.takeIf { it.contains('@') } ?: continue
-            val text = Fiados.reminderText(kind, r, name, st.currencySymbol, link(biz, st, r.f.number))
+            val text = Fiados.reminderText(kind, r, name, st.currencySymbol, link)
             if (!s.mailer.send(to, Fiados.reminderSubject(kind, name), text)) continue
             sent++
-            repo.applyLocal(Op.LogFiado(r.f.id, Fiados.EV_EMAIL, "[${Fiados.remindTag(kind)}] " + Fiados.reminderSubject(kind, name).substringAfter(" · ")),
+            repo.applyLocal(Op.LogFiado(r.f.id, Fiados.EV_EMAIL, "[$tag] " + Fiados.reminderSubject(kind, name).substringAfter(" · ")),
                 "Recordatorios", "Nube", MAIN_BRANCH)
         }
-        return sent
+        return sent to retry
     }
 
-    /** Recibo por correo al cobrar (si está encendido y el cliente tiene correo). */
-    fun receipt(biz: Long, repo: Repository, payId: Long) {
+    /**
+     * El recibo al cobrar: por correo (si está encendido y el cliente tiene correo) y por WhatsApp automático (si está
+     * conectado, "Recibo de pago" aprobado y encendido, y el cliente aceptó).
+     */
+    fun receipt(biz: Long, repo: Repository, payId: Long, who: String = "Recibos") {
         val st = repo.currentSettings()
-        if (!repo.fiadoConfNow().cfg.receiptMail) return
         val p = repo.db.fiadoQueries.payById(payId).executeAsOneOrNull() ?: return
         val f = repo.db.fiadoQueries.byId(p.fiadoId).executeAsOneOrNull() ?: return
-        val to = f.clientEmail.takeIf { it.contains('@') } ?: return
         val r = repo.fiadoRowSync(f)
+        runCatching { s.whatsapp.fiadoReceipt(biz, repo, r, p.amount, r.owed, who) }.onFailure { log.warn("WhatsApp: falló el recibo {}", payId, it) }
+        if (!repo.fiadoConfNow().cfg.receiptMail) return
+        val to = f.clientEmail.takeIf { it.contains('@') } ?: return
         val name = st.businessName.ifBlank { s.control.business(biz)?.name.orEmpty() }
         val text = Fiados.receiptText(r, name, p.amount, p.fee, p.createdAt, p.creditNumber, st.currencySymbol, r.owed) +
             link(biz, st, f.number).takeIf { it.isNotBlank() }?.let { "\n\nTus cuotas: $it" }.orEmpty()

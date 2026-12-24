@@ -72,6 +72,8 @@ fun main() {
     jobs.add("compactar", heavy = true) { server.compactAll() }
     // Modo ponchador (60): las fotos de las marcas se guardan 90 días y después se borran solas.
     jobs.add("fotos-ponchador") { server.purgePunchPhotosAll() }
+    // WhatsApp automático: el registro de los mensajes se guarda unos 13 meses.
+    jobs.add("whatsapp") { control.waPurge(java.sql.Timestamp(System.currentTimeMillis() - 400L * 86_400_000L)) }
     val scheduler = jobs.start(firstDelayMinutes = 2, periodMinutes = 10)
     // Fiados de equipos (88): los recordatorios por correo (1 día antes, el día y los atrasos) salen a la hora que eligió cada
     // negocio (9:00 a. m. de entrada). Se revisa cada hora, a los 5 minutos; mismo hilo que las tareas de la noche (no se cruzan).

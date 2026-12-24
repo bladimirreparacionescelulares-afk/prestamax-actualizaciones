@@ -119,6 +119,7 @@ fecha = Diciembre 2026
 - 9.9-masajes-paquetes-y-membresias.md
 - 9.10-reservas-en-linea.md
 - 9.11-fiados-de-equipos.md
+- 9.12-whatsapp-automatico.md
 
 10 | #16201d | Sin internet, copias y seguridad | qué hacer si…
 - 10.1-trabajar-sin-internet.md

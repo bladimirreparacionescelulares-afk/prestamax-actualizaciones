@@ -78,6 +78,7 @@ object HelpLinks {
         Screen.Fiados, is Screen.FiadoNew, is Screen.FiadoDetail, Screen.FiadoReports, Screen.FiadoSettings -> "9.11"
         Screen.LoyaltySettings -> "7.7"
         Screen.WholesaleSettings -> "2.17"
+        Screen.WhatsAppSettings -> "9.12"
         Screen.StaffCardSettings, Screen.MiCarnet, Screen.Authorizations -> "1.10"
         Screen.PayPlan, Screen.MyPlan -> "1.11"
         Screen.ScaleLabels -> "5.2"

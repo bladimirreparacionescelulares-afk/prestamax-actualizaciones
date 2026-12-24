@@ -111,6 +111,8 @@ sealed class Op {
         val consentAt: Long? = null,
         /** Venta al por mayor (85): "Cliente por mayor" (null = no se cambia). */
         val wholesale: Boolean? = null,
+        /** WhatsApp automático (89): "Acepta recibir avisos por WhatsApp" (null = no se cambia; se manda solo si cambió). */
+        val waOptIn: Boolean? = null,
     ) : Op()
 
     @Serializable @SerialName("clientDel")
@@ -1509,6 +1511,8 @@ sealed class Op {
     data class FiadoClient(
         val clientId: Long? = null, val name: String, val phone: String = "", val email: String = "", val doc: String = "",
         val refName: String = "", val refPhone: String = "", val photoFront: String = "", val photoBack: String = "", val photoFace: String = "",
+        /** WhatsApp automático (89): "Acepta recibir avisos por WhatsApp" (null = no se cambia). */
+        val waOptIn: Boolean? = null,
     )
 
     /**

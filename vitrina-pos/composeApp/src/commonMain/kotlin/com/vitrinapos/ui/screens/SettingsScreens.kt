@@ -658,7 +658,7 @@ fun SettingsScreen(section: String? = null) {
                     if (q.isBlank()) {
                         if (admin) SettingsBusinessCard { app.open(Screen.SettingsSection("negocio")) }
                         SettingsPlanCard()
-                        SETTINGS_GROUPS.forEach { group ->
+                        SETTINGS_GROUPS_SHOWN.forEach { group ->
                             val rows = visible.filter { it.group == group && it.key != "negocio" && it.key != "plan" }
                             if (rows.isNotEmpty()) {
                                 Text(group.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted, letterSpacing = 0.6.sp,

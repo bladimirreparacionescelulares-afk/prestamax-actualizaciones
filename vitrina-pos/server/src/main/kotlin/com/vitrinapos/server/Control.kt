@@ -202,6 +202,37 @@ class ControlStore(
         uOwn("DELETE FROM catalogo_vista WHERE dia < ?", before)
     }
 
+    // ---------- WhatsApp automático (V23) ----------
+
+    /** Un mensaje que salió (o que Meta no aceptó): sin su texto ni el teléfono completo. Devuelve su id. */
+    fun waLog(business: Long, wamid: String?, template: String, toLast4: String, fiadoId: Long?, who: String, status: String, detail: String = ""): Long =
+        q("INSERT INTO whatsapp_envio(negocio_id, wamid, plantilla, para, fiado_id, quien, estado, detalle) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            business, wamid?.take(200), template.take(60), toLast4.takeLast(4), fiadoId, who.take(80), status.take(20), detail.take(300)) { it.getLong(1) }.first()
+
+    data class WaSend(val id: Long, val business: Long, val template: String, val fiadoId: Long?, val status: String)
+
+    /** Un mensaje de este negocio por el número que le dio Meta (null si no es suyo). */
+    fun waFind(business: Long, wamid: String): WaSend? =
+        q("SELECT id, negocio_id, plantilla, fiado_id, estado FROM whatsapp_envio WHERE wamid = ? AND negocio_id = ?", wamid, business) {
+            WaSend(it.getLong(1), it.getLong(2), it.getString(3), (it.getObject(4) as? Number)?.toLong(), it.getString(5))
+        }.firstOrNull()
+
+    /** Lo que avisa Meta de un mensaje (entregado, leído, no llegó). */
+    fun waSetStatus(id: Long, status: String, detail: String) {
+        uOwn("UPDATE whatsapp_envio SET estado = ?, detalle = CASE WHEN ? = '' THEN detalle ELSE ? END, cambiado = now() WHERE id = ?", status.take(20), detail.take(300), detail.take(300), id)
+    }
+
+    /** Los mensajes que Meta aceptó desde [from] (para "Este mes: N mensajes"). */
+    fun waCount(business: Long, from: Timestamp): Int =
+        q("SELECT COUNT(*) FROM whatsapp_envio WHERE negocio_id = ? AND creado >= ? AND wamid IS NOT NULL", business, from) { it.getInt(1) }.first()
+
+    /** Los últimos envíos de un negocio (para las pruebas y el diagnóstico). */
+    fun waSends(business: Long, limit: Int = 50): List<Pair<String, String>> =
+        q("SELECT plantilla, estado FROM whatsapp_envio WHERE negocio_id = ? ORDER BY id DESC LIMIT ?", business, limit) { it.getString(1) to it.getString(2) }
+
+    /** Se guardan unos 13 meses. */
+    fun waPurge(before: Timestamp) { uOwn("DELETE FROM whatsapp_envio WHERE creado < ?", before) }
+
     // ---------- Planes ----------
 
     fun plans(): List<PlanInfo> = cached("planes") { loadPlans() }
@@ -710,7 +741,7 @@ class ControlStore(
         q("SELECT accion, detalle, creado FROM admin_actividad ORDER BY id DESC LIMIT ?", limit) { Triple(it.getString(1), it.getString(2), it.getTimestamp(3).time) }
 
     companion object {
-        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql", 15 to "V15__version_minima.sql", 16 to "V16__renovacion_automatica.sql", 17 to "V17__catalogo_vitrina.sql", 18 to "V18__modulos_nuevos.sql", 19 to "V19__clientes_pedidos.sql", 20 to "V20__tienda_fase3.sql", 21 to "V21__temporadas.sql", 22 to "V22__catalogo_estadisticas.sql")
+        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql", 15 to "V15__version_minima.sql", 16 to "V16__renovacion_automatica.sql", 17 to "V17__catalogo_vitrina.sql", 18 to "V18__modulos_nuevos.sql", 19 to "V19__clientes_pedidos.sql", 20 to "V20__tienda_fase3.sql", 21 to "V21__temporadas.sql", 22 to "V22__catalogo_estadisticas.sql", 23 to "V23__whatsapp.sql")
         /** Cuánto se guardan en memoria el equipo, el plan y la suscripción (2.7d). */
         const val CACHE_MS = 30_000L
     }

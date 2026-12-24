@@ -1229,6 +1229,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             op.birthday?.let { db.clientQueries.setBirthday(Birthday.normalize(it) ?: throw RuleException("El cumpleaños no es válido: escríbelo como 4/12"), id) }
                             op.consentNotes?.let { db.clientQueries.setConsent(op.consentAt ?: now, it.trim(), id) }
                             op.wholesale?.let { db.clientQueries.setWholesale(if (it) 1 else 0, id) }
+                            op.waOptIn?.let { setClientWaOpt(id, it, now) }
                         },
                     )
                     // Eliminar solo a quien nunca compró nada (sin saldo ni deuda); lo demás se archiva (Bajas, 67).
@@ -3505,6 +3506,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         .map { rows -> Fiados.conf(rows.filter { it.key == Fiados.MOD_KEY || it.key == Fiados.CFG_KEY }.associate { it.key to it.content }) }
         .distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, fiadoConfNow())
 
+    /** WhatsApp automático (89): lo público de la conexión (lo escribe solo la nube). */
+    val waConf: StateFlow<WhatsAppAuto.Public> = db.settingQueries.selectAll().asFlow().mapToList(io)
+        .map { rows -> WhatsAppAuto.parse(rows.firstOrNull { it.key == WhatsAppAuto.SETTING }?.content) }
+        .distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, waConfNow())
+
+    fun waConfNow(): WhatsAppAuto.Public = WhatsAppAuto.parse(db.settingQueries.selectAll().executeAsList().firstOrNull { it.key == WhatsAppAuto.SETTING }?.content)
+
     /** Fiados de equipos (88): cambia con cada fiado, cobro o comprobante (las pantallas se vuelven a leer). */
     val fiadosVersion: StateFlow<Long> = db.fiadoQueries.version().asFlow().mapToOne(io).stateIn(scope, SharingStarted.Eagerly, db.fiadoQueries.version().executeAsOne())
 
@@ -4619,7 +4627,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         "modTaller" -> "módulo Taller"; "modImei" -> "módulo IMEI"; "modVariants" -> "módulo Variantes"; "modQuotes" -> "módulo Cotizaciones"
         "modLabels" -> "módulo Etiquetas"; "businessType" -> "tipo de negocio"; "lockMinutes" -> "bloqueo por inactividad"
         "modDelivery" -> "módulo Pedidos a domicilio"; "modEnvases" -> "módulo Envases"; "modPromos" -> "módulo Promociones"; "modRecipes" -> "módulo Recetas"
-        "modFiados" -> "módulo Fiados de equipos"; "fiados" -> "ajustes de Fiados de equipos"
+        "modFiados" -> "módulo Fiados de equipos"; "fiados" -> "ajustes de Fiados de equipos"; "waCloud" -> "WhatsApp automático"
         "extraModsSet" -> "tipo de negocio"; "loyalty" -> "puntos para clientes"
         "blindClose" -> "cierre a ciegas"; "cashDiffLimit" -> "tope de diferencia de caja"; "returnMaxDays" -> "días para devolver"; "changeVoucherDays" -> "días del vale de cambio"
         "approvalAmount" -> "tope de devolución o merma"; "fiscalEnabled" -> "facturación electrónica"; "fiscalEnv" -> "ambiente DGII"
@@ -7233,8 +7241,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     // ================= Clientes y proveedores =================
 
     suspend fun saveClient(id: Long?, name: String, phone: String, email: String, docId: String, address: String, notes: String, healthNotes: String? = null, birthday: String? = null,
-        wholesale: Boolean? = null): Long =
-        run(Op.SaveClient(id, name, phone, email, docId, address, notes, healthNotes = healthNotes, birthday = birthday, wholesale = wholesale)).asId()
+        wholesale: Boolean? = null, waOptIn: Boolean? = null): Long =
+        run(Op.SaveClient(id, name, phone, email, docId, address, notes, healthNotes = healthNotes, birthday = birthday, wholesale = wholesale, waOptIn = waOptIn)).asId()
+
+    /** WhatsApp automático (89): el permiso del cliente (la fecha cambia solo si cambia el permiso). */
+    internal fun setClientWaOpt(id: Long, on: Boolean, now: Long) {
+        val c = db.clientQueries.selectById(id).executeAsOneOrNull() ?: return
+        if ((c.waOptIn == 1L) != on) db.clientQueries.setWaOpt(if (on) 1 else 0, now, id)
+    }
 
     suspend fun deleteClient(id: Long) { run(Op.DeleteClient(id)) }
 

@@ -401,6 +401,8 @@ object OpRules {
             // La llave de los enlaces del taller también: si un equipo la cambiara, los recibos ya impresos dejarían de servir.
             is Op.SaveSettings -> op.copy(values = op.values.filter { (k, v) -> k != "fiscalCloudCert" && k != "payAccounts" && k != "punchKey" && k != "ponchadores" &&
                 k != "staffCardKey" && k != "staffCardTag" &&
+                // WhatsApp automático (89): lo público de la conexión lo escribe solo la nube (al conectar, probar o crear plantillas).
+                k != WhatsAppAuto.SETTING &&
                 k != "repairKey" && (k != "fiscalCertCopies" || v.isEmpty()) })
             else -> op
         }

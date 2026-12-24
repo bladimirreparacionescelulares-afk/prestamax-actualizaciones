@@ -573,7 +573,8 @@ object Fiados {
 
     // ---------------- Red del local y permisos ----------------
 
-    fun needsNewPrincipal(op: Op): Boolean = op is Op.FiadoOp
+    /** También el permiso de WhatsApp del cliente (89, mismo nivel: se manda solo cuando cambia). */
+    fun needsNewPrincipal(op: Op): Boolean = op is Op.FiadoOp || (op is Op.SaveClient && op.waOptIn != null)
 
     fun oldPrincipalText(name: String) = "El equipo principal ($name) tiene una versión vieja: actualízalo para usar Fiados de equipos"
 
@@ -626,9 +627,12 @@ object Fiados {
     /** Los mensajes que se le mandaron (WhatsApp y correo), del más nuevo al más viejo. */
     fun messages(s: String): List<Event> = events(s).filter { it.kind == EV_WHATSAPP || it.kind == EV_EMAIL }.reversed()
 
-    /** ¿Ya se le mandó hoy este recordatorio? (para no repetirlo). [tag]: "antes", "dia" o "atraso". */
-    fun remindedOn(s: String, day: LocalDate, tag: String): Boolean =
-        events(s).any { it.kind == EV_EMAIL && it.text.startsWith("[$tag]") && Time.local(it.at).date == day }
+    /**
+     * ¿Ya se le mandó hoy este recordatorio? (para no repetirlo). [tag]: "antes", "dia" o "atraso". [kind]: por correo
+     * (EV_EMAIL) o por WhatsApp automático (EV_WHATSAPP; los que se mandan a mano no llevan la etiqueta).
+     */
+    fun remindedOn(s: String, day: LocalDate, tag: String, kind: String = EV_EMAIL): Boolean =
+        events(s).any { it.kind == kind && it.text.startsWith("[$tag]") && Time.local(it.at).date == day }
 
     /** Qué recordatorio le toca hoy por correo (null = ninguno). */
     fun remindToday(r: Row, cfg: Config): Remind? {

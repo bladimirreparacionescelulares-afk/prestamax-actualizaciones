@@ -577,6 +577,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.FiadoDetail -> com.vitrinapos.ui.screens.FiadoDetailScreen(screen.id)
         Screen.FiadoReports -> com.vitrinapos.ui.screens.FiadoReportsScreen()
         Screen.FiadoSettings -> com.vitrinapos.ui.screens.FiadoSettingsScreen()
+        Screen.WhatsAppSettings -> com.vitrinapos.ui.screens.WhatsAppSettingsScreen()
         Screen.PayPlan -> com.vitrinapos.ui.screens.PayPlanScreen()
         Screen.MyPlan -> com.vitrinapos.ui.screens.MyPlanScreen()
         Screen.Insurance -> com.vitrinapos.ui.screens.InsuranceScreen()

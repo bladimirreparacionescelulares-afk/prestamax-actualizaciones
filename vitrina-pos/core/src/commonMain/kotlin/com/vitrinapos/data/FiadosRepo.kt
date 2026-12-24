@@ -92,6 +92,8 @@ internal fun Repository.saveFiadoLocal(op: Op.SaveFiado, now: Long): Long {
         db.clientQueries.insert(name, phone, email, doc, "", "Fiado $code", now)
         db.clientQueries.lastId().executeAsOne()
     }
+    // WhatsApp automático (89): "Acepta recibir avisos por WhatsApp" queda en el cliente (con la fecha).
+    c.waOptIn?.let { setClientWaOpt(clientId, it, now) }
     // La venta a crédito del equipo (sale del inventario, con su comprobante como cualquier venta a crédito). El interés va en
     // una línea exenta: así lo que debe la venta es la suma de las cuotas.
     val device = CartLine.of(p, 1.0, if (p.serialized == 1L) listOf(serial) else emptyList(), now).copy(price = op.price, listPrice = 0, listPct = 0)
@@ -459,13 +461,16 @@ suspend fun Repository.fiadoReport(from: Long, to: Long): FiadoReport = withCont
         settled.size, settled.sumOf { it.f.price }, created.size, created.sumOf { it.f.price })
 }
 
-/** Para los recordatorios de la nube: cada fiado activo con el recordatorio que le toca hoy (si le toca). */
-fun Repository.fiadoRemindersToday(today: LocalDate = Time.local(Time.now()).date): List<Pair<Fiados.Row, Fiados.Remind>> {
+/** Para los recordatorios de la nube: cada fiado activo con el recordatorio que le toca hoy (si le toca y no salió ya por correo). */
+fun Repository.fiadoRemindersToday(today: LocalDate = Time.local(Time.now()).date): List<Pair<Fiados.Row, Fiados.Remind>> =
+    fiadoRemindersDue(today).filter { (r, k) -> !Fiados.remindedOn(r.f.events, today, Fiados.remindTag(k)) }
+
+/** Cada fiado activo con el recordatorio que le toca hoy, haya salido o no (cada canal revisa lo suyo con Fiados.remindedOn). */
+fun Repository.fiadoRemindersDue(today: LocalDate = Time.local(Time.now()).date): List<Pair<Fiados.Row, Fiados.Remind>> {
     val cfg = fiadoConfNow().cfg
     return db.fiadoQueries.active().executeAsList().mapNotNull { f ->
         val r = fiadoRowSync(f, today, full = false)
-        val k = Fiados.remindToday(r, cfg) ?: return@mapNotNull null
-        if (Fiados.remindedOn(f.events, today, Fiados.remindTag(k))) null else r to k
+        Fiados.remindToday(r, cfg)?.let { r to it }
     }
 }
 

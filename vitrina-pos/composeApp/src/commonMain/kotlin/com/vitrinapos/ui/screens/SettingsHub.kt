@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Extension
@@ -68,7 +69,10 @@ import com.vitrinapos.ui.theme.AppTheme
 
 // ================= Configuración en lista (1.70) =================
 
-internal val SETTINGS_GROUPS = listOf("Negocio y ventas", "Equipos de este negocio", "Seguridad y datos")
+internal val SETTINGS_GROUPS = listOf("Negocio y ventas", "Equipos de este negocio", "Seguridad y datos", "Mensajes")
+
+/** El orden en que salen los grupos en el celular (Mensajes, después de Negocio y ventas). */
+internal val SETTINGS_GROUPS_SHOWN = listOf(SETTINGS_GROUPS[0], SETTINGS_GROUPS[3], SETTINGS_GROUPS[1], SETTINGS_GROUPS[2])
 
 /** Partes que se editan con el borrador y el botón "Guardar". */
 internal val SAVE_KEYS = setOf("negocio", "impuestos", "impresora", "ventas", "seguridad", "modulos", "catalogo")
@@ -143,6 +147,17 @@ internal fun settingsEntries(quotes: Boolean = true): List<SettingsEntry> = list
                 "Lavadero".takeIf { s.modCarwash }, "Masajes".takeIf { s.modSpa }, "Cotizaciones".takeIf { s.modQuotes },
                 "A domicilio".takeIf { s.modDelivery }, "Envases".takeIf { s.modEnvases }, "Promociones".takeIf { s.modPromos },
                 "Recetas".takeIf { s.modRecipes }).joinToString(", ").ifBlank { "Ninguno extra" }
+        }
+    },
+    // WhatsApp automático (Meta WhatsApp Cloud API): los avisos salen solos por el número de WhatsApp Business del negocio.
+    SettingsEntry("whatsapp", Icons.Rounded.Forum, Color(0xFF1FA45B), "WhatsApp automático", "Recordatorios y recibos que salen solos por tu WhatsApp Business", SETTINGS_GROUPS[3],
+        "whatsapp automatico meta business api mensajes recordatorio recibo plantilla aviso cuota fiado taller listo", target = Screen.WhatsAppSettings) { app ->
+        app.repo.waConf.value.let { p ->
+            when {
+                p.on && p.check.isNotBlank() -> "Revisar la conexión"
+                p.on -> "Conectado" + (p.number.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+                else -> "Sin conectar: \"Recordar\" abre WhatsApp"
+            }
         }
     },
     SettingsEntry("seguros", Icons.Rounded.HealthAndSafety, Color(0xFF1E63C6), "Seguros (ARS)", "Las ARS con las que trabaja tu farmacia", SETTINGS_GROUPS[0],

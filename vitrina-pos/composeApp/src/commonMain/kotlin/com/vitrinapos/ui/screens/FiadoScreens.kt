@@ -162,6 +162,33 @@ fun AppState.remindFiado(r: Fiados.Row) {
     fiadoWhatsApp(r, text, "\"" + text.substringAfter(", ").substringBefore(".").replaceFirstChar { it.uppercase() }.take(60) + "\"")
 }
 
+/** WhatsApp automático: ¿este fiado recibe el recordatorio solo? (en la nube, conectado, plantilla aprobada y encendida, y el cliente aceptó). */
+fun AppState.waAutoFor(r: Fiados.Row, t: com.vitrinapos.data.WhatsAppAuto.Tpl? = null): Boolean {
+    if (graph.cloud == null || !r.active) return false
+    val tpl = t ?: com.vitrinapos.data.WhatsAppAuto.reminder(r, settingsNow.currencySymbol, "").first
+    return com.vitrinapos.data.WhatsAppAuto.willSend(repo.waConf.value, tpl, repo.clients.value.firstOrNull { it.id == r.f.clientId }, settingsNow.whatsappCountry)
+}
+
+/**
+ * "Recordar" con WhatsApp automático: la nube manda solos los de [rows] que pueden recibirlo y devuelve los que quedan para
+ * hacerlo a mano (como siempre). Sin internet o si Meta no contesta, todos quedan a mano.
+ */
+suspend fun AppState.remindAuto(rows: List<Fiados.Row>): List<Fiados.Row> {
+    val cloud = graph.cloud ?: return rows
+    val auto = rows.filter { waAutoFor(it) }
+    if (auto.isEmpty()) return rows
+    val res = runCatching { cloud.waRemind(auto.map { it.f.id }).results }.getOrElse { toast("WhatsApp automático no contestó: va a mano"); return rows }
+    val sent = res.filter { it.sent }.map { it.fiadoId }.toSet()
+    if (sent.isNotEmpty()) toast(if (sent.size == 1) "💬 El recordatorio salió solo por WhatsApp" else "💬 ${sent.size} recordatorios salieron solos por WhatsApp")
+    return rows.filter { it.f.id !in sent }
+}
+
+/** "Recordar" de un fiado: solo por WhatsApp automático si puede; si no, abre WhatsApp con el mensaje listo. */
+fun AppState.remindFiadoSmart(r: Fiados.Row) {
+    if (!waAutoFor(r)) { remindFiado(r); return }
+    scope.launch { if (remindAuto(listOf(r)).isNotEmpty()) remindFiado(r) }
+}
+
 // ================= Tablero =================
 
 private class Board(val rows: List<Fiados.Row>, val summary: com.vitrinapos.data.FiadoSummary)
@@ -180,6 +207,8 @@ fun FiadosScreen() {
     var query by rememberSaveable { mutableStateOf("") }
     var collect by remember { mutableStateOf<Long?>(FiadoPreview.collectFor) }
     var queue by remember { mutableStateOf(FiadoPreview.remindQueue) }
+    // Los que quedan para "Recordar" a mano (null = todos los de hoy): los demás salieron solos por WhatsApp automático.
+    var manual by remember { mutableStateOf<Set<Long>?>(null) }
     val canNew = app.can(Permission.FIADOS)
     val canCollect = app.can(Permission.COLLECT)
     val today = Time.local(Time.now()).date
@@ -246,12 +275,15 @@ fun FiadosScreen() {
                 if (rows.isEmpty()) FiadosEmpty(canNew) { app.open(Screen.FiadoNew()) }
                 else if (shown.isEmpty()) Text(if (q.isNotEmpty()) "Ninguno con \"$query\"." else "No hay fiados aquí.", color = AppTheme.extra.muted, modifier = Modifier.padding(16.dp))
                 shown.forEach { r ->
-                    ContractCard(r, sym, phone, onClick = { app.open(Screen.FiadoDetail(r.f.id)) }, onRemind = { app.remindFiado(r) },
+                    ContractCard(r, sym, phone, onClick = { app.open(Screen.FiadoDetail(r.f.id)) }, onRemind = { app.remindFiadoSmart(r) },
                         onCollect = if (canCollect) ({ collect = r.f.id }) else null)
                 }
             }
             val side: @Composable ColumnScope.() -> Unit = {
-                TodayPanel(act.filter { it.chip == Fiados.Chip.TODAY || it.lateDays > 0 }, sym, onOpen = { app.open(Screen.FiadoDetail(it)) }, onQueue = { queue = true })
+                TodayPanel(act.filter { it.chip == Fiados.Chip.TODAY || it.lateDays > 0 }, sym, onOpen = { app.open(Screen.FiadoDetail(it)) }, onQueue = {
+                    val today0 = act.filter { it.chip == Fiados.Chip.TODAY || it.lateDays > 0 }
+                    app.scope.launch { val left = app.remindAuto(today0); manual = left.map { it.f.id }.toSet(); queue = left.isNotEmpty() }
+                })
                 CarteraPanel(s, sym)
                 ProofsPanel(rows)
                 if (app.allows(Screen.FiadoReports)) OutlinedButton(onClick = { app.open(Screen.FiadoReports) }, modifier = Modifier.fillMaxWidth().height(46.dp),
@@ -266,7 +298,7 @@ fun FiadosScreen() {
             }
         }
     }
-    if (queue) board?.let { b -> RemindQueueDialog(b.rows.filter { it.active && (it.chip == Fiados.Chip.TODAY || it.lateDays > 0) }) { queue = false } }
+    if (queue) board?.let { b -> RemindQueueDialog(b.rows.filter { it.active && (it.chip == Fiados.Chip.TODAY || it.lateDays > 0) && (manual?.contains(it.f.id) ?: true) }) { queue = false; manual = null } }
 }
 
 @Composable
@@ -314,6 +346,10 @@ private fun TodayPanel(rows: List<Fiados.Row>, sym: String, onOpen: (Long) -> Un
             shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = FiadoColors.green, contentColor = Color.White)) {
             Text("💬 Recordar a ${if (rows.size == 1) "1" else "los ${rows.size}"}", fontWeight = FontWeight.Black)
         }
+        val app = LocalAppState.current
+        val auto = rows.count { app.waAutoFor(it) }
+        if (auto > 0) Text(if (auto == rows.size) "💬 Les llega solo por WhatsApp automático" else "💬 $auto ${if (auto == 1) "sale solo" else "salen solos"} por WhatsApp automático; los demás, uno por uno",
+            fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.fillMaxWidth().padding(top = 6.dp).testTag("recordar-automatico"), textAlign = TextAlign.Center)
     }
 }
 
@@ -420,7 +456,7 @@ fun FiadoDetailScreen(id: Long) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     BigAction("💵", "Cobrar", true, Modifier.weight(1f), "accion-cobrar", canCollect) { collect = true }
-                    BigAction("💬", "Recordar", false, Modifier.weight(1f), "accion-recordar", r.active) { app.remindFiado(r) }
+                    BigAction("💬", "Recordar", false, Modifier.weight(1f), "accion-recordar", r.active) { app.remindFiadoSmart(r) }
                     BigAction("📄", "Contrato", false, Modifier.weight(1f), "accion-contrato") {
                         scope.launch { runCatching { app.openPdf(app.fiadoContractPdf(r), "Contrato ${r.code}") }.onFailure { app.toast(it.message ?: "No se pudo") } }
                     }
@@ -761,6 +797,9 @@ private fun CollectDoneSheet(r0: Fiados.Row, d: CollectDone, onDismiss: () -> Un
             Text("Cobrado ${Money.whole(d.amount, sym)}", fontWeight = FontWeight.Black, fontSize = 20.sp)
             Text(if (r.owed <= 0) "¡${r.f.clientName} saldó su fiado!" else "Le falta ${Money.whole(r.owed, sym)}", color = AppTheme.extra.muted)
         }
+        // WhatsApp automático: el recibo le llega solo (lo manda la nube al anotarse el cobro).
+        if (app.waAutoFor(r0, com.vitrinapos.data.WhatsAppAuto.Tpl.RECEIPT)) Text("💬 El recibo le llega solo por WhatsApp", fontSize = 13.sp, color = FiadoColors.green,
+            fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().testTag("recibo-automatico"), textAlign = TextAlign.Center)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { scope.launch { ticket()?.let { app.print(it) } ?: app.toast("Este cobro fue solo de recargo: su ticket está en Ventas") } },
                 modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp)) { Text("🖨️ Imprimir", fontWeight = FontWeight.Bold) }
@@ -981,7 +1020,7 @@ fun FiadoReportsScreen() {
                                 Text(if (on) "Encendido" else "Apagado", fontWeight = FontWeight.ExtraBold, fontSize = 14.5.sp, color = if (on) FiadoColors.green else AppTheme.extra.muted)
                             }
                         }
-                        Text("Los correos los manda la nube cada mañana a los clientes que tienen correo; el WhatsApp sale con \"Recordar\" en el tablero.",
+                        Text("Los correos (y el WhatsApp automático, si está conectado) los manda la nube cada mañana; si no, el WhatsApp sale con \"Recordar\" en el tablero.",
                             fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
@@ -1123,6 +1162,8 @@ private fun RemindPanel(c: Fiados.Config, modifier: Modifier, onChange: (Fiados.
             Switch(c.remindLate, { onChange(c.copy(remindLate = it)) })
         }
         CfgRow("Recibo por correo al cobrar") { Switch(c.receiptMail, { onChange(c.copy(receiptMail = it)) }) }
+        com.vitrinapos.ui.components.Divider()
+        WaAutoRow(Modifier.padding(top = 4.dp))
     }
 }
 

@@ -62,6 +62,32 @@ import kotlinx.serialization.Serializable
 /** Claves de un proveedor de cobros (Azul o CardNET). Viajan una vez a la nube, se guardan cifradas y nunca vuelven. */
 @Serializable data class PayAccountReq(val provider: String, val env: String, val fields: Map<String, String>)
 @Serializable data class PayProviderReq(val provider: String)
+
+// ---------- WhatsApp automático (Meta WhatsApp Cloud API) ----------
+
+/** Una plantilla en la pantalla: su texto de muestra, el interruptor y cómo está en Meta (WhatsAppAuto.APPROVED…). */
+@Serializable data class WaTemplateInfo(val key: String, val title: String, val preview: String, val on: Boolean, val status: String, val note: String = "")
+
+/**
+ * Cómo está el WhatsApp automático del negocio (solo a quien maneja la configuración). Nunca trae la clave de acceso ni la
+ * clave secreta de la app: solo si están guardadas. [webhookUrl] y [verifyToken]: lo que se pega en Meta para los avisos de
+ * entregado y leído. [month]: mensajes del mes; [cost]: "US$3.80".
+ */
+@Serializable data class WaStatus(
+    val on: Boolean = false, val number: String = "", val name: String = "", val check: String = "",
+    val phoneNumberId: String = "", val wabaId: String = "", val tokenSaved: Boolean = false, val appSecretSaved: Boolean = false,
+    val webhookUrl: String = "", val verifyToken: String = "", val month: Int = 0, val cost: String = "US$0.00", val rate: Double = 0.0113,
+    val templates: List<WaTemplateInfo> = emptyList(),
+)
+
+/** Conectar o cambiar los datos de Meta. La clave vacía = se deja la que estaba (nunca vuelve a la app). */
+@Serializable data class WaAccountReq(val phoneNumberId: String, val wabaId: String, val token: String = "", val appSecret: String = "", val rate: Double? = null)
+@Serializable data class WaTestReq(val to: String)
+@Serializable data class WaTemplateReq(val key: String, val on: Boolean)
+/** "Recordar" con WhatsApp automático: la nube manda a los que puede y dice cuáles quedan para hacerlo a mano. */
+@Serializable data class WaRemindReq(val ids: List<Long>)
+@Serializable data class WaRemindResult(val fiadoId: Long, val sent: Boolean, val reason: String = "")
+@Serializable data class WaRemindReply(val results: List<WaRemindResult>)
 /** Pedido de un enlace de pago. [target]: RECEIVABLE, QUOTE o SALE (ver Payments). [detail]: renglones "nombre|monto". */
 @Serializable data class PayLinkReq(
     val target: String, val clientId: Long? = null, val quoteId: Long? = null, val clientName: String, val phone: String,

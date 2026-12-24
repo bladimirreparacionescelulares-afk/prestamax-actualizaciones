@@ -711,6 +711,29 @@ class CloudClient(
     suspend fun autoPayRemove(id: Long): Message =
         json.decodeFromString(Message.serializer(), send("POST", "/v1/cobros/membresia/quitar", json.encodeToString(AutoPayIdReq.serializer(), AutoPayIdReq(id)), timeoutMs = 30_000))
 
+    // ---------- WhatsApp automático ----------
+
+    suspend fun waStatus(): WaStatus = get("/v1/whatsapp", WaStatus.serializer(), watch = false, timeoutMs = 30_000)
+
+    suspend fun waSave(r: WaAccountReq): WaStatus =
+        json.decodeFromString(WaStatus.serializer(), send("POST", "/v1/whatsapp/cuenta", json.encodeToString(WaAccountReq.serializer(), r), timeoutMs = 40_000))
+
+    suspend fun waRemove(): WaStatus = json.decodeFromString(WaStatus.serializer(), send("POST", "/v1/whatsapp/quitar", "{}"))
+
+    suspend fun waTest(to: String): Message =
+        json.decodeFromString(Message.serializer(), send("POST", "/v1/whatsapp/probar", json.encodeToString(WaTestReq.serializer(), WaTestReq(to)), timeoutMs = 40_000))
+
+    suspend fun waCreateTemplates(): WaStatus = json.decodeFromString(WaStatus.serializer(), send("POST", "/v1/whatsapp/plantillas/crear", "{}", timeoutMs = 60_000))
+
+    suspend fun waRefreshTemplates(): WaStatus = json.decodeFromString(WaStatus.serializer(), send("POST", "/v1/whatsapp/plantillas/revisar", "{}", timeoutMs = 40_000))
+
+    suspend fun waTemplate(key: String, on: Boolean): WaStatus =
+        json.decodeFromString(WaStatus.serializer(), send("POST", "/v1/whatsapp/plantilla", json.encodeToString(WaTemplateReq.serializer(), WaTemplateReq(key, on))))
+
+    /** "Recordar" (uno o "a los N"): la nube manda por WhatsApp automático a los que puede. */
+    suspend fun waRemind(ids: List<Long>): WaRemindReply =
+        json.decodeFromString(WaRemindReply.serializer(), send("POST", "/v1/whatsapp/recordar", json.encodeToString(WaRemindReq.serializer(), WaRemindReq(ids)), timeoutMs = 60_000))
+
     /** La nube prueba las claves con el proveedor. */
     suspend fun testPayAccount(provider: String): Message =
         json.decodeFromString(Message.serializer(), send("POST", "/v1/cobros/cuenta/probar", json.encodeToString(PayProviderReq.serializer(), PayProviderReq(provider)), timeoutMs = 40_000))

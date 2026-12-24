@@ -171,6 +171,9 @@ fun ClientFormScreen(id: Long?) {
     var health by remember { mutableStateOf("") }
     var birthday by remember { mutableStateOf("") }
     var wholesale by remember { mutableStateOf(false) }
+    // WhatsApp automático: el permiso del cliente (se manda solo si cambió).
+    var waOptIn by remember { mutableStateOf(false) }
+    var waOptInWas by remember { mutableStateOf(false) }
     var showErrors by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     // Eliminar (67): solo quien nunca compró nada, sin saldo a favor ni deuda; lo demás se archiva desde su ficha.
@@ -179,6 +182,7 @@ fun ClientFormScreen(id: Long?) {
         if (id != null) app.repo.clientById(id)?.let { c ->
             name = c.name; phone = c.phone; email = c.email; docId = c.docId; address = c.address; notes = c.notes; health = c.healthNotes; birthday = com.vitrinapos.data.Birthday.input(c.birthday)
             wholesale = c.wholesale == 1L
+            waOptIn = c.waOptIn == 1L; waOptInWas = waOptIn
         }
     }
     fun save() {
@@ -188,7 +192,7 @@ fun ClientFormScreen(id: Long?) {
         if (spa && com.vitrinapos.data.Birthday.normalize(birthday) == null) return
         scope.launch {
             val newId = app.repo.saveClient(id, name, phone, email, docId, address, notes, healthNotes = if (spa) health else null, birthday = if (spa) birthday else null,
-                wholesale = if (app.settingsNow.wholesaleOn) wholesale else null)
+                wholesale = if (app.settingsNow.wholesaleOn) wholesale else null, waOptIn = waOptIn.takeIf { it != waOptInWas })
             // Si venía del cobro sin cliente, lo deja elegido.
             if (id == null && app.cart.isNotEmpty() && app.cartClient == null) app.cartClient = app.repo.clientById(newId)
             app.toast("Cliente guardado")
@@ -200,6 +204,7 @@ fun ClientFormScreen(id: Long?) {
     }) else null) {
         TextInput(name, { name = it }, "Nombre *", error = if (showErrors && name.isBlank()) "Escribe el nombre" else null)
         TextInput(phone, { phone = it }, "Teléfono", keyboard = KeyboardType.Phone)
+        if (phone.count { it.isDigit() } >= 7 || waOptIn) WaOptInBox(waOptIn) { waOptIn = it }
         val taxCheck = com.vitrinapos.fiscal.TaxId.check(docId)
         TextInput(
             docId, { docId = it }, "Cédula o RNC", keyboard = KeyboardType.Number,
@@ -417,6 +422,12 @@ fun ClientDetailScreen(id: Long) {
                     if (client.email.isNotBlank()) KeyValue("Correo", client.email)
                     if (client.address.isNotBlank()) KeyValue("Dirección", client.address)
                     KeyValue("Cliente desde", Time.date(client.createdAt))
+                    // WhatsApp automático: si aceptó recibir avisos (o si se dio de baja respondiendo BAJA).
+                    if (client.phone.isNotBlank() || client.waOptAt != null) KeyValue("Avisos por WhatsApp", when {
+                        client.waOptIn == 1L -> "Acepta" + (client.waOptAt?.let { " (desde el ${Time.date(it)})" } ?: "")
+                        client.waOptAt != null -> "No (desde el ${Time.date(client.waOptAt!!)})"
+                        else -> "No ha aceptado"
+                    })
                     if (client.notes.isNotBlank()) { Spacer(Modifier.height(6.dp)); Text(client.notes, color = AppTheme.extra.muted) }
                 }
             }

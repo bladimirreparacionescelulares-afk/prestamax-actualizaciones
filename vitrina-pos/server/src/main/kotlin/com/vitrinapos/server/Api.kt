@@ -163,6 +163,8 @@ class VitrinaServer(
     val tienda by lazy { Tienda(this) }
     /** Fiados de equipos (88): la página del cliente, sus pagos, los recordatorios y el recibo por correo. */
     val fiados by lazy { FiadoCloud(this) }
+    /** WhatsApp automático (Meta WhatsApp Cloud API): los avisos por el número de WhatsApp Business de cada negocio. */
+    val whatsapp by lazy { WhatsAppCloud(this) }
 
     /** Catálogo Vitrina: códigos de barras compartidos (Escanear y crear). */
     val catalog by lazy { CatalogoVitrina(this) }
@@ -771,6 +773,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             clientesApi(tienda.clientes)
             pantallaApi(s, tv)
             fiadoApi(s.fiados) { reservas.baseUrl(it.request.host()) }
+            // WhatsApp automático: la pantalla de Configuración, "Recordar" y el webhook de Meta de cada negocio.
+            whatsappApi(s) { s.settingsManager(it) }
             catalogoApi(s)
             catalogoEnLineaApi(s.catalogo)
             // Temporadas (diseños de fechas especiales): público y liviano, lo piden la app y Vitrina Pedidos.
@@ -1072,6 +1076,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 // Catálogo en línea: la portada de antes (si se cambia o se quita, se borra del servidor).
                 val oldCover = if ((op as? Op.SaveSettings)?.values?.containsKey(com.vitrinapos.data.OnlineCatalog.SETTING) == true)
                     com.vitrinapos.data.OnlineCatalog.config(repo.currentSettings()).cover else ""
+                // Taller: el estado de antes (para "Equipo listo" por WhatsApp automático solo al pasar a lista).
+                val prevRepairStatus = (op as? Op.SetRepairStatus)?.let { repo.db.repairQueries.selectById(it.id).executeAsOneOrNull()?.status }
                 // La operación es de la sucursal del equipo que la hizo (la decide el dueño, no el equipo).
                 val (result, repeated) = repo.applyLocalOnce(Rules.stamp(op2, user, ctx.device.id), user?.name ?: "Dueño", ctx.device.name, ctx.device.branchId, opId = r.opId)
                 // Vitrina Pedidos (fase 3): el directorio se pone al día con lo que guarda el negocio.
@@ -1087,10 +1093,13 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 }
                 // Recursos Humanos: al pagar la nómina, cada empleado con correo recibe su volante (sin que haya que hacer nada más).
                 if (op is Op.PayPayroll && !repeated) runCatching { s.sendPayslips(biz, repo, op) }
-                // Fiados de equipos: el recibo por correo al cliente (si está encendido y tiene correo).
+                // Fiados de equipos: el recibo por correo al cliente (si está encendido y tiene correo) y por WhatsApp automático.
                 if (op is Op.CollectFiado && !repeated) (result as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull()?.let { id ->
-                    runCatching { s.fiados.receipt(biz, repo, id) }.onFailure { log.warn("Fiados: no se envió el recibo {}", id, it) }
+                    runCatching { s.fiados.receipt(biz, repo, id, user?.name ?: "Dueño") }.onFailure { log.warn("Fiados: no se envió el recibo {}", id, it) }
                 }
+                // Taller: al quedar lista la orden, "Equipo listo" por WhatsApp automático (si el cliente aceptó).
+                if (op is Op.SetRepairStatus && !repeated && prevRepairStatus != null && s.whatsapp.becameReady(repo, prevRepairStatus, op.status))
+                    runCatching { s.whatsapp.repairReady(biz, repo, op.id, user?.name ?: "Dueño") }.onFailure { log.warn("WhatsApp: no salió el aviso de la orden {}", op.id, it) }
                 // Un usuario eliminado ya no tiene acceso con su correo ni sus celulares.
                 if (op is Op.DeleteUser && !repeated) runCatching { s.control.revokeMember(biz, op.id) }
                 call.respond(ApiResponse(result = result, last = repo.maxSeq(), orphanEncf = if (repeated) repo.voidOrphan(op) else ""))

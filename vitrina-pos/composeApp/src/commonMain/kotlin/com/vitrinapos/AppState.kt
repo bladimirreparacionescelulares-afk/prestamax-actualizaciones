@@ -170,6 +170,8 @@ sealed interface Screen {
     data class FiadoDetail(val id: Long) : Screen
     data object FiadoReports : Screen
     data object FiadoSettings : Screen
+    /** Configuración → WhatsApp automático (Meta WhatsApp Cloud API): conectar el número, las plantillas y su estado. */
+    data object WhatsAppSettings : Screen
     /** Pagar el plan de la nube (2.8). */
     data object PayPlan : Screen
     /** Mi plan (1.70): plan, días, uso, lo que incluye y pagos. */
@@ -2039,6 +2041,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         is Screen.FiadoNew -> listOf(Permission.FIADOS)
         Screen.FiadoReports -> listOf(Permission.FIADOS, Permission.REPORTS)
         Screen.FiadoSettings -> listOf(Permission.SETTINGS)
+        Screen.WhatsAppSettings -> listOf(Permission.SETTINGS)
         Screen.PayPlan, Screen.SpaSetup, Screen.MyPlan -> listOf(Permission.SETTINGS)
         Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> listOf(Permission.REPORTS)
         Screen.Expiry -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)

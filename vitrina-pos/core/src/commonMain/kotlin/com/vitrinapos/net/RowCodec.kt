@@ -49,7 +49,9 @@ object RowCodec {
             "wholesaleMode" to L, "wholesalePrice" to L, "wholesaleMin" to D,
         ),
         t("client", "id" to L, "name" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L, "creditLimit" to L, "healthNotes" to S,
-            "birthday" to S, "consentAt" to L, "consentNotes" to S, "archived" to L, "wholesale" to L),
+            "birthday" to S, "consentAt" to L, "consentNotes" to S, "archived" to L, "wholesale" to L,
+            // WhatsApp automático (89): el permiso del cliente.
+            "waOptIn" to L, "waOptAt" to L),
         t("supplier", "id" to L, "name" to S, "contact" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L),
         t(
             "sale", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "gross" to L, "discount" to L, "tax" to L, "total" to L,
