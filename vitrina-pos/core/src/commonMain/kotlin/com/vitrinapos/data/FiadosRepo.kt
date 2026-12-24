@@ -110,7 +110,7 @@ internal fun Repository.saveFiadoLocal(op: Op.SaveFiado, now: Long): Long {
     val contract = op.contract.trim().take(8_000).ifBlank {
         val cfg = fiadoConfNow().cfg
         val facts = Fiados.contractFacts(name, doc, p.fullName, serial, plan.copy(cuotas = cuotas, total = cuotas.sumOf { it.amount }), op.freq, op.lateFee, op.graceDays, op.rate, sym)
-        (facts.map { "${it.first}: ${it.second}" } + "" + Fiados.clauses(cfg.clauses, op.lateFee, op.graceDays, sym).mapIndexed { i, t -> "${i + 1}. $t" }).joinToString("\n")
+        (facts.map { "${it.first}: ${it.second}" } + "" + Fiados.clauses(cfg.clauses, op.lateFee, op.graceDays, sym, Fiados.earlyOf(cfg)).mapIndexed { i, t -> "${i + 1}. $t" }).joinToString("\n")
     }
     val signed = if (op.signClient.isNotBlank() || op.signSeller.isNotBlank()) now else null
     db.fiadoQueries.insert(
@@ -125,48 +125,69 @@ internal fun Repository.saveFiadoLocal(op: Op.SaveFiado, now: Long): Long {
     return id
 }
 
-internal fun Repository.collectFiadoLocal(op: Op.CollectFiado, now: Long): Long {
+/**
+ * Cobra un fiado: primero el recargo (una venta aparte "Recargo por atraso") y después las cuotas (un abono a la venta del
+ * equipo). Con [Op.CollectFiado.discount] (saldar antes), antes del abono se rebaja la venta con [Repository.fiadoDiscount].
+ * [online]: lo pagó el cliente en su página con tarjeta (Pagar mi cuota): el cobro ya entró a "Tarjetas por depositar".
+ */
+internal fun Repository.collectFiadoLocal(op: Op.CollectFiado, now: Long, online: Boolean = false): Long {
     val f = fiadoOrFail(op.fiadoId)
     if (f.status == Fiados.CANCELLED) throw RuleException("Ese fiado está anulado")
     val sym = currentSettings().currencySymbol
     if (op.method !in PaymentMethods.all) throw RuleException("Elige cómo pagó")
     if (op.amount <= 0) throw RuleException("Escribe cuánto pagó")
     if (op.fee < 0 || op.fee > op.amount) throw RuleException("Revisa el recargo")
+    if (op.discount < 0) throw RuleException("Revisa el descuento")
     val r = fiadoRowSync(f, Time.local(now).date)
     val cuota = op.amount - op.fee
     if (!op.offline) {
         if (op.fee > r.feesDue) throw RuleException("El recargo es de ${Money.whole(r.feesDue, sym)}")
         if (r.feesDue > 0 && op.fee < minOf(r.feesDue, op.amount)) throw RuleException("Primero se cobra el recargo (${Money.whole(r.feesDue, sym)})")
-        if (cuota > r.balance) throw RuleException("El cobro pasa lo que debe (${Money.whole(r.owed, sym)})")
+        if (cuota + op.discount > r.balance) throw RuleException("El cobro pasa lo que debe (${Money.whole(r.owed, sym)})")
+    }
+    // Saldar antes: el descuento es solo al pagar todo lo que falta, y nunca más de lo configurado (se puede bajar o quitar).
+    if (op.discount > 0) {
+        if (op.offline) throw RuleException("El descuento por saldar antes necesita internet")
+        val max = Fiados.earlyDiscount(r, fiadoConfNow().cfg)
+        if (max <= 0) throw RuleException("El descuento por saldar antes está apagado (Configuración de fiados)")
+        if (op.discount > max) throw RuleException("El descuento por saldar antes es de hasta ${Money.whole(max, sym)}")
+        if (cuota + op.discount != r.balance || op.fee != r.feesDue) throw RuleException("El descuento por saldar antes es solo al pagar todo lo que falta (${Money.whole(r.owed - op.discount, sym)})")
     }
     if (op.method == PaymentMethods.CASH && currentSettings().requireCash && db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull() == null)
         throw RuleException("Para cobrar en efectivo abre la caja de este equipo")
     val by = op.user.ifBlank { userName }
-    var cur = f
+    val code = Fiados.code(f.number)
     // El recargo: una venta pequeña aparte ("Recargo por atraso"), con su comprobante y en la caja como cualquier venta.
     var feeSaleId: Long? = null
     if (op.fee > 0) {
         feeSaleId = fiadoSale(Op.RecordSale(
-            listOf(CartLine(null, "Recargo por atraso · fiado ${Fiados.code(f.number)}", Fiados.code(f.number), 1.0, op.fee, 0, false, null, false, service = true)),
+            listOf(CartLine(null, "Recargo por atraso · fiado $code", code, 1.0, op.fee, 0, false, null, false, service = true)),
             f.clientId, f.clientName, 0, op.method, op.fee, null, op.deviceId, op.userId, by, now,
             pays = listOf(PayPart(op.method, op.fee, if (op.method == PaymentMethods.CASH) op.fee else 0, op.accountId, op.ref.trim().take(40))),
-        ))
+        ), online)
         db.fiadoQueries.setFees(f.feesPaid + op.fee, f.feesWaived, f.events, now, f.id)
-        cur = fiadoOrFail(f.id)
+    }
+    // Saldar antes: la venta baja lo rebajado (devolución de parte del interés, con su nota de crédito si tiene e-CF).
+    if (op.discount > 0) {
+        val saleId = f.saleId ?: throw RuleException("Este fiado no tiene su venta")
+        val off = fiadoDiscount(saleId, op.discount, "${Fiados.DISCOUNT_REASON} · fiado $code", op.deviceId, by, now)
+        if (off != op.discount) throw RuleException("No se pudo aplicar el descuento: vuelve a intentarlo")
     }
     // Las cuotas: un abono a la venta del equipo (Por cobrar, Caja y bancos y los reportes lo ven como cualquier abono).
     var number: Long? = null
     if (cuota > 0) {
         val saleId = f.saleId ?: throw RuleException("Este fiado no tiene su venta")
         number = fiadoCredit(Op.ReceiveCreditPayment(f.clientId, saleId, cuota, op.method,
-            "Cuota · fiado ${Fiados.code(f.number)}" + (if (op.note.isNotBlank()) " · ${op.note.trim()}" else ""), op.deviceId, by, op.offline, op.accountId), now)
+            "Cuota · fiado $code" + (if (op.note.isNotBlank()) " · ${op.note.trim()}" else ""), op.deviceId, by, op.offline, op.accountId), now, bank = !online)
     }
-    db.fiadoQueries.payInsert(f.id, op.amount, op.fee, cuota, op.method, op.accountId, number, feeSaleId, op.note.trim().take(200), by, op.deviceId, now, now)
+    val note = listOf(op.note.trim(), if (op.discount > 0) "${Fiados.DISCOUNT_REASON} ${Money.whole(op.discount, sym)}" else "").filter { it.isNotBlank() }.joinToString(" · ")
+    db.fiadoQueries.payInsert(f.id, op.amount, op.fee, cuota, op.method, op.accountId, number, feeSaleId, note.take(200), by, op.deviceId, now, now)
     val payId = lastRowId()
     tagBranch("fiadoPay", payId)
-    cur = fiadoOrFail(f.id)
-    db.fiadoQueries.setEvents(event(cur, now, Fiados.EV_PAY, "Cobró ${Money.whole(op.amount, sym)} (${op.method})" +
-        (if (op.fee > 0) " · ${Money.whole(op.fee, sym)} de recargo" else "") + " · $by"), now, f.id)
+    val cur = fiadoOrFail(f.id)
+    db.fiadoQueries.setEvents(event(cur, now, Fiados.EV_PAY, (if (online) "Pagó en línea" else "Cobró") + " ${Money.whole(op.amount, sym)} (${op.method})" +
+        (if (op.fee > 0) " · ${Money.whole(op.fee, sym)} de recargo" else "") +
+        (if (op.discount > 0) " · ${Fiados.DISCOUNT_REASON.lowercase()} ${Money.whole(op.discount, sym)}" else "") + " · $by"), now, f.id)
     settleFiado(f.id, now)
     return payId
 }
@@ -315,23 +336,27 @@ internal fun Repository.decideFiadoProofLocal(op: Op.DecideFiadoProof, now: Long
     db.fiadoQueries.proofDecide(Fiados.PROOF_OK, payId, by, "", now, p.id)
 }
 
-/** "Pagar mi cuota" en la página del cliente: el enlace se pagó con tarjeta y va a las cuotas de su fiado. */
+/**
+ * "Pagar mi cuota" en la página del cliente: el enlace se pagó con tarjeta. Se reparte como en el negocio (primero el recargo,
+ * después la cuota más vieja) con el mismo cobro de la app: el recargo queda como la venta "Recargo por atraso" y lo demás como
+ * un abono a la venta del equipo. Lo que pagó de más (si mientras tanto alguien cobró) queda para devolverle.
+ */
 internal fun Repository.fiadoLinkPaid(l: com.vitrinapos.db.PayLink, p: com.vitrinapos.db.Payment, card: String, now: Long) {
     val f = l.fiadoId?.let { db.fiadoQueries.byId(it).executeAsOneOrNull() }
     val sym = currentSettings().currencySymbol
     val r = f?.let { fiadoRowSync(it, Time.local(now).date) }
-    if (f == null || r == null || f.status == Fiados.CANCELLED || r.balance <= 0) {
+    if (f == null || r == null || f.status != Fiados.ACTIVE || r.owed <= 0) {
         db.paymentQueries.setStatus(Payments.TO_REFUND, "Ya no debía nada cuando pagó: devuélvelo", now, p.id); return
     }
-    val abono = minOf(r.balance, p.amount)
-    // El cobro en línea ya entró a "Tarjetas por depositar" al aprobarse: el abono no lo cuenta otra vez.
-    val number = fiadoCredit(Op.ReceiveCreditPayment(f.clientId, f.saleId, abono, PaymentMethods.CARD,
-        "Pagó en línea · fiado ${Fiados.code(f.number)}" + (if (card.isNotBlank()) " · $card" else ""), "", "Enlace de pago"), now, bank = false)
-    db.fiadoQueries.payInsert(f.id, abono, 0, abono, PaymentMethods.CARD, null, number, null, "Pagó en línea (Pagar mi cuota)", "Enlace de pago", "", now, now)
-    tagBranch("fiadoPay", lastRowId())
-    db.paymentQueries.setCredit(number, if (abono < p.amount) "Abono #$number · pagó ${Money.format(p.amount - abono, sym)} de más: devuélvele la diferencia" else "Abono #$number anotado", now, p.id)
-    db.fiadoQueries.setEvents(event(fiadoOrFail(f.id), now, Fiados.EV_PAY, "Pagó en línea ${Money.whole(abono, sym)}" + if (card.isNotBlank()) " · $card" else ""), now, f.id)
-    settleFiado(f.id, now)
+    val fee = minOf(p.amount, r.feesDue)
+    val cuota = minOf(p.amount - fee, r.balance)
+    val used = fee + cuota
+    val payId = collectFiadoLocal(Op.CollectFiado(f.id, used, fee, PaymentMethods.CARD,
+        note = "Pagó en línea (Pagar mi cuota)" + (if (card.isNotBlank()) " · $card" else ""), deviceId = Payments.CLOUD_DEVICE, user = "Enlace de pago"), now, online = true)
+    val pay = db.fiadoQueries.payById(payId).executeAsOne()
+    val what = listOfNotNull(pay.creditNumber?.let { "Abono #$it" }, pay.feeSaleId?.let { db.saleQueries.selectById(it).executeAsOneOrNull() }?.let { "recargo (venta #${it.number})" })
+        .joinToString(" y ")
+    db.paymentQueries.setCredit(pay.creditNumber, if (used < p.amount) "$what · pagó ${Money.format(p.amount - used, sym)} de más: devuélvele la diferencia" else "$what anotado", now, p.id)
 }
 
 /** La actividad: qué se hizo con un fiado. */
@@ -341,7 +366,8 @@ internal fun Repository.describeFiado(op: Op.FiadoOp): Pair<String, String>? {
     fun who(id: Long) = f(id)?.let { "${Fiados.code(it.number)} · ${it.clientName}" }.orEmpty()
     return when (op) {
         is Op.SaveFiado -> "Fió un equipo" to "${op.client.name.trim()} · ${Money.format(op.price, sym)} · inicial ${Money.format(op.down, sym)}"
-        is Op.CollectFiado -> "Cobró una cuota de un fiado" to "${who(op.fiadoId)} · ${Money.format(op.amount, sym)} · ${op.method}"
+        is Op.CollectFiado -> "Cobró una cuota de un fiado" to "${who(op.fiadoId)} · ${Money.format(op.amount, sym)} · ${op.method}" +
+            if (op.discount > 0) " · ${Fiados.DISCOUNT_REASON.lowercase()} ${Money.format(op.discount, sym)}" else ""
         is Op.RescheduleFiado -> "Reprogramó un fiado" to "${who(op.fiadoId)} · ${op.reason.trim()}"
         is Op.WaiveFiadoFees -> "Perdonó recargo de un fiado" to "${who(op.fiadoId)} · ${Money.format(op.amount, sym)} · ${op.reason.trim()}"
         is Op.CancelFiado -> "Anuló un fiado" to "${who(op.fiadoId)} · ${op.reason.trim()}"
@@ -421,6 +447,10 @@ suspend fun Repository.fiadoReport(from: Long, to: Long): FiadoReport = withCont
         val financedPlusInterest = (sale.total - r.f.down).coerceAtLeast(1)
         val paid = db.creditQueries.bySale(sid).executeAsList().filter { it.status == CreditStatus.OK && it.createdAt in from until to && it.createdAt != sale.createdAt }.sumOf { it.amount }
         interest += Math.round(paid.toDouble() * r.f.interest / financedPlusInterest)
+        // El descuento por saldar antes es interés que no se cobró: el reparto de arriba ya le quitó su parte de interés a lo
+        // que no se abonó (D × interés ÷ total), así que falta quitar el resto (D × lo que no es interés ÷ total).
+        val off = db.inventoryQueries.returnsBySale(sid).executeAsList().filter { it.createdAt in from until to && it.reason.startsWith(Fiados.DISCOUNT_REASON) }.sumOf { it.total }
+        if (off > 0) interest -= Math.round(off.toDouble() * (financedPlusInterest - r.f.interest).coerceAtLeast(0) / financedPlusInterest)
     }
     val fees = db.fiadoQueries.paysBetween(from, to).executeAsList().sumOf { it.fee }
     val settled = rows.filter { it.f.status == Fiados.PAID && (it.f.closedAt ?: 0) in from until to }
@@ -444,8 +474,8 @@ fun Repository.fiadoRemindersToday(today: LocalDate = Time.local(Time.now()).dat
 suspend fun Repository.createFiado(op: Op.SaveFiado): Long = runOp(op.copy(user = op.user.ifBlank { userName }, deviceId = op.deviceId.ifBlank { deviceId },
     userId = op.userId ?: currentUser.value?.id)).let { (it as JsonPrimitive).content.toLong() }
 
-suspend fun Repository.collectFiado(fiadoId: Long, amount: Long, fee: Long, method: String, accountId: Long? = null, ref: String = "", note: String = ""): Long =
-    runOp(Op.CollectFiado(fiadoId, amount, fee, method, accountId, ref, note, deviceId, currentUser.value?.id, userName)).let { (it as JsonPrimitive).content.toLong() }
+suspend fun Repository.collectFiado(fiadoId: Long, amount: Long, fee: Long, method: String, accountId: Long? = null, ref: String = "", note: String = "", discount: Long = 0): Long =
+    runOp(Op.CollectFiado(fiadoId, amount, fee, method, accountId, ref, note, deviceId, currentUser.value?.id, userName, discount = discount)).let { (it as JsonPrimitive).content.toLong() }
 
 suspend fun Repository.rescheduleFiado(fiadoId: Long, count: Int, freq: String, freqDay: Int, first: LocalDate, reason: String) {
     runOp(Op.RescheduleFiado(fiadoId, count, freq, freqDay, first.toString(), reason, userName))

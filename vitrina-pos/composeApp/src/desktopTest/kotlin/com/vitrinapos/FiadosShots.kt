@@ -14,6 +14,7 @@ import com.vitrinapos.data.Time
 import com.vitrinapos.data.fiadoRow
 import com.vitrinapos.data.signFiado
 import com.vitrinapos.data.logFiado
+import com.vitrinapos.data.saveFiadoConf
 import com.vitrinapos.ui.screens.FiadoDraft
 import com.vitrinapos.ui.screens.FiadoNewPreview
 import com.vitrinapos.ui.screens.FiadoPreview
@@ -80,10 +81,16 @@ class FiadosShots {
             S("6-configuracion", true, false, 1500, 892, {}, { a -> a.selectTab(Screen.Fiados); a.open(Screen.FiadoSettings) }),
             S("7-por-cobrar", true, false, 940, 892, {}, { a -> a.selectTab(Screen.Receivables) }),
             S("8-recordar-a-todos", true, false, 940, 892, { FiadoPreview.remindQueue = true }, { a -> a.selectTab(Screen.Fiados) }),
+            // Saldar antes con descuento (encendido al 50 %) y la hora de los recordatorios.
+            S("6b-configuracion-saldar", true, true, 1000, 2100, { runBlocking { g.repo.saveFiadoConf(Fiados.Config(earlyDiscount = true, earlyPct = 50)) } },
+                { a -> a.selectTab(Screen.Fiados); a.open(Screen.FiadoSettings) }),
+            S("10-saldar-descuento", true, true, 940, 1000, { FiadoPreview.payoffFor = sh.maria }, { a -> a.selectTab(Screen.Fiados); a.open(Screen.FiadoDetail(sh.maria)) }),
+            S("10b-saldar-atrasado", false, true, 940, 1000, { FiadoPreview.payoffFor = sh.ana }, { a -> a.selectTab(Screen.Fiados); a.open(Screen.FiadoDetail(sh.ana)) }),
         )
         val guideNames = mapOf("1-tablero-pc" to "fiados-tablero-pc", "1-tablero-cel" to "fiados-tablero-celular", "2a-paso1-cliente-cel" to "fiados-nuevo-cliente-celular",
             "2c-paso3-cuotas-pc" to "fiados-nuevo-cuotas-pc", "2d-paso4-contrato-pc" to "fiados-nuevo-contrato-pc", "3-ficha-pc" to "fiados-ficha-pc",
-            "3-ficha-cel" to "fiados-ficha-celular", "4-cobrar-cel" to "fiados-cobrar-celular", "5-reportes-pc" to "fiados-reportes-pc", "6-configuracion-pc" to "fiados-configuracion-pc")
+            "3-ficha-cel" to "fiados-ficha-celular", "4-cobrar-cel" to "fiados-cobrar-celular", "5-reportes-pc" to "fiados-reportes-pc", "6-configuracion-pc" to "fiados-configuracion-pc",
+            "6b-configuracion-saldar-pc" to "fiados-saldar-y-hora-pc", "10-saldar-descuento-cel" to "fiados-saldar-descuento-celular")
         try {
             for (s in shots) for ((suffix, on) in listOf("pc" to s.pc, "cel" to s.cel)) {
                 if (!on) continue

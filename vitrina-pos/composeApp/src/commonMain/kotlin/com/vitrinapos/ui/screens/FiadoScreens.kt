@@ -111,9 +111,11 @@ import kotlinx.datetime.plus
 /** Para las capturas y las pruebas de pantalla: abrir la hoja de cobrar, el aviso de los recordatorios o un filtro. */
 object FiadoPreview {
     var collectFor: Long? = null
+    /** Abrir la hoja de "Saldar el fiado" (Más → Saldar). */
+    var payoffFor: Long? = null
     var remindQueue = false
     var filter: String? = null
-    fun reset() { collectFor = null; remindQueue = false; filter = null }
+    fun reset() { collectFor = null; payoffFor = null; remindQueue = false; filter = null }
 }
 
 /** Si el módulo se ve: encendido en Configuración, o ya hay fiados (lo que se usa nunca se esconde). */
@@ -391,14 +393,15 @@ fun FiadoDetailScreen(id: Long) {
     val version by app.repo.fiadosVersion.collectAsState()
     val credits by app.repo.recentCreditPayments.collectAsState()
     val row by produceState<Fiados.Row?>(null, id, version, credits) { value = app.repo.fiadoRow(id) }
-    var collect by remember { mutableStateOf(FiadoPreview.collectFor == id) }
+    var collect by remember { mutableStateOf(FiadoPreview.collectFor == id || FiadoPreview.payoffFor == id) }
+    var payoff by remember { mutableStateOf(FiadoPreview.payoffFor == id) }
     var dialog by remember { mutableStateOf<String?>(null) }
     var photo by remember { mutableStateOf<Int?>(null) }
     var showAll by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Fiados de equipos", subtitle = row?.let { "${it.code} · ${it.f.clientName}" }, onBack = { app.back() })
         val r = row ?: return@Column
-        if (collect) FiadoCollectSheet(id) { collect = false }
+        if (collect) FiadoCollectSheet(id, payoff) { collect = false; payoff = false }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val wide = maxWidth >= 900.dp
             val phone = maxWidth < 600.dp
@@ -446,7 +449,7 @@ fun FiadoDetailScreen(id: Long) {
                 LockCard(if (r.f.lockProvider.isBlank()) "Bloqueo: no conectado" else "Bloqueo: ${r.f.lockState}", "Fase 2 · Samsung Knox Guard")
                 ProofsOf(r)
                 MessagesCard(r)
-                MoreActions(r) { dialog = it }
+                MoreActions(r) { if (it == "saldar") { payoff = true; collect = true } else dialog = it }
             }
             Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = if (phone) 14.dp else 22.dp, vertical = 6.dp).padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -604,6 +607,7 @@ private fun MoreActions(r: Fiados.Row, onPick: (String) -> Unit) {
                 Text(text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) MaterialTheme.colorScheme.onSurface else AppTheme.extra.muted)
             }
         }
+        if (r.active && r.balance > 0) item("💰", "Saldar el fiado (paga todo hoy)", "mas-saldar", app.can(Permission.COLLECT)) { onPick("saldar") }
         if (r.f.signClient.isBlank() || r.f.signSeller.isBlank()) item("✍️", "Firmar el contrato", "mas-firmar", can) { onPick("firmar") }
         if (r.active && r.balance > 0) item("📅", "Reprogramar las cuotas", "mas-reprogramar", can) { onPick("reprogramar") }
         if (r.feesDue > 0) item("🤝", "Perdonar recargo (${Money.whole(r.feesDue, sym)})", "mas-perdonar", can) { onPick("perdonar") }
@@ -616,20 +620,46 @@ private fun MoreActions(r: Fiados.Row, onPick: (String) -> Unit) {
 
 private class CollectDone(val payId: Long, val amount: Long, val fee: Long)
 
-/** La hoja de cobrar: 1 cuota, todo el saldo u otro monto (primero el recargo), cómo pagó y "Cobrar". */
+/** Una línea del desglose (Saldar el fiado): el texto (con su explicación chiquita) y el monto. */
 @Composable
-fun FiadoCollectSheet(id: Long, onDismiss: () -> Unit) {
+private fun BreakLine(label: String, value: String, color: Color = Color.Unspecified, sub: String? = null, strong: Boolean = false, tag: String? = null,
+                      top: Boolean = false, extra: (@Composable () -> Unit)? = null) {
+    if (top) com.vitrinapos.ui.components.Divider()
+    Row(Modifier.fillMaxWidth().padding(vertical = if (strong) 9.dp else 5.dp).let { m -> tag?.let { m.testTag(it) } ?: m }, verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f)) {
+            Text(label, color = color, fontSize = if (strong) 16.sp else 14.sp, fontWeight = if (strong) FontWeight.ExtraBold else FontWeight.Normal)
+            sub?.let { Text(it, fontSize = 11.5.sp, color = AppTheme.extra.muted) }
+            extra?.invoke()
+        }
+        Text(value, color = color, fontSize = if (strong) 16.sp else 14.sp, fontWeight = FontWeight.ExtraBold)
+    }
+}
+
+/**
+ * La hoja de cobrar: 1 cuota, todo el saldo u otro monto (primero el recargo), cómo pagó y "Cobrar". Con "Todo el saldo" (o
+ * desde Más → Saldar, [payoff]) es "Saldar el fiado": lo que falta, el recargo, el descuento por saldar antes (si está
+ * encendido; quien maneja los fiados lo puede bajar o quitar) y el total.
+ */
+@Composable
+fun FiadoCollectSheet(id: Long, payoff: Boolean = false, onDismiss: () -> Unit) {
     val app = LocalAppState.current
     val scope = rememberSafeScope()
     val sym = app.settings.currencySymbol
+    val conf by app.repo.fiadoConf.collectAsState()
     val row by produceState<Fiados.Row?>(null, id) { value = app.repo.fiadoRow(id) }
     val r = row ?: return
-    var choice by remember { mutableStateOf("una") }
+    var choice by remember { mutableStateOf(if (payoff) "todo" else "una") }
     var other by remember { mutableStateOf<Long?>(r.oneCuota) }
     var method by remember { mutableStateOf(PaymentMethods.CASH) }
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf<CollectDone?>(null) }
-    val amount = when (choice) { "una" -> r.oneCuota; "todo" -> r.owed; else -> other ?: 0L }
+    // El descuento por saldar antes: null = el de la configuración; se puede bajar o quitar (permiso de fiados).
+    var discountSet by remember { mutableStateOf<Long?>(null) }
+    var editDiscount by remember { mutableStateOf(false) }
+    val settle = choice == "todo"
+    val maxDisc = Fiados.earlyDiscount(r, conf.cfg)
+    val disc = if (settle) (discountSet ?: maxDisc).coerceIn(0, maxDisc) else 0L
+    val amount = when (choice) { "una" -> r.oneCuota; "todo" -> r.owed - disc; else -> other ?: 0L }
     val split = Fiados.allocate(amount, r.feesDue, r.balance)
     done?.let { d -> CollectDoneSheet(r, d, onDismiss); return }
     val n = r.next
@@ -638,26 +668,64 @@ fun FiadoCollectSheet(id: Long, onDismiss: () -> Unit) {
             if (busy || split == null) return@Button
             busy = true
             scope.launch {
-                runCatching { app.repo.collectFiado(id, amount, split.fee, method) }
+                runCatching { app.repo.collectFiado(id, amount, split.fee, method, discount = disc) }
                     .onSuccess { done = CollectDone(it, amount, split.fee) }
                     .onFailure { app.toast(it.message ?: "No se pudo cobrar") }
                 busy = false
             }
         }, enabled = split != null && !busy, modifier = Modifier.fillMaxWidth().height(54.dp).testTag("cobrar-fiado"), shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = FiadoColors.green, contentColor = Color.White)) {
-            Text(if (busy) "Cobrando…" else "Cobrar ${Money.whole(amount, sym)}", fontWeight = FontWeight.Black, fontSize = 16.sp)
+            Text(if (busy) "Cobrando…" else if (settle) "Cobrar y saldar ${Money.whole(amount, sym)}" else "Cobrar ${Money.whole(amount, sym)}", fontWeight = FontWeight.Black, fontSize = 16.sp)
         }
-        Text("Se imprime el recibo y se lo mandas por WhatsApp", fontSize = 12.sp, color = AppTheme.extra.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+        Text(if (settle) "El equipo queda pagado y se libera" else "Se imprime el recibo y se lo mandas por WhatsApp", fontSize = 12.sp, color = AppTheme.extra.muted,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
     }) { _ ->
-        Text(if (n != null) "Cobrar cuota ${n.c.n}" else "Cobrar recargo", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
-        Text("${r.f.clientName} · ${r.f.device}", fontSize = 13.sp, color = AppTheme.extra.muted)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OptionCard(if (r.feesDue > 0) "1 cuota + recargo" else "1 cuota", Money.whole(r.oneCuota, sym), choice == "una", Modifier.weight(1f), tag = "opcion-una") { choice = "una" }
-            OptionCard("Todo el saldo", Money.whole(r.owed, sym), choice == "todo", Modifier.weight(1f), tag = "opcion-todo") { choice = "todo" }
+        if (settle) {
+            Text("Saldar el fiado", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+            Text("${r.firstName} paga todo lo que falta hoy", fontSize = 13.sp, color = AppTheme.extra.muted)
+        } else {
+            Text(if (n != null) "Cobrar cuota ${n.c.n}" else "Cobrar recargo", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+            Text("${r.f.clientName} · ${r.f.device}", fontSize = 13.sp, color = AppTheme.extra.muted)
         }
-        MoneyInput(if (choice == "otro") other else amount, { other = it; choice = "otro" }, "Otro monto",
-            error = if (choice == "otro" && (other ?: 0) > r.owed) "Debe ${Money.whole(r.owed, sym)}" else null)
-        if (r.feesDue > 0 && split != null) Text("De esto, ${Money.whole(split.fee, sym)} es recargo por atraso (se cobra primero, aparte) y ${Money.whole(split.cuota, sym)} va a las cuotas.",
+        if (!payoff) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OptionCard(if (r.feesDue > 0) "1 cuota + recargo" else "1 cuota", Money.whole(r.oneCuota, sym), choice == "una", Modifier.weight(1f), tag = "opcion-una") { choice = "una" }
+                OptionCard("Todo el saldo", Money.whole(r.owed - maxDisc, sym), choice == "todo", Modifier.weight(1f), tag = "opcion-todo") { choice = "todo" }
+            }
+            if (!settle) MoneyInput(if (choice == "otro") other else amount, { other = it; choice = "otro" }, "Otro monto",
+                error = if (choice == "otro" && (other ?: 0) > r.owed) "Debe ${Money.whole(r.owed, sym)}" else null)
+        }
+        if (settle) {
+            val left = r.states.count { it.status != Debts.Status.PAID }
+            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line),
+                modifier = Modifier.fillMaxWidth().testTag("desglose-saldar")) {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    BreakLine("Lo que falta ($left ${if (left == 1) "cuota" else "cuotas"})", Money.whole(r.balance, sym))
+                    if (r.feesDue > 0) BreakLine("Recargo por atraso", Money.whole(r.feesDue, sym), FiadoColors.red)
+                    if (maxDisc > 0) {
+                        val can = app.can(Permission.FIADOS)
+                        val sub = when {
+                            disc == maxDisc -> "${conf.cfg.earlyPct} % del interés que falta"
+                            disc == 0L -> "Quitado en este cobro (era ${Money.whole(maxDisc, sym)})"
+                            else -> "Bajado en este cobro (hasta ${Money.whole(maxDisc, sym)})"
+                        }
+                        BreakLine("Descuento por saldar antes", if (disc > 0) "−${Money.whole(disc, sym)}" else Money.whole(0, sym), FiadoColors.green, sub, tag = "linea-descuento", extra = {
+                            if (can) Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 2.dp)) {
+                                Text(if (editDiscount) "Listo" else "Cambiar", fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, color = FiadoColors.green,
+                                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { editDiscount = !editDiscount }.testTag("cambiar-descuento"))
+                                if (disc > 0) Text("Quitar", fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, color = AppTheme.extra.muted,
+                                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { discountSet = 0; editDiscount = false }.testTag("quitar-descuento"))
+                                else Text("Ponerlo otra vez", fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, color = AppTheme.extra.muted,
+                                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { discountSet = null }.testTag("poner-descuento"))
+                            }
+                        })
+                        if (editDiscount && can) MoneyInput(disc, { discountSet = (it ?: 0).coerceIn(0, maxDisc) }, "Descuento (hasta ${Money.whole(maxDisc, sym)})",
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp).testTag("monto-descuento"))
+                    }
+                    BreakLine("Total a cobrar", Money.whole(amount, sym), strong = true, top = true, tag = "total-saldar")
+                }
+            }
+        } else if (r.feesDue > 0 && split != null) Text("De esto, ${Money.whole(split.fee, sym)} es recargo por atraso (se cobra primero, aparte) y ${Money.whole(split.cuota, sym)} va a las cuotas.",
             fontSize = 12.5.sp, color = FiadoColors.red, fontWeight = FontWeight.SemiBold)
         Text("¿Cómo pagó?", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -903,6 +971,7 @@ fun FiadoReportsScreen() {
                     FiadoPanel(mod.testTag("recordatorios"), onClick = if (app.allows(Screen.FiadoSettings)) ({ app.open(Screen.FiadoSettings) }) else null) {
                         Text("Recordatorios automáticos", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
                         val c = conf.cfg
+                        Text("Salen cada día a las ${Fiados.hourText(c.remindHour)}", fontSize = 12.5.sp, color = AppTheme.extra.muted)
                         listOf(Triple("💬", "1 día antes", c.remindBefore), Triple("💬", "El día del pago", c.remindDay),
                             Triple("💬", "Cada ${c.lateEvery} ${if (c.lateEvery == 1) "día" else "días"} de atraso", c.remindLate), Triple("✉️", "Recibo por correo al pagar", c.receiptMail),
                         ).forEachIndexed { i, (ic, l, on) ->
@@ -936,7 +1005,7 @@ fun FiadoSettingsScreen() {
     var rate by remember(conf) { mutableStateOf(Debts.pct(conf.cfg.rate).removeSuffix(" %")) }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Fiados de equipos", subtitle = "Configuración", onBack = { app.back() })
-        Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
+        Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp).widthIn(max = 1100.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             FiadoPanel(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -960,22 +1029,12 @@ fun FiadoSettingsScreen() {
                     c = when (f) { Fiados.WEEKLY -> c.copy(freq = f, weekday = d); Fiados.MONTHLY -> c.copy(freq = f, monthDay = d); else -> c.copy(freq = f) }
                 }
             }
-            FiadoPanel(Modifier.fillMaxWidth().testTag("config-recordatorios")) {
-                Text("Recordatorios automáticos", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                Text("Por correo, cada mañana, a los clientes que tienen correo (con la cuenta en la nube). Cada uno queda en el fiado.", fontSize = 12.5.sp, color = AppTheme.extra.muted)
-                @Composable fun sw(label: String, v: Boolean, f: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, Modifier.weight(1f), fontSize = 14.5.sp); Switch(v, f)
-                }
-                sw("💬 1 día antes", c.remindBefore) { c = c.copy(remindBefore = it) }
-                sw("💬 El día del pago", c.remindDay) { c = c.copy(remindDay = it) }
-                sw("💬 Cuando se atrasa", c.remindLate) { c = c.copy(remindLate = it) }
-                if (c.remindLate) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Cada cuántos días de atraso", fontSize = 13.sp, modifier = Modifier.weight(1f), color = AppTheme.extra.muted)
-                    TextButton(onClick = { c = c.copy(lateEvery = (c.lateEvery - 1).coerceAtLeast(1)) }) { Text("−", fontSize = 18.sp) }
-                    Text("${c.lateEvery}", fontWeight = FontWeight.ExtraBold)
-                    TextButton(onClick = { c = c.copy(lateEvery = (c.lateEvery + 1).coerceAtMost(30)) }) { Text("+", fontSize = 18.sp) }
-                }
-                sw("✉️ Recibo por correo al pagar", c.receiptMail) { c = c.copy(receiptMail = it) }
+            // Saldar antes y Recordatorios: lado a lado en la computadora, una debajo de otra en el celular.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val early: @Composable (Modifier) -> Unit = { m -> EarlyPanel(c, sym, m) { c = it } }
+                val remind: @Composable (Modifier) -> Unit = { m -> RemindPanel(c, m) { c = it } }
+                if (maxWidth >= 900.dp) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { early(Modifier.weight(1f)); remind(Modifier.weight(1f)) }
+                else Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { early(Modifier.fillMaxWidth()); remind(Modifier.fillMaxWidth()) }
             }
             FiadoPanel(Modifier.fillMaxWidth()) {
                 Text("Página del cliente", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
@@ -993,7 +1052,7 @@ fun FiadoSettingsScreen() {
                 }
                 Text("Una por línea. {recargo} y {gracia} se llenan solos con los números de cada fiado.", fontSize = 12.5.sp, color = AppTheme.extra.muted)
                 TextInput(c.clauses, { c = c.copy(clauses = it.take(4_000)) }, "Cláusulas", singleLine = false, minLines = 6)
-                Text("Vista: " + Fiados.clauses(c.clauses, c.lateFee, c.graceDays, sym).getOrNull(2).orEmpty(), fontSize = 12.sp, color = AppTheme.extra.muted)
+                Text("Vista: " + Fiados.clauses(c.clauses, c.lateFee, c.graceDays, sym, Fiados.earlyOf(c)).getOrNull(2).orEmpty(), fontSize = 12.sp, color = AppTheme.extra.muted)
             }
         }
         Surface(shadowElevation = 8.dp) {
@@ -1003,6 +1062,67 @@ fun FiadoSettingsScreen() {
             }, modifier = Modifier.fillMaxWidth().padding(16.dp).height(52.dp).testTag("guardar-config-fiados"), shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = FiadoColors.green, contentColor = Color.White)) { Text("Guardar", fontWeight = FontWeight.Black) }
         }
+    }
+}
+
+/** Una fila de la configuración: el título (con su explicación chiquita) y su control a la derecha; raya fina arriba. */
+@Composable
+private fun CfgRow(title: String, sub: String? = null, first: Boolean = false, control: @Composable () -> Unit) {
+    if (!first) com.vitrinapos.ui.components.Divider()
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+            sub?.let { Text(it, fontSize = 12.sp, color = AppTheme.extra.muted) }
+        }
+        control()
+    }
+}
+
+/** Saldar antes: el descuento (apagado de entrada) y cuánto del interés que falta se rebaja. */
+@Composable
+private fun EarlyPanel(c: Fiados.Config, sym: String, modifier: Modifier, onChange: (Fiados.Config) -> Unit) {
+    FiadoPanel(modifier.testTag("config-saldar")) {
+        Text("Saldar antes", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+        CfgRow("Descuento por saldar antes", "Si el cliente paga todo de una vez, se rebaja parte del interés que falta", first = true) {
+            Switch(c.earlyDiscount, { onChange(c.copy(earlyDiscount = it)) }, modifier = Modifier.testTag("descuento-saldar"))
+        }
+        if (c.earlyDiscount) {
+            val pcts: @Composable () -> Unit = { FiadoSegment(Fiados.earlyPcts.map { Triple("$it", "$it %", null) }, "${c.earlyPct}") { onChange(c.copy(earlyPct = it.toInt())) } }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // En el celular, las opciones debajo del texto (no caben al lado).
+                if (maxWidth >= 440.dp) Column { CfgRow("Cuánto del interés que falta", control = pcts) }
+                else Column {
+                    com.vitrinapos.ui.components.Divider()
+                    Text("Cuánto del interés que falta", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp, bottom = 8.dp))
+                    pcts()
+                }
+            }
+            Text(Fiados.earlyExample(c.earlyPct, sym), fontSize = 13.sp, color = FiadoColors.green, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(FiadoColors.green.copy(alpha = 0.1f)).padding(horizontal = 12.dp, vertical = 10.dp))
+            Text("Cuenta solo el interés de las cuotas que todavía no han vencido. La cláusula del contrato lo dice sola.", fontSize = 12.sp, color = AppTheme.extra.muted,
+                modifier = Modifier.padding(top = 8.dp))
+        } else Text("Apagado: si paga todo antes, paga lo que falta completo (como dice el contrato).", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 2.dp))
+    }
+}
+
+/** Recordatorios: la hora a la que salen, cuáles se mandan y el recibo por correo. */
+@Composable
+private fun RemindPanel(c: Fiados.Config, modifier: Modifier, onChange: (Fiados.Config) -> Unit) {
+    FiadoPanel(modifier.testTag("config-recordatorios")) {
+        Text("Recordatorios", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+        CfgRow("Hora de los recordatorios", "Los correos salen cada día a esta hora (la del negocio)", first = true) {
+            com.vitrinapos.ui.components.PillSelect(Fiados.hourText(c.remindHour), Fiados.remindHours.toList(), Fiados::hourText, "hora-recordatorios") { onChange(c.copy(remindHour = it)) }
+        }
+        CfgRow("1 día antes") { Switch(c.remindBefore, { onChange(c.copy(remindBefore = it)) }) }
+        CfgRow("El día del pago") { Switch(c.remindDay, { onChange(c.copy(remindDay = it)) }) }
+        CfgRow("Cada ${c.lateEvery} ${if (c.lateEvery == 1) "día" else "días"} de atraso", if (c.remindLate) "Toca − o + para cambiar cada cuántos días" else null) {
+            if (c.remindLate) Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { onChange(c.copy(lateEvery = (c.lateEvery - 1).coerceAtLeast(1))) }) { Text("−", fontSize = 18.sp) }
+                TextButton(onClick = { onChange(c.copy(lateEvery = (c.lateEvery + 1).coerceAtMost(30))) }) { Text("+", fontSize = 18.sp) }
+            }
+            Switch(c.remindLate, { onChange(c.copy(remindLate = it)) })
+        }
+        CfgRow("Recibo por correo al cobrar") { Switch(c.receiptMail, { onChange(c.copy(receiptMail = it)) }) }
     }
 }
 

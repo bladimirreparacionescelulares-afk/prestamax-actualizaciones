@@ -232,4 +232,94 @@ class FiadosNubeTest {
         assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
         assertTrue(mailer.sent.last().second.endsWith("Recibo de tu cuota"), mailer.sent.last().second)
     }
+
+    @Test
+    fun pagarEnLineaLaCuotaConSuRecargo() = testApplication {
+        val c = api()
+        val s = c.business("recargo@celulares.com", "Bladi Tech Celular")
+        val repo = server.tenants.repo(s.biz)
+        server.control.addExtraModule(s.biz, Modules.FIADOS, 0)
+        repo.applyLocal(Op.SaveSettings(mapOf("requireCash" to "true", Fiados.MOD_KEY to "true")))
+        val pid = repo.applyLocal(Op.SaveProduct(ProductDraft(null, "Galaxy A05", "A05", null, null, 800_000, 2_250_000, 0.0, 1.0, "und", true, true, null, "")
+            .copy(serialized = true), "Dueño")).toString().toLong()
+        repo.applyLocal(Op.AddUnits(pid, listOf("351234560000021"), "Dueño"))
+        val today = Time.local(Time.now()).date
+        repo.applyLocal(Op.SaveSettings(mapOf("requireCash" to "false")))
+        val id = repo.applyLocal(newFiado(pid, "351234560000021", Fiados.firstDue(today, Fiados.WEEKLY, 5)).copy(count = 8, rate = 0.0)).toString().toLong()
+        repo.applyLocal(Op.SaveSettings(mapOf("requireCash" to "true")))
+        // La primera cuota (RD$2,250) venció hace 4 días: 3 días de recargo de RD$50 (1 de gracia).
+        val f = repo.db.fiadoQueries.byId(id).executeAsOne()
+        val dates = Fiados.dueDates(today.plus(DatePeriod(days = -4)), Fiados.WEEKLY, 0, 8)
+        repo.db.fiadoQueries.setPlan(f.freq, f.freqDay, com.vitrinapos.data.Debts.encode(com.vitrinapos.data.Debts.decode(f.cuotas).mapIndexed { i, q -> q.copy(due = dates[i]) }),
+            f.planFrom, f.planAt, 0, f.events, Time.now(), id)
+        assertEquals(HttpStatusCode.OK, c.postJson("/v1/taller/enlace", mapOf<String, String>(), s.token, s.user).status)
+        repo.applyLocal(Op.SaveSettings(mapOf("payPractice" to "true", "payLink" to "true", "payLinkProvider" to Payments.PRACTICE)))
+        val (pubId, code) = Fiados.path(s.biz, repo.currentSettings().repairKey, f.number).removePrefix("/fiado/").split('/')
+        // La página: el desglose (cuota + recargo = a pagar hoy), calculado aquí con las reglas de la app.
+        val pub = c.get("/v1/fiado/$pubId/$code") { header("X-Forwarded-For", "10.6.6.1") }.body<PubFiado>()
+        assertTrue(pub.canPay)
+        assertEquals(240_000, pub.payAmount); assertEquals(15_000, pub.payFee); assertEquals("Recargo por atraso (3 días)", pub.feeLabel)
+        assertEquals(listOf(225_000L), pub.payLines.map { it.amount })
+        assertTrue(pub.payLines.single().label.startsWith("Cuota 1 · "))
+        // El enlace cobra la cuota con el recargo, y el desglose sale en su página.
+        val pay: PubFiadoPay = c.post("/v1/fiado/$pubId/$code/pagar") { header("X-Forwarded-For", "10.6.6.2") }.body()
+        val linkCode = pay.url.substringAfterLast("/p/")
+        val link = repo.db.payLinkQueries.byCode(linkCode).executeAsOne()
+        assertEquals(240_000, link.amount)
+        assertTrue(link.detail.contains("Recargo por atraso (3 días)|15000"), link.detail)
+        val page = c.get("/v1/enlace/$linkCode/pagar").bodyAsText()
+        val order = Regex("/v1/pago/e\\.$linkCode/([A-Z0-9]+)/practica").find(page)!!.groupValues[1]
+        c.submitForm("/v1/pago/e.$linkCode/$order/practica", parameters { append("r", "ok") })
+        // Se anota como en el negocio: primero el recargo (la venta "Recargo por atraso") y después la cuota más vieja.
+        val r = repo.fiadoRowSync(repo.db.fiadoQueries.byId(id).executeAsOne())
+        assertEquals(0, r.feesDue); assertEquals(1, r.paidCount); assertEquals(0, r.lateDays)
+        val p = r.pays.single { it.method == PaymentMethods.CARD }
+        assertEquals(240_000, p.amount); assertEquals(15_000, p.fee); assertEquals(225_000, p.cuota)
+        val feeSale = repo.db.saleQueries.selectById(p.feeSaleId!!).executeAsOne()
+        assertEquals(15_000, feeSale.total)
+        assertTrue(repo.db.saleQueries.itemsBySale(feeSale.id).executeAsList().single().name.startsWith("Recargo por atraso"))
+        // Sin atraso, la página vuelve a lo de siempre: la próxima cuota sola.
+        val after = c.get("/v1/fiado/$pubId/$code") { header("X-Forwarded-For", "10.6.6.3") }.body<PubFiado>()
+        assertEquals(0, after.payFee); assertEquals("", after.feeLabel); assertEquals(225_000, after.payAmount)
+    }
+
+    @Test
+    fun losRecordatoriosSalenALaHoraDelNegocio() = testApplication {
+        val c = api()
+        val s = c.business("hora@celulares.com", "Bladi Tech Celular")
+        val repo = server.tenants.repo(s.biz)
+        server.control.addExtraModule(s.biz, Modules.FIADOS, 0)
+        repo.applyLocal(Op.SaveSettings(mapOf("requireCash" to "false", Fiados.MOD_KEY to "true")))
+        val pid = repo.applyLocal(Op.SaveProduct(ProductDraft(null, "iPhone 12 64 GB", "IP12", null, null, 2_000_000, 3_000_000, 0.0, 1.0, "und", true, true, null, "")
+            .copy(serialized = true), "Dueño")).toString().toLong()
+        repo.applyLocal(Op.AddUnits(pid, listOf("353912110000099"), "Dueño"))
+        val today = Time.local(Time.now()).date
+        val id = repo.applyLocal(newFiado(pid, "353912110000099", Fiados.firstDue(today, Fiados.WEEKLY, 5)).copy(price = 3_000_000)).toString().toLong()
+        val f = repo.db.fiadoQueries.byId(id).executeAsOne()
+        val tomorrow = today.plus(DatePeriod(days = 1))
+        val cuotas = com.vitrinapos.data.Debts.decode(f.cuotas).mapIndexed { i, q -> q.copy(due = tomorrow.plus(DatePeriod(days = 7 * i))) }
+        repo.db.fiadoQueries.setPlan(f.freq, f.freqDay, com.vitrinapos.data.Debts.encode(cuotas), f.planFrom, f.planAt, 0, f.events, Time.now(), id)
+        // De entrada a las 9:00 a. m.; este negocio la puso a las 3:00 p. m.
+        assertEquals(9, Fiados.Config().remindHour)
+        assertEquals("3:00 p. m.", Fiados.hourText(15)); assertEquals("12:00 p. m.", Fiados.hourText(12)); assertEquals("9:00 a. m.", Fiados.hourText(9))
+        repo.applyLocal(Op.SaveSettings(mapOf(Fiados.CFG_KEY to Fiados.encode(Fiados.Config(remindHour = 15)))))
+        // Fuera de las horas que se ofrecen (6 a. m. a 9 p. m.) se acomoda: nunca a las 3:00 a. m. de las tareas de la noche.
+        assertEquals(6, Fiados.parse(Fiados.encode(Fiados.Config(remindHour = 3))).remindHour)
+        // A su hora o hasta 2 horas después (si el servidor estuvo apagado); nunca antes.
+        assertFalse(FiadoCloud.hourDue(15, 14)); assertTrue(FiadoCloud.hourDue(15, 15)); assertTrue(FiadoCloud.hourDue(15, 17)); assertFalse(FiadoCloud.hourDue(15, 18))
+        fun at(h: Int, m: Int) = java.time.ZonedDateTime.of(java.time.LocalDate.parse(today.toString()), java.time.LocalTime.of(h, m), Tenants.ZONE).toInstant().toEpochMilli()
+        val before = mailer.sent.size
+        // A las 9:10 a. m. no le toca (ni queda anotado).
+        assertEquals(0, server.fiados.runHourly(at(9, 10)))
+        assertEquals(null, server.control.setting(FiadoCloud.doneKey(s.biz)))
+        // A las 3:10 p. m., sí: un correo.
+        assertEquals(1, server.fiados.runHourly(at(15, 10)))
+        assertEquals(before + 1, mailer.sent.size)
+        assertTrue("Mañana vence tu cuota" in mailer.sent.last().second)
+        // Nunca dos veces el mismo día (ni en la misma hora ni en la de ponerse al día).
+        assertEquals(0, server.fiados.runHourly(at(15, 40)))
+        assertEquals(0, server.fiados.runHourly(at(16, 10)))
+        assertEquals(before + 1, mailer.sent.size)
+        assertEquals(java.time.LocalDate.parse(today.toString()).toString(), server.control.setting(FiadoCloud.doneKey(s.biz)))
+    }
 }

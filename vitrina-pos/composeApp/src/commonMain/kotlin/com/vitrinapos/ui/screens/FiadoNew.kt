@@ -415,7 +415,7 @@ private fun contractText(app: AppState, d: FiadoDraft, plan: Fiados.Plan): Strin
     val sym = app.settingsNow.currencySymbol
     val cfg = app.repo.fiadoConf.value.cfg
     val facts = Fiados.contractFacts(d.name, d.doc, d.device, d.serial, plan, d.freq, d.lateFee, d.grace, d.rate.replace(',', '.').toDoubleOrNull() ?: 0.0, sym)
-    val clauses = Fiados.clauses(cfg.clauses, d.lateFee, d.grace, sym)
+    val clauses = Fiados.clauses(cfg.clauses, d.lateFee, d.grace, sym, Fiados.earlyOf(cfg))
     return (facts.map { "${it.first}: ${it.second}" } + "" + clauses.mapIndexed { i, c -> "${i + 1}. $c" }).joinToString("\n")
 }
 
@@ -501,7 +501,7 @@ suspend fun AppState.fiadoContractPdf(r: Fiados.Row): java.io.File {
             val plan = Fiados.Plan(f.price, f.down, f.price - f.down, f.interest, f.total, r.cuotas)
             val facts = Fiados.contractFacts(f.clientName, f.clientDoc, f.device, f.imei, plan, f.freq, f.lateFee, f.graceDays.toInt(), f.rate, sym)
             val signed = f.contract.lines().map { it.trim() }.filter { it.isNotEmpty() && it.first().isDigit() }
-            val clauses = signed.ifEmpty { Fiados.clauses(repo.fiadoConf.value.cfg.clauses, f.lateFee, f.graceDays.toInt(), sym).mapIndexed { i, c -> "${i + 1}. $c" } }
+            val clauses = signed.ifEmpty { Fiados.clauses(repo.fiadoConf.value.cfg.clauses, f.lateFee, f.graceDays.toInt(), sym, Fiados.earlyOf(repo.fiadoConf.value.cfg)).mapIndexed { i, c -> "${i + 1}. $c" } }
             for (l in facts.map { "${it.first}: ${it.second}" } + "" + clauses) {
                 if (l.isBlank()) { y += 8f; continue }
                 if (!l.first().isDigit() && l.contains(": ")) {

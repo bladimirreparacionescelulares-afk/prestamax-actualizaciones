@@ -108,13 +108,34 @@ object Fiados {
         val transferInfo: String = "",
         /** Las cláusulas del contrato (una por línea; {recargo} y {gracia} se llenan solos). */
         val clauses: String = DEFAULT_CLAUSES,
+        /**
+         * Saldar antes: si el cliente paga todo lo que falta de una vez, se le rebaja [earlyPct] % (25, 50 o 100) del interés
+         * que todavía no ha vencido (ver [interestLeft]). Apagado de entrada: el contrato dice que el interés no se rebaja.
+         */
+        val earlyDiscount: Boolean = false,
+        val earlyPct: Int = 50,
+        /** La hora (del negocio, de 6 a. m. a 9 p. m.) a la que salen los recordatorios por correo de cada día. */
+        val remindHour: Int = 9,
     )
+
+    /** Lo que se puede rebajar al saldar antes: 25, 50 o 100 % del interés que falta. */
+    val earlyPcts = listOf(25, 50, 100)
+
+    /** Las horas que se pueden elegir para los recordatorios (6:00 a. m. a 9:00 p. m.). */
+    val remindHours = 6..21
+
+    /** "9:00 a. m.", "12:00 p. m.", "3:00 p. m.". */
+    fun hourText(h: Int): String {
+        val x = h.coerceIn(0, 23)
+        val twelve = if (x % 12 == 0) 12 else x % 12
+        return "$twelve:00 " + if (x < 12) "a. m." else "p. m."
+    }
 
     val DEFAULT_CLAUSES = listOf(
         "El equipo es del negocio hasta el pago de la última cuota.",
         "Los recordatorios llegan por WhatsApp y por correo.",
         "Si una cuota se atrasa, se cobra un recargo de {recargo} por cada día de atraso{gracia}.",
-        "Si se paga antes, se paga lo que falta: el interés se acordó al firmar y no se rebaja.",
+        EARLY_CLAUSE,
         "Si el equipo se devuelve o se anula el fiado, el negocio decide si devuelve lo pagado, según lo acordado.",
         "(Fase 2, cuando se active) Si hay atraso, el equipo puede mostrar avisos y limitarse; las llamadas de emergencia siempre funcionan y nunca se borran tus datos. Al pagar, se libera solo.",
     ).joinToString("\n")
@@ -149,6 +170,7 @@ object Fiados {
         freq = c.freq.takeIf { it in freqs } ?: WEEKLY, weekday = c.weekday.coerceIn(1, 7), monthDay = c.monthDay.coerceIn(0, 31),
         counts = c.counts.filter { it in 1..MAX_CUOTAS }.distinct().take(4).ifEmpty { listOf(8, 12, 16) }, lateEvery = c.lateEvery.coerceIn(1, 30),
         clauses = c.clauses.take(4_000), transferInfo = c.transferInfo.trim().take(300),
+        earlyPct = c.earlyPct.takeIf { it in earlyPcts } ?: 50, remindHour = c.remindHour.coerceIn(remindHours.first, remindHours.last),
     )
 
     // ---------------- Fechas de las cuotas ----------------
@@ -324,6 +346,64 @@ object Fiados {
         return Split(fee, cuota)
     }
 
+    // ---------------- Saldar antes (descuento) ----------------
+
+    /**
+     * El interés que todavía no ha vencido. Regla: cada cuota lleva su parte del interés en proporción a lo que vale
+     * (interés del plan ÷ total del plan); de las cuotas que faltan, solo cuentan las que vencen **después de hoy** (lo que
+     * falta de ellas). Las atrasadas y la de hoy ya vencieron: su interés se paga completo. Es lo que se puede rebajar al
+     * saldar antes, nunca más que el interés del plan.
+     */
+    fun interestLeft(r: Row): Long {
+        if (!r.active || r.f.interest <= 0 || r.f.total <= 0) return 0
+        val notDue = r.states.filter { it.status != Debts.Status.PAID && it.c.due > r.today }.sumOf { it.left }
+        return Math.round(notDue.toDouble() * r.f.interest / r.f.total).coerceIn(0, r.f.interest)
+    }
+
+    /** El descuento por saldar antes (en pesos redondos), según la configuración: 0 si está apagado. */
+    fun earlyDiscount(r: Row, cfg: Config): Long {
+        if (!cfg.earlyDiscount || r.balance <= 0) return 0
+        val left = interestLeft(r)
+        val v = Math.round(left * cfg.earlyPct.coerceIn(0, 100) / 100.0 / 100.0) * 100
+        return v.coerceIn(0, minOf(left, r.balance))
+    }
+
+    /** El texto del ejemplo en Configuración: "falta RD$1,125 de interés → se rebajan RD$563". */
+    fun earlyExample(pct: Int, sym: String, interest: Long = 112_500): String =
+        "Ejemplo: falta ${Money.whole(interest, sym)} de interés → se rebajan ${Money.whole(Math.round(interest * pct / 100.0 / 100.0) * 100, sym)}. El negocio puede bajar o quitar el descuento en cada caso."
+
+    /** El motivo de la devolución de interés con que se rebaja la venta (así se reconoce en los reportes). */
+    const val DISCOUNT_REASON = "Descuento por saldar antes"
+
+    // ---------------- Pagar hoy en la página del cliente ----------------
+
+    /** Lo que se paga hoy en línea: las cuotas que vencen ya (o la próxima), el recargo y el total. */
+    data class PayToday(val lines: List<Pair<String, Long>>, val fee: Long, val feeDays: Int, val total: Long) {
+        val cuotas get() = total - fee
+    }
+
+    /**
+     * "A pagar hoy" en la página del cliente: las cuotas atrasadas y la de hoy (si no hay, la próxima), hasta lo que debe, y el
+     * recargo de hasta hoy (las mismas reglas de la app: días de gracia, por día, nunca más que la cuota). [feeDays]: los días
+     * de recargo de la cuota atrasada más vieja.
+     */
+    fun payToday(r: Row): PayToday {
+        if (!r.active) return PayToday(emptyList(), 0, 0, 0)
+        val due = r.states.filter { it.status != Debts.Status.PAID && it.c.due <= r.today }
+        val pick = due.ifEmpty { listOfNotNull(r.next) }
+        var left = r.balance
+        val lines = pick.mapNotNull { st ->
+            val a = minOf(st.left, left).takeIf { it > 0 } ?: return@mapNotNull null
+            left -= a
+            "Cuota ${st.c.n} · ${DatePick.dayMonth(st.c.due)}" to a
+        }
+        val fee = r.feesDue
+        val days = r.late.firstOrNull()?.let { feeDays(it.c.due, r.today, r.f.graceDays.toInt()) } ?: 0
+        return PayToday(lines, fee, days, lines.sumOf { it.second } + fee)
+    }
+
+    fun feeLabel(days: Int) = "Recargo por atraso" + if (days > 0) " ($days ${if (days == 1) "día" else "días"})" else ""
+
     // ---------------- Cómo va (para las pantallas, la página del cliente y los recordatorios) ----------------
 
     enum class Chip(val label: String) { OK("Al día"), TODAY("Vence hoy"), LATE("Atrasado"), PAID("Saldado"), CANCELLED("Anulado"), FEES("Debe recargo") }
@@ -438,9 +518,22 @@ object Fiados {
     fun fillClause(text: String, lateFee: Long, grace: Int, sym: String): String =
         text.replace("{recargo}", Money.whole(lateFee, sym)).replace("{gracia}", if (grace > 0) " después de $grace ${if (grace == 1) "día" else "días"} de gracia" else "")
 
-    /** Las cláusulas numeradas del contrato (sin las vacías; sin recargo, se quita la del recargo). */
-    fun clauses(text: String, lateFee: Long, grace: Int, sym: String): List<String> =
-        text.lines().map { it.trim() }.filter { it.isNotBlank() }.filter { lateFee > 0 || "{recargo}" !in it }.map { fillClause(it, lateFee, grace, sym) }
+    /** La cláusula de siempre de pagar antes (sin descuento). */
+    const val EARLY_CLAUSE = "Si se paga antes, se paga lo que falta: el interés se acordó al firmar y no se rebaja."
+
+    /** La misma cláusula con el descuento por saldar antes encendido. */
+    fun earlyClause(pct: Int) = "Si se paga todo lo que falta antes, se rebaja el $pct % del interés que todavía no ha vencido."
+
+    /**
+     * Las cláusulas numeradas del contrato (sin las vacías; sin recargo, se quita la del recargo). [early]: el % del descuento
+     * por saldar antes si está encendido (la cláusula de siempre de pagar antes dice entonces cuánto se rebaja).
+     */
+    fun clauses(text: String, lateFee: Long, grace: Int, sym: String, early: Int = 0): List<String> =
+        text.lines().map { it.trim() }.filter { it.isNotBlank() }.filter { lateFee > 0 || "{recargo}" !in it }
+            .map { if (early > 0 && it == EARLY_CLAUSE) earlyClause(early) else it }.map { fillClause(it, lateFee, grace, sym) }
+
+    /** El % que va en el contrato: el de saldar antes si está encendido, si no 0. */
+    fun earlyOf(cfg: Config) = if (cfg.earlyDiscount) cfg.earlyPct else 0
 
     /** Los datos de arriba del contrato: cliente, equipo, precio, plan y atraso. */
     fun contractFacts(clientName: String, doc: String, device: String, imei: String, plan: Plan, freq: String, lateFee: Long, grace: Int, rate: Double, sym: String): List<Pair<String, String>> = listOfNotNull(
@@ -512,8 +605,11 @@ object Fiados {
         is Op.SetFiadoPhotos -> op.copy(user = name)
     }
 
-    /** Lo que espera en la cola sin internet: el cobro de cuotas (sin recargo: el recargo es una venta) y anotar un mensaje. */
-    fun offline(op: Op.FiadoOp): Boolean = (op is Op.CollectFiado && op.fee == 0L) || op is Op.LogFiado
+    /**
+     * Lo que espera en la cola sin internet: el cobro de cuotas (sin recargo: el recargo es una venta; sin descuento: el
+     * descuento es una nota de crédito) y anotar un mensaje.
+     */
+    fun offline(op: Op.FiadoOp): Boolean = (op is Op.CollectFiado && op.fee == 0L && op.discount == 0L) || op is Op.LogFiado
 
     // ---------------- Historial ----------------
 

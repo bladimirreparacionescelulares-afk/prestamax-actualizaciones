@@ -20,7 +20,9 @@ import com.vitrinapos.data.Roles
 import com.vitrinapos.data.Time
 import com.vitrinapos.data.collectFiado
 import com.vitrinapos.data.createFiado
+import com.vitrinapos.data.fiadoConfNow
 import com.vitrinapos.data.fiadoRow
+import com.vitrinapos.data.saveFiadoConf
 import com.vitrinapos.platform.DesktopPlatform
 import com.vitrinapos.ui.screens.FiadoNewPreview
 import com.vitrinapos.ui.screens.FiadoPreview
@@ -190,6 +192,63 @@ class FiadosUiTest {
         val r = runBlocking { g.repo.fiadoRow(sh.maria)!! }
         assertEquals(7, r.paidCount)
         assertEquals(owed - r.cuotas[6].amount, r.owed)
+        g.repo.close()
+    }
+
+    @Test
+    fun laConfiguracionDeSaldarAntesYLaHora() {
+        val sh = shop("fiados-config")
+        val g = sh.g
+        app(g, false, { it.selectTab(Screen.Fiados); it.open(Screen.FiadoSettings) }) {
+            waitFor { has("Saldar antes") }
+            assertTrue(has("Hora de los recordatorios"))
+            assertTrue(has("9:00 a. m. ▾"))
+            // El descuento viene apagado; al encenderlo sale cuánto y el ejemplo.
+            assertTrue(!has("Cuánto del interés que falta"))
+            onNode(hasTestTag("descuento-saldar")).tap(); settle()
+            waitFor { has("Cuánto del interés que falta") }
+            assertTrue(has("se rebajan RD$563", substring = true))
+            onNode(hasTestTag("filtro-100")).tap(); settle()
+            waitFor { has("se rebajan RD$1,125", substring = true) }
+            // La hora: 3:00 p. m.
+            onNode(hasTestTag("hora-recordatorios")).tap(); settle()
+            waitFor { has("3:00 p. m.") }
+            onNode(hasTestTag("hora-recordatorios-3:00 p. m.")).tap(); settle()
+            waitFor { has("3:00 p. m. ▾") }
+            onNode(hasTestTag("guardar-config-fiados")).tap()
+            waitFor { g.repo.fiadoConfNow().cfg.remindHour == 15 }
+        }
+        val cfg = g.repo.fiadoConfNow().cfg
+        assertTrue(cfg.earlyDiscount); assertEquals(100, cfg.earlyPct); assertEquals(15, cfg.remindHour)
+        g.repo.close()
+    }
+
+    @Test
+    fun saldarConElDescuento() {
+        val sh = shop("fiados-saldar")
+        val g = sh.g
+        runBlocking { g.repo.saveFiadoConf(Fiados.Config(earlyDiscount = true, earlyPct = 50)) }
+        val sale = runBlocking { g.repo.fiadoRow(sh.maria)!!.f.saleId!! }
+        app(g, true, { it.selectTab(Screen.Fiados); it.open(Screen.FiadoDetail(sh.maria)) }) {
+            waitFor { has("6/16") }
+            onNode(hasTestTag("mas-saldar")).tap(); settle()
+            waitFor { has("Saldar el fiado") }
+            // Lo que falta (10 cuotas, RD$12,372) − el 50 % del interés que falta (RD$562) = RD$11,810.
+            assertTrue(has("Lo que falta (10 cuotas)"))
+            onNode(hasTestTag("linea-descuento")).assertExists()
+            assertTrue(has("−RD$562")); assertTrue(has("50 % del interés que falta"))
+            assertTrue(has("Cobrar y saldar RD$11,810"))
+            // Quien maneja los fiados lo puede quitar (y volver a poner) en este cobro.
+            onNode(hasTestTag("quitar-descuento")).tap(); settle()
+            waitFor { has("Cobrar y saldar RD$12,372") }
+            onNode(hasTestTag("poner-descuento")).tap(); settle()
+            waitFor { has("Cobrar y saldar RD$11,810") }
+            onNode(hasTestTag("cobrar-fiado")).tap()
+            waitFor { has("Cobrado", substring = true) }
+        }
+        val r = runBlocking { g.repo.fiadoRow(sh.maria)!! }
+        assertEquals(Fiados.PAID, r.f.status)
+        assertEquals(56_200, g.repo.db.inventoryQueries.returnsBySale(sale).executeAsList().single().total)
         g.repo.close()
     }
 

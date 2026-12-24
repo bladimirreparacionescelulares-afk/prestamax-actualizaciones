@@ -3849,7 +3849,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (op.target !in setOf(Payments.TO_RECEIVABLE, Payments.TO_QUOTE, Payments.TO_SALE, Payments.TO_FIADO)) throw RuleException("Cobro no válido")
         if (op.target == Payments.TO_FIADO) {
             val f = db.fiadoQueries.byId(op.fiadoId ?: throw RuleException("Elige el fiado")).executeAsOneOrNull()?.takeIf { it.status == Fiados.ACTIVE } ?: throw RuleException("Ese fiado ya no tiene nada pendiente")
-            val owed = fiadoRowSync(f, Time.local(now).date, full = false).balance
+            // Lo que debe: las cuotas y el recargo de hasta hoy (en línea se paga la cuota con su recargo).
+            val owed = fiadoRowSync(f, Time.local(now).date, full = false).owed
             if (op.amount > owed) throw RuleException("El monto pasa lo que debe (${Money.format(owed, currentSettings().currencySymbol)})")
         }
         if (op.days !in 1..30) throw RuleException("El enlace vence entre 1 y 30 días")
@@ -5381,9 +5382,50 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Al anular el fiado, lo pagado se queda en el negocio: la devolución solo baja lo que se debía. */
     private var fiadoKeepPaid = false
 
-    internal fun fiadoSale(op: Op.RecordSale): Long {
-        fiadoSaleOn = true
-        try { return insertSale(op, number = db.saleQueries.nextNumber().executeAsOne()) } finally { fiadoSaleOn = false }
+    /** El recargo pagado en línea (Pagar mi cuota): ya entró a "Tarjetas por depositar" al aprobarse el cobro. */
+    private var fiadoOnline = false
+
+    /**
+     * [online]: la venta del recargo que el cliente pagó en la página (con tarjeta): no pide la caja abierta y la tarjeta no
+     * entra otra vez a "Tarjetas por depositar" (el cobro en línea ya entró completo al aprobarse).
+     */
+    internal fun fiadoSale(op: Op.RecordSale, online: Boolean = false): Long {
+        fiadoSaleOn = true; fiadoOnline = online
+        try {
+            return if (online) withoutCashCheck { insertSale(op, number = db.saleQueries.nextNumber().executeAsOne()) }
+                else insertSale(op, number = db.saleQueries.nextNumber().executeAsOne())
+        } finally { fiadoSaleOn = false; fiadoOnline = false }
+    }
+
+    /**
+     * Fiados · saldar antes: el descuento baja lo que debe la venta del fiado con una devolución de parte de la línea del
+     * interés ("Financiamiento"), como cualquier devolución de una venta a crédito: rebaja Cuentas por cobrar (no sale dinero
+     * de la caja) y, si la venta tiene comprobante electrónico, lleva su nota de crédito (E34) por ese monto. Devuelve lo rebajado.
+     */
+    internal fun fiadoDiscount(saleId: Long, amount: Long, reason: String, deviceId: String, user: String, now: Long): Long {
+        val sym = currentSettings().currencySymbol
+        val sale = db.saleQueries.selectById(saleId).executeAsOneOrNull()?.takeIf { it.status == SaleStatus.OK } ?: throw RuleException("La venta del fiado no existe")
+        if (amount <= 0) return 0
+        if (amount > sale.balance) throw RuleException("El descuento pasa lo que debe (${Money.format(sale.balance, sym)})")
+        val item = db.saleQueries.itemsBySale(saleId).executeAsList().firstOrNull { it.productId == null && it.name.startsWith("Financiamiento") }
+            ?: throw RuleException("Este fiado no tiene interés que rebajar")
+        val returned = db.inventoryQueries.returnItemsBySale(saleId).executeAsList().filter { it.saleItemId == item.id }.sumOf { it.amount }
+        val lineTotal = Math.round(item.qty * item.price)
+        if (amount > lineTotal - returned) throw RuleException("El descuento pasa el interés que queda (${Money.format(lineTotal - returned, sym)})")
+        var total = amount
+        val original = db.fiscalQueries.docBySale(saleId).executeAsList().mainEcf()
+        if (original != null) {
+            // La nota de crédito por el monto rebajado, sobre la línea del interés (exenta).
+            val note = fiscal.issueCreditNote(sale, listOf(item.copy(qty = 1.0, price = amount)), original, reason, now, discount = 0, code = 3)
+            fiscal.store(note, saleId, deviceId, now)
+            total = note.total.coerceIn(0, sale.balance)
+        }
+        db.saleQueries.setBalance(sale.balance - total, sale.id)
+        db.inventoryQueries.insertReturn(saleId, total, 0, 0, PaymentMethods.CREDIT, reason.take(200), deviceId, user, now, total)
+        val id = db.inventoryQueries.lastId().executeAsOne()
+        tagBranch("saleReturn", id)
+        db.inventoryQueries.insertReturnItem(id, item.id, null, item.name, if (item.price > 0) total.toDouble() / item.price else 0.0, total, 0, "")
+        return total
     }
 
     internal fun fiadoCredit(op: Op.ReceiveCreditPayment, now: Long, bank: Boolean = true): Long = receivePaymentLocal(op, now, bank)
@@ -5497,7 +5539,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val ref = p.ref.trim().take(40)
             val acc = when (p.method) {
                 PaymentMethods.TRANSFER -> transferAccount(p.accountId)
-                PaymentMethods.CARD -> cardsAccount(op.createdAt)
+                // El recargo de un fiado pagado en línea: la tarjeta ya entró a "Tarjetas por depositar" con el cobro.
+                PaymentMethods.CARD -> if (fiadoOnline) null else cardsAccount(op.createdAt)
                 else -> null
             }
             val status = if (p.method == PaymentMethods.TRANSFER && acc != null) Banks.PENDING else Banks.OK

@@ -24,6 +24,8 @@ import com.vitrinapos.data.fiadoRows
 import com.vitrinapos.data.fiadoSummary
 import com.vitrinapos.data.fiadoRemindersToday
 import com.vitrinapos.data.rescheduleFiado
+import com.vitrinapos.data.saveFiadoConf
+import com.vitrinapos.data.fiadoConfNow
 import com.vitrinapos.data.waiveFiadoFees
 import com.vitrinapos.net.NET_LEVEL
 import com.vitrinapos.net.NET_LEVEL_DEVICE_CREDIT
@@ -225,6 +227,111 @@ class FiadosTest {
         assertFalse(r.receivables().any { it.id == row.f.saleId })
         // Lo cobrado (sin el inicial) cuenta en el mes.
         assertEquals(2_000_000, r.fiadoSummary(r.fiadoRows()).collectedMonth)
+        r.close()
+    }
+
+    @Test
+    fun saldarAntesConDescuento(): Unit = runBlocking {
+        val r = repo("fiado-descuento")
+        val pid = phone(r)
+        // El fiado de la maqueta (RD$19,800 en 16 cuotas, RD$1,800 de interés) con 6 cuotas pagadas: faltan 10 (RD$12,372).
+        val id = r.createFiado(op(pid, Fiados.firstDue(today, Fiados.WEEKLY, 5)))
+        repeat(6) { r.collectFiado(id, 123_800, 0, PaymentMethods.CASH) }
+        var row = r.fiadoRow(id)!!
+        assertEquals(1_237_200, row.balance)
+        // El interés que falta: la parte de las 10 cuotas que no han vencido (12,372 × 1,800 ÷ 19,800 = RD$1,124.73).
+        assertEquals(112_473, Fiados.interestLeft(row))
+        // Apagado de entrada: no hay descuento y no se puede mandar uno.
+        assertEquals(0, Fiados.earlyDiscount(row, r.fiadoConfNow().cfg))
+        assertFailsWith<RuleException> { r.collectFiado(id, row.owed - 10_000, 0, PaymentMethods.CASH, discount = 10_000) }
+        // Encendido al 50 %: RD$562 (en pesos redondos); al 25 %, RD$281; al 100 %, todo el interés que falta.
+        r.saveFiadoConf(Fiados.Config(earlyDiscount = true, earlyPct = 50))
+        val cfg = r.fiadoConfNow().cfg
+        assertEquals(56_200, Fiados.earlyDiscount(row, cfg))
+        assertEquals(28_100, Fiados.earlyDiscount(row, cfg.copy(earlyPct = 25)))
+        assertEquals(112_473, Fiados.earlyDiscount(row, cfg.copy(earlyPct = 100)))
+        // Un % que no es de la lista vuelve al 50; el contrato lo dice solo.
+        assertEquals(50, Fiados.parse(Fiados.encode(cfg.copy(earlyPct = 30))).earlyPct)
+        assertTrue(Fiados.clauses(Fiados.DEFAULT_CLAUSES, 5_000, 1, "RD$", Fiados.earlyOf(cfg)).any { it.contains("se rebaja el 50 % del interés") })
+        // No más de lo configurado, y solo al pagar todo.
+        assertFailsWith<RuleException> { r.collectFiado(id, row.owed - 60_000, 0, PaymentMethods.CASH, discount = 60_000) }
+        assertFailsWith<RuleException> { r.collectFiado(id, 123_800, 0, PaymentMethods.CASH, discount = 56_200) }
+        // Saldar con un descuento más bajo (lo bajó el negocio en este caso): RD$400.
+        val cash = r.expectedCash(r.openCash.value!!)
+        val sale = r.saleById(row.f.saleId!!)!!
+        r.collectFiado(id, row.owed - 40_000, 0, PaymentMethods.CASH, discount = 40_000)
+        row = r.fiadoRow(id)!!
+        assertEquals(Fiados.PAID, row.f.status)
+        assertEquals(0, r.saleById(sale.id)!!.balance)
+        // El dinero: entra a la caja solo lo cobrado (nada negativo) y el descuento baja Cuentas por cobrar con una devolución
+        // del interés (sin dinero de vuelta).
+        assertEquals(cash + 1_237_200 - 40_000, r.expectedCash(r.openCash.value!!))
+        val ret = r.db.inventoryQueries.returnsBySale(sale.id).executeAsList().single()
+        assertEquals(40_000, ret.total); assertEquals(40_000, ret.owedOff); assertEquals(0, ret.tax)
+        assertTrue(ret.reason.startsWith(Fiados.DISCOUNT_REASON))
+        assertTrue(r.db.inventoryQueries.returnItemsBySale(sale.id).executeAsList().single().name.startsWith("Financiamiento"))
+        assertTrue(Fiados.events(row.f.events).any { "descuento por saldar antes RD$400" in it.text })
+        // El interés ganado ya no cuenta lo rebajado: RD$1,800 − RD$400.
+        assertEquals(140_000, r.fiadoReport(Time.startOfMonth(), Long.MAX_VALUE).interestEarned)
+        r.close()
+    }
+
+    @Test
+    fun elInteresQueFaltaNoCuentaLasVencidas(): Unit = runBlocking {
+        val r = repo("fiado-interes-vencido")
+        val pid = phone(r)
+        val id = r.createFiado(op(pid, Fiados.firstDue(today, Fiados.WEEKLY, 5)))
+        // Las dos primeras cuotas ya vencieron (hace 8 días y ayer): su interés se paga completo.
+        backdate(r, id, 8)
+        val row = r.fiadoRow(id)!!
+        assertEquals(2, row.late.size)
+        // Faltan 14 cuotas por vencer: 13 × 1,238 + 1,230 = RD$17,324 → × 1,800 ÷ 19,800 = RD$1,574.91.
+        assertEquals(157_491, Fiados.interestLeft(row))
+        // Sin interés no hay nada que rebajar.
+        val id2 = r.createFiado(op(pid, Fiados.firstDue(today, Fiados.WEEKLY, 5), rate = 0.0).copy(serial = "356789012345679"))
+        assertEquals(0, Fiados.interestLeft(r.fiadoRow(id2)!!))
+        r.close()
+    }
+
+    @Test
+    fun pagarEnLineaConElRecargo(): Unit = runBlocking {
+        val r = repo("fiado-en-linea")
+        val pid = phone(r)
+        val id = r.createFiado(op(pid, Fiados.firstDue(today, Fiados.WEEKLY, 5), count = 8, rate = 0.0, down = 250_000))
+        // La primera cuota (RD$2,500) tiene 4 días de atraso: 3 días de recargo de RD$50.
+        backdate(r, id, 4)
+        var row = r.fiadoRow(id)!!
+        val today0 = Fiados.payToday(row)
+        assertEquals(listOf(250_000L), today0.lines.map { it.second })
+        assertTrue(today0.lines.single().first.startsWith("Cuota 1 · "))
+        assertEquals(15_000, today0.fee); assertEquals(3, today0.feeDays); assertEquals(265_000, today0.total)
+        assertEquals("Recargo por atraso (3 días)", Fiados.feeLabel(today0.feeDays))
+        // El enlace por la cuota con su recargo (no pasa de lo que debe con el recargo).
+        r.applyLocal(Op.CreatePayLink("T-ABC", com.vitrinapos.data.Payments.TO_FIADO, row.f.clientId, null, row.f.clientName, "", "Cuota", "", today0.total, 2,
+            com.vitrinapos.data.Payments.AZUL, fiadoId = id))
+        assertFailsWith<RuleException> {
+            r.applyLocal(Op.CreatePayLink("T-ABD", com.vitrinapos.data.Payments.TO_FIADO, row.f.clientId, null, row.f.clientName, "", "Cuota", "", row.owed + 100, 2,
+                com.vitrinapos.data.Payments.AZUL, fiadoId = id))
+        }
+        val link = r.db.payLinkQueries.byCode("T-ABC").executeAsOne()
+        val payId = r.applyLocal(Op.StartPayment(com.vitrinapos.data.Payments.LINK, com.vitrinapos.data.Payments.AZUL, "TEST", "O1", amount = today0.total, linkId = link.id))
+            .toString().toLong()
+        val cards = r.cardsAccount(Time.now()).id
+        r.applyLocal(Op.SetPaymentResult(payId, com.vitrinapos.data.Payments.APPROVED, "123456", "Visa ···4242"))
+        // Se reparte como en el negocio: primero el recargo (la venta "Recargo por atraso", con tarjeta) y después la cuota.
+        row = r.fiadoRow(id)!!
+        assertEquals(0, row.feesDue); assertEquals(1, row.paidCount); assertEquals(0, row.lateDays)
+        val pay = row.pays.single { it.method == PaymentMethods.CARD }
+        assertEquals(265_000, pay.amount); assertEquals(15_000, pay.fee); assertEquals(250_000, pay.cuota)
+        val feeSale = r.saleById(pay.feeSaleId!!)!!
+        assertEquals(15_000, feeSale.total); assertEquals(PaymentMethods.CARD, feeSale.paymentMethod)
+        assertTrue(r.saleItems(feeSale.id).single().name.startsWith("Recargo por atraso"))
+        // La tarjeta entra una sola vez a "Tarjetas por depositar": el cobro en línea completo (ni la venta ni el abono otra vez).
+        val moves = r.db.bankQueries.movesOfAccount(cards, 50).executeAsList()
+        assertEquals(listOf(265_000L), moves.map { it.amount })
+        val p = r.db.paymentQueries.byId(payId).executeAsOne()
+        assertEquals(pay.creditNumber, p.creditNumber)
+        assertTrue(p.message.contains("recargo"), p.message)
         r.close()
     }
 

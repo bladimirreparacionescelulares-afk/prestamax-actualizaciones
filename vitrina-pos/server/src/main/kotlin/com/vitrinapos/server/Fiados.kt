@@ -47,16 +47,21 @@ import java.util.UUID
 
 @Serializable data class PubFiadoCuota(val n: Int, val due: String, val amount: Long, val left: Long, val status: String)
 
+/** Una línea de "A pagar hoy": "Cuota 3 · 20 dic" y cuánto. */
+@Serializable data class PubPayLine(val label: String, val amount: Long)
+
 @Serializable data class PubFiado(
     val business: String, val logo: String, val code: String, val firstName: String, val device: String, val brand: String, val sym: String,
     val owed: Long, val fees: Long, val paidCount: Int, val count: Int, val pct: Int, val status: String, val chip: String,
     val nextText: String, val nextAmount: Long, val lateDays: Int, val cuotas: List<PubFiadoCuota>,
-    /** "Pagar mi cuota" (con los enlaces de pago del negocio) y cuánto. */
+    /** "Pagar mi cuota" (con los enlaces de pago del negocio) y cuánto (las cuotas que vencen ya y el recargo de hasta hoy). */
     val canPay: Boolean, val payAmount: Long,
     /** "Pagué por transferencia" y a dónde transferir. */
     val transfer: Boolean, val transferInfo: String,
     /** Comprobantes que esperan a que el negocio los revise. */
     val pending: Long, val whatsapp: String, val version: String = "",
+    /** "A pagar hoy" desglosado: las cuotas, el recargo por atraso (con sus días) y el total ([payAmount]). */
+    val payLines: List<PubPayLine> = emptyList(), val payFee: Long = 0, val feeLabel: String = "",
 )
 
 @Serializable data class PubFiadoPay(val url: String)
@@ -103,8 +108,10 @@ class FiadoCloud(private val s: VitrinaServer) {
         val sym = c.st.currencySymbol
         val n = r.next
         val active = r.active && r.owed > 0
-        val canPay = active && r.balance > 0 && Payments.linksOn(c.st)
-        val payAmount = if (!canPay) 0 else (r.dueNow.takeIf { it > 0 } ?: n?.left ?: 0L).coerceAtMost(r.balance)
+        // "A pagar hoy": las cuotas que vencen ya (o la próxima) y el recargo, con las mismas reglas de la app.
+        val today = Fiados.payToday(r)
+        val canPay = active && today.total > 0 && Payments.linksOn(c.st)
+        val payAmount = if (!canPay) 0 else today.total
         val logo = c.st.logoPath?.let { c.repo.imageFile(it) }?.takeIf { it.isFile }?.let { "/v1/fiado/$id/$code/logo?t=${it.lastModified()}" }.orEmpty()
         val transferInfo = cfg.transferInfo.ifBlank { com.vitrinapos.data.Shop.config(c.st).transferInfo }
         val out = PubFiado(
@@ -118,24 +125,34 @@ class FiadoCloud(private val s: VitrinaServer) {
             },
             canPay, payAmount, active && cfg.transfer, if (active && cfg.transfer) transferInfo else "",
             r.pendingProofs.sumOf { it.amount }, com.vitrinapos.data.whatsappNumber(c.st.phone, c.st.whatsappCountry).orEmpty(),
+            payLines = if (canPay) today.lines.map { PubPayLine(it.first, it.second) } else emptyList(),
+            payFee = if (canPay) today.fee else 0, feeLabel = if (canPay && today.fee > 0) Fiados.feeLabel(today.feeDays) else "",
         )
         return out.copy(version = Secure.sha256(kotlinx.serialization.json.Json.encodeToString(PubFiado.serializer(), out)).take(16))
     }
 
-    /** "Pagar mi cuota": crea un enlace de pago del negocio por lo que vence (o la próxima cuota) y devuelve su dirección. */
+    /**
+     * "Pagar mi cuota": crea un enlace de pago del negocio por lo de hoy (las cuotas que vencen ya o la próxima, más el recargo
+     * por atraso calculado aquí con las reglas de la app) y devuelve su dirección.
+     */
     fun pay(call: ApplicationCall, id: String, code: String, base: String): PubFiadoPay {
         val c = ctx(call, id, code)
         if (!actionLimit.allow("fiop:${call.ip()}")) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un rato y vuelve a probar.")
         val r = c.repo.fiadoRowSync(c.f)
-        if (!r.active || r.balance <= 0) throw ApiError(HttpStatusCode.Conflict, "Este fiado no tiene cuotas pendientes")
+        if (!r.active || r.owed <= 0) throw ApiError(HttpStatusCode.Conflict, "Este fiado no tiene cuotas pendientes")
         val provider = Payments.linkProvider(c.st) ?: Payments.PAYPAL.takeIf { Payments.linkPaypal(c.st) }
             ?: throw ApiError(HttpStatusCode.Conflict, "Este negocio no cobra en línea. Paga en el negocio o por transferencia.")
-        val amount = (r.dueNow.takeIf { it > 0 } ?: r.next?.left ?: 0L).coerceAtMost(r.balance)
+        val today = Fiados.payToday(r)
+        val amount = today.total
         if (amount <= 0) throw ApiError(HttpStatusCode.Conflict, "No hay cuota para pagar ahora")
         val link = newCode(c.biz)
         try {
             c.repo.applyLocal(Op.CreatePayLink(link, Payments.TO_FIADO, c.f.clientId, null, c.f.clientName, c.f.clientPhone,
-                "Cuota del fiado ${r.code} · ${c.f.device}".take(120), "", amount, 2, provider, "Página del cliente", fiadoId = c.f.id),
+                ((if (today.fee > 0) "Cuota y recargo del fiado " else "Cuota del fiado ") + "${r.code} · ${c.f.device}").take(120),
+                // El desglose en la página del enlace ("texto|monto" por línea): las cuotas y el recargo.
+                (today.lines + listOfNotNull((Fiados.feeLabel(today.feeDays) to today.fee).takeIf { today.fee > 0 }))
+                    .joinToString("\n") { "${it.first.replace('|', '/')}|${it.second}" },
+                amount, 2, provider, "Página del cliente", fiadoId = c.f.id),
                 "Página del cliente", "Página del cliente", MAIN_BRANCH)
         } catch (e: RuleException) { throw ApiError(HttpStatusCode.Conflict, e.message ?: "No se pudo") }
         return PubFiadoPay(base + "/p/" + link)
@@ -197,17 +214,44 @@ class FiadoCloud(private val s: VitrinaServer) {
     fun link(biz: Long, st: com.vitrinapos.data.AppSettings, number: Long): String =
         if (!com.vitrinapos.data.RepairLink.usable(st.repairKey)) "" else Fiados.url(publicUrl, biz, st.repairKey, number)
 
+    /** Los negocios que pueden recibir recordatorios: con el módulo en el plan, sin suspender ni en solo lectura. */
+    private fun eligible(): List<Long> = s.control.allBusinesses().filter { b ->
+        if (b.suspended || !s.tenants.exists(b.id)) return@filter false
+        val ent = runCatching { s.entitlements(b.id) }.getOrNull() ?: return@filter false
+        Modules.FIADOS in ent.modules && PlanState.valueOf(ent.state) !in setOf(PlanState.READ_ONLY, PlanState.SUSPENDED)
+    }.map { it.id }
+
     /**
-     * Los recordatorios de hoy en todos los negocios con el módulo: 1 día antes, el día y cada N días de atraso (lo que esté
-     * encendido), a los clientes con correo. Cada uno queda en el historial del fiado y no se repite el mismo día.
+     * Los recordatorios de hoy en todos los negocios con el módulo, sin mirar la hora: 1 día antes, el día y cada N días de
+     * atraso (lo que esté encendido), a los clientes con correo. Cada uno queda en el historial del fiado y no se repite el
+     * mismo día. Lo de cada hora es [runHourly].
      */
     fun runAll(now: Long = System.currentTimeMillis()): Int {
         var sent = 0
-        for (b in s.control.allBusinesses()) {
-            if (b.suspended || !s.tenants.exists(b.id)) continue
-            val ent = runCatching { s.entitlements(b.id) }.getOrNull() ?: continue
-            if (Modules.FIADOS !in ent.modules || PlanState.valueOf(ent.state) in setOf(PlanState.READ_ONLY, PlanState.SUSPENDED)) continue
-            runCatching { sent += s.tenants.use(b.id) { repo -> remindOne(b.id, repo, now) } }.onFailure { log.error("Falló los recordatorios de fiados del negocio {}", b.id, it) }
+        for (id in eligible()) runCatching { sent += s.tenants.use(id) { repo -> remindOne(id, repo, now) } }.onFailure { log.error("Falló los recordatorios de fiados del negocio {}", id, it) }
+        if (sent > 0) log.info("Recordatorios de fiados enviados: {}", sent)
+        return sent
+    }
+
+    /**
+     * Cada hora: los recordatorios de los negocios a los que les llegó su hora ("Hora de los recordatorios", 9:00 a. m. de
+     * entrada, hora de República Dominicana). Si el servidor estuvo apagado a esa hora, salen hasta [CATCH_UP] horas después.
+     * Cada negocio una sola vez al día (queda anotado en la base central; además cada correo queda en su fiado y no se repite).
+     */
+    fun runHourly(now: Long = System.currentTimeMillis()): Int {
+        val local = java.time.Instant.ofEpochMilli(now).atZone(Tenants.ZONE)
+        val day = local.toLocalDate().toString()
+        var sent = 0
+        for (id in eligible()) {
+            val key = doneKey(id)
+            if (runCatching { s.control.setting(key) }.getOrNull() == day) continue
+            runCatching {
+                s.tenants.use(id) { repo ->
+                    if (!hourDue(repo.fiadoConfNow().cfg.remindHour, local.hour)) return@use
+                    sent += remindOne(id, repo, now)
+                    s.control.setSetting(key, day)
+                }
+            }.onFailure { log.error("Falló los recordatorios de fiados del negocio {}", id, it) }
         }
         if (sent > 0) log.info("Recordatorios de fiados enviados: {}", sent)
         return sent
@@ -245,6 +289,15 @@ class FiadoCloud(private val s: VitrinaServer) {
     }
 
     companion object {
+        /** Horas de gracia para ponerse al día si el servidor estuvo apagado a la hora de los recordatorios. */
+        const val CATCH_UP = 2
+
+        /** ¿Le toca a esta hora (del negocio)? A su hora o hasta [CATCH_UP] horas después. */
+        fun hourDue(remindHour: Int, localHour: Int): Boolean = localHour in remindHour..(remindHour + CATCH_UP)
+
+        /** Dónde queda anotado el último día en que salieron los recordatorios de un negocio (base central). */
+        fun doneKey(biz: Long) = "fiados.recordatorios.$biz"
+
         const val MAX_PHOTO = 3L * 1024 * 1024
         val PHOTO_NAME = Regex("fp_[a-f0-9]{20}\\.(jpg|png|webp)")
     }

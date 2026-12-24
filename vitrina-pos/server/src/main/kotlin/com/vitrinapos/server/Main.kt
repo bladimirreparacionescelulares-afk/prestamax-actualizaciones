@@ -66,8 +66,6 @@ fun main() {
     jobs.add("renovaciones") { server.autoRenew.run() }
     // Membresías de los negocios que se cobran solas (Cobros 2 · Parte B): el día que vencen, con la tarjeta que guardó el cliente.
     jobs.add("membresias") { server.memberAuto.runAll() }
-    // Fiados de equipos (88): los recordatorios por correo de 1 día antes, del día y de los atrasos (cada uno queda en el fiado).
-    jobs.add("fiados") { server.fiados.runAll() }
     // Avisos de vencimiento del plan (2.8).
     jobs.add("avisos") { server.billing.sendReminders() }
     // Registro de cambios compacto (2.7f): de cada dato queda solo su último cambio. Uno por uno, sin abrirlos todos a la vez.
@@ -75,6 +73,12 @@ fun main() {
     // Modo ponchador (60): las fotos de las marcas se guardan 90 días y después se borran solas.
     jobs.add("fotos-ponchador") { server.purgePunchPhotosAll() }
     val scheduler = jobs.start(firstDelayMinutes = 2, periodMinutes = 10)
+    // Fiados de equipos (88): los recordatorios por correo (1 día antes, el día y los atrasos) salen a la hora que eligió cada
+    // negocio (9:00 a. m. de entrada). Se revisa cada hora, a los 5 minutos; mismo hilo que las tareas de la noche (no se cruzan).
+    val toNextHour = 65 - java.time.LocalTime.now(Tenants.ZONE).minute.toLong()
+    scheduler.scheduleAtFixedRate({
+        runCatching { server.fiados.runHourly() }.onFailure { log.error("Falló la revisión de los recordatorios de fiados", it) }
+    }, toNextHour % 60, 60, TimeUnit.MINUTES)
     // Pagos del plan en línea que el cliente no terminó de ver (cerró la pestaña, falló la consulta): se le pregunta al banco
     // al arrancar y cada 15 minutos; si se cobraron, el plan se extiende (una sola vez por pago). Mismo hilo: no se cruza con las copias.
     scheduler.scheduleWithFixedDelay({

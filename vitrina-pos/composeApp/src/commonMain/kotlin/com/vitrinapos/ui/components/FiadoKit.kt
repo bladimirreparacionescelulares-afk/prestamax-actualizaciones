@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,6 +28,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -448,3 +453,22 @@ fun CalendarCell(n: Int, first: Boolean) {
 
 /** Para mover un poquito (el botón "+" del celular sobre la tarjeta). */
 fun Modifier.nudge(x: Dp = 0.dp, y: Dp = 0.dp) = this.offset(x, y)
+
+/** Un selector chiquito en forma de píldora verde ("9:00 a. m. ▾") que abre la lista de opciones. */
+@Composable
+fun <T> PillSelect(shown: String, options: List<T>, label: (T) -> String, tag: String, onPick: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val g = FiadoColors.green
+    Box {
+        Surface(onClick = { open = true }, shape = RoundedCornerShape(12.dp), color = soft(g, Color(0xFFF1FAF7)), border = BorderStroke(1.5.dp, g),
+            modifier = Modifier.testTag(tag)) {
+            Text("$shown ▾", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), fontWeight = FontWeight.Black, fontSize = 13.5.sp, color = inkOn(FiadoColors.greenDark), maxLines = 1)
+        }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 320.dp)) {
+            options.forEach { o ->
+                androidx.compose.material3.DropdownMenuItem(text = { Text(label(o), fontWeight = if (label(o) == shown) FontWeight.ExtraBold else FontWeight.Normal) },
+                    onClick = { open = false; onPick(o) }, modifier = Modifier.testTag("$tag-${label(o)}"))
+            }
+        }
+    }
+}

@@ -45,12 +45,22 @@
     card.appendChild(el("div", "hola", "Hola " + d.firstName + " · " + d.device));
     card.appendChild(el("div", "big", money(d.owed, sym)));
     card.appendChild(el("div", "lbl", d.owed > 0 ? (d.fees > 0 ? "te falta pagar (con " + money(d.fees, sym) + " de recargo)" : "te falta pagar") : "¡ya pagaste todo!"));
-    if (d.status === "ACTIVO" && d.nextText) card.appendChild(el("div", "next" + (d.lateDays > 0 ? " late" : ""), d.nextText));
+    if (d.status === "ACTIVO" && d.lateDays > 0) card.appendChild(el("div", "next late", "Tu cuota está atrasada " + d.lateDays + (d.lateDays === 1 ? " día" : " días")));
+    else if (d.status === "ACTIVO" && d.nextText) card.appendChild(el("div", "next", d.nextText));
     else if (d.status === "SALDADO") card.appendChild(el("div", "next done", "Fiado saldado. ¡Gracias!"));
     else if (d.status === "ANULADO") card.appendChild(el("div", "next late", "Este fiado se anuló. Pregunta en el negocio."));
     if (d.pending > 0) card.appendChild(el("div", "pend", "Tu comprobante de " + money(d.pending, sym) + " está esperando a que el negocio lo revise."));
     if (d.canPay) {
-      var pay = el("button", "btn", "💳 Pagar mi cuota · " + money(d.payAmount, sym));
+      // Con atraso: el desglose (las cuotas, el recargo y "A pagar hoy"); el botón cobra todo junto.
+      var withFee = d.payFee > 0 && d.payLines;
+      if (withFee) {
+        var box = el("div", "due");
+        d.payLines.forEach(function (l) { var r = el("div", "li"); r.appendChild(el("span", null, l.label)); r.appendChild(el("b", null, money(l.amount, sym))); box.appendChild(r); });
+        var fr = el("div", "li fee"); fr.appendChild(el("span", null, d.feeLabel || "Recargo por atraso")); fr.appendChild(el("b", null, money(d.payFee, sym))); box.appendChild(fr);
+        var tr0 = el("div", "li tot"); tr0.appendChild(el("b", null, "A pagar hoy")); tr0.appendChild(el("b", null, money(d.payAmount, sym))); box.appendChild(tr0);
+        card.appendChild(box);
+      }
+      var pay = el("button", "btn", withFee ? "💳 Pagar " + money(d.payAmount, sym) : "💳 Pagar mi cuota · " + money(d.payAmount, sym));
       pay.onclick = function () {
         pay.disabled = true; pay.textContent = "Abriendo el pago…";
         fetch(api + "/pagar", { method: "POST" }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
@@ -58,6 +68,7 @@
           .catch(function () { alert("No hay conexión"); render(); });
       };
       card.appendChild(pay);
+      card.appendChild(el("div", "note", "Al pagar se anota solo en tus cuotas"));
     }
     if (d.transfer) {
       var tr = el("button", "link", "Pagué por transferencia · subir comprobante");
