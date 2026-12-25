@@ -211,6 +211,8 @@ class GuiaShots {
             "parte6" -> parte6()
             "parte7" -> parte7()
             "parte9" -> parte9()
+            // Solo las reservas en línea separadas (9.10): el lavadero y masajes, cada uno con su página.
+            "reservas" -> reservas()
             "taller" -> taller()
             "parte10" -> parte10()
             "plantillas" -> plantillas()
@@ -229,7 +231,7 @@ class GuiaShots {
                 File(dir, "farmacia-pedido-pc.webp").copyTo(File(keep, "farmacia-pedido-pc.webp"), overwrite = true)
                 dir = keep
             }
-            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); ponchador(); parte4(); escanear(); parte6(); parte7(); parte9(); parte10(); plantillas(); ecfcompra(); basculaEnvio(); basculaVerificar(); basculaVender(); basculaMejoras(); hoja(); pedido() }
+            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); ponchador(); parte4(); escanear(); parte6(); parte7(); parte9(); reservas(); parte10(); plantillas(); ecfcompra(); basculaEnvio(); basculaVerificar(); basculaVender(); basculaMejoras(); hoja(); pedido() }
         }
     }
 
@@ -997,7 +999,6 @@ class GuiaShots {
         shoot(wg, "lavadero-turnos-pc", 1440, 700, 0..500) { it.selectTab(Screen.WashBoard) }
         shoot(wg, "lavadero-nuevo-celular", 412, 1200, 0..1080) { it.selectTab(Screen.WashBoard); it.open(Screen.WashTicketForm(plate = "G456789")) }
         shoot(wg, "lavadero-socios-pc", 1280, 760) { it.selectTab(Screen.WashHome); it.open(Screen.WashMembers) }
-        shoot(wg, "reservas-pc", 1280, 860, 0..768) { it.selectTab(Screen.WashHome); it.open(Screen.Bookings) }
         com.vitrinapos.ui.screens.BookingPreview.base = null
         wg.repo.close()
 
@@ -1046,6 +1047,56 @@ class GuiaShots {
         shoot(sg, "masajes-cita-celular", 412, 1000, 0..665) { it.selectTab(Screen.Agenda); it.open(Screen.AppointmentDetail(arrived)) }
         shoot(sg, "masajes-paquetes-celular", 412, 1300, 300..1130) { it.selectTab(Screen.Spa); it.open(Screen.ClientDetail(lauraId)) }
         sg.repo.close()
+    }
+
+    /**
+     * 9.10 · Reservas en línea separadas: un negocio con lavadero y masajes. Lavadero → Reservas en línea (computadora) y
+     * Masajes → Reservas en línea (celular, "¿Qué se reserva aquí?"): cada uno con su enlace, su nombre, su color y sus reservas.
+     */
+    private fun reservas() {
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("guia-reservas").toString())
+        com.vitrinapos.ui.screens.BookingPreview.base = "https://reservas.facturaprord.online"
+        val g = AppGraph(DesktopPlatform())
+        val K = com.vitrinapos.data.BookingKind
+        val B = com.vitrinapos.data.Bookings
+        runBlocking {
+            val r = g.repo
+            r.saveSettings(BusinessType.CARWASH.apply(r.settings.value).copy(businessName = "Bladitech", onboarded = true, currencySymbol = "RD$",
+                requireCash = false, whatsappCountry = "1", modSpa = true).copy(washBays = 3, washers = "Pedro:20;Luis:20", washSetupDone = true,
+                spaTherapists = "Bladimir Rodríguez:30;José Reyes:30", bookingSlug = "bladitech", payPractice = true, payDeposit = true, payDepositProvider = com.vitrinapos.data.Payments.PRACTICE))
+            val s0 = r.currentSettings()
+            r.saveSettings(s0.copy(
+                bookingWash = B.encode(B.conf(s0, K.WASH).copy(on = true, slug = "bladitech-lavado", name = "Bladi Car Wash", color = "azul", days = "1,2,3,4,5,6",
+                    open = "08:00", close = "18:00", confirm = true, minHours = 0, depositPct = 20, depositMin = 10_000)),
+                bookingSpa = B.encode(B.conf(s0, K.SPA).copy(on = true, slug = "bladitech-spa", name = "Bladi Spa", color = "rosa", days = "2,3,4,5,6,7",
+                    open = "10:00", close = "20:00", confirm = true, minHours = 0)),
+            ))
+            r.saveUser(null, "Bladimir Rodríguez", "2468", Roles.ADMIN, true)
+            r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first()
+            r.seedWashServices()
+            val sv = r.washServices(r.db.productQueries.selectActive().executeAsList())
+            fun svc(name: String) = sv.first { it.name == name }
+            // "Lavado de motor" no sale en la página (como en la maqueta).
+            r.saveSettings(r.currentSettings().let { s -> s.copy(bookingWash = B.encode(B.conf(s, K.WASH).copy(hidden = svc("Lavado de motor").id.toString()))) })
+            suspend fun spa(name: String, price: Long, book: Boolean) = r.saveProduct(ProductDraft(null, name, "", null, null, 0, price, 0.0, 0.0, "servicio",
+                true, false, null, "", isService = true, bookSpa = book))
+            spa("Limpieza facial 45 min", 150_000, true); spa("Masaje descontracturante", 220_000, true); spa("Masaje relajante", 180_000, true)
+            spa("Piedras calientes 90 min", 280_000, true); spa("Lavado de KIA K5", 90_000, false); spa("Revisión Sistema de Cámaras", 250_000, false)
+            // Días que abren las dos páginas (de martes a sábado), a cualquier día que corra.
+            val open = (1..10).map { Time.addDays(Time.startOfDay(), it) }.filter { Time.local(it).date.dayOfWeek.ordinal in 1..5 }
+            val soon = open[0] + 14 * 3_600_000L
+            r.applyLocal(Op.CreateBooking(K.WASH, soon, listOf(svc("Lavado completo").id), "Juan Pérez", "8095550110", com.vitrinapos.data.VehicleType.CARRO.name, "A123456"))
+            r.applyLocal(Op.CreateBooking(K.WASH, open[1] + 9 * 3_600_000L, listOf(svc("Encerado").id), "Ana Gómez", "8095550111",
+                com.vitrinapos.data.VehicleType.YIPETA.name, "G778899"))
+            val masaje = r.bookableServices(K.SPA).first { it.name == "Masaje relajante" }.id
+            r.applyLocal(Op.CreateBooking(K.SPA, soon + 3_600_000L, listOf(masaje), "Laura Méndez", "8295550172"))
+        }
+        shoot(g, "reservas-pc", 1280, 1000) { it.selectTab(Screen.WashHome); it.open(Screen.Bookings(K.WASH)) }
+        com.vitrinapos.ui.screens.BookingPreview.tab = 1
+        shoot(g, "reservas-masajes-celular", 412, 1500, 0..1300) { it.selectTab(Screen.WashHome); it.open(Screen.Bookings(K.SPA)) }
+        com.vitrinapos.ui.screens.BookingPreview.tab = null
+        com.vitrinapos.ui.screens.BookingPreview.base = null
+        g.repo.close()
     }
 
     /** 1.8: áreas del negocio (el colmado y la ferretería de La Esquina, un solo RNC). */

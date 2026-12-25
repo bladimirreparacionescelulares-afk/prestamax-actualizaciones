@@ -1,4 +1,5 @@
-// Reservas en línea de Vitrina POS: lavadero y masajes. Sin librerías de afuera.
+// Reservas en línea de Vitrina POS: una página por módulo (la del lavadero y la de masajes, cada una con su enlace,
+// su nombre, su color y su horario; nunca se mezclan). Sin librerías de afuera.
 (function () {
   'use strict';
 
@@ -217,15 +218,39 @@
   function total() { return chosen().reduce(function (a, s) { return a + priceOf(s); }, 0); }
   function minutes() { return chosen().reduce(function (a, s) { return a + (s.minutes || 0); }, 0); }
 
+  // ---------- Color de la página (el que eligió el negocio para este módulo) ----------
+  function paint(kind, dark, light) {
+    document.body.className = kind === 'SPA' ? 'spa' : '';
+    if (!dark || !light) return;
+    var n = parseInt(light.slice(1), 16), mix = function (c) { return Math.round(c * 0.12 + 255 * 0.88); };
+    var soft = 'rgb(' + mix(n >> 16 & 255) + ',' + mix(n >> 8 & 255) + ',' + mix(n & 255) + ')';
+    var b = document.body.style;
+    b.setProperty('--brand', dark); b.setProperty('--brand2', light); b.setProperty('--soft', soft);
+  }
+  function kindIcon(kind) { return kind === 'SPA' ? '🌸' : '🚗'; }
+
   // ---------- Cabecera ----------
   function header() {
     var chips = [h('span', { class: 'chip', text: '🕘 ' + info.openNow })];
     if (info.whatsapp) chips.push(h('a', { class: 'chip', href: 'https://wa.me/' + info.whatsapp, target: '_blank', rel: 'noopener', text: '💬 WhatsApp' }));
     if (info.maps) chips.push(h('a', { class: 'chip', href: info.maps, target: '_blank', rel: 'noopener', text: '📍 Cómo llegar' }));
     return h('div', { class: 'head' },
-      h('div', { class: 'row' }, h('div', { class: 'logo', text: info.initials }),
+      h('div', { class: 'row' }, h('div', { class: 'logo', text: kindIcon(info.kind || st.kind) }),
         h('div', null, h('h1', { text: info.name }), h('p', { text: [info.address, info.hours].filter(Boolean).join(' · ') }))),
       h('div', { class: 'chips' }, chips));
+  }
+  // La reserva se ve con lo de su módulo (su nombre y su color), aunque se abra con el enlace de antes.
+  function bookingHeader(b) {
+    if (info && info.kind === b.kind) return header();
+    return h('div', { class: 'head' }, h('div', { class: 'row' }, h('div', { class: 'logo', text: kindIcon(b.kind) }),
+      h('div', null, h('h1', { text: b.business }), h('p', { text: b.kind === 'SPA' ? 'Masajes' : 'Lavado de vehículos' }))));
+  }
+  // Un enlace de antes (el del negocio) que abre una reserva de otro módulo: se pasa a la página de su módulo.
+  function toOwnPage(b) {
+    if (!b.slug || b.slug === slug) return false;
+    var pre = location.pathname.indexOf('/reservas/') === 0 ? '/reservas/' : '/';
+    location.replace(pre + encodeURIComponent(b.slug) + '/r/' + encodeURIComponent(b.code) + '?k=' + encodeURIComponent(b.secret) + (payBack ? '&pago=' + payBack : ''));
+    return true;
   }
 
   function bar(label, sum, btnText, onClick, disabled) {
@@ -347,13 +372,14 @@
   var timer = null;
   function showBooking(b, fresh) {
     clearTimeout(timer);
+    if (toOwnPage(b)) return;
     if (b.status === 'HOLD') return showPay(b);
     var justPaid = payBack === 'ok' && b.paid > 0;
     if (payBack) { payBack = ''; history.replaceState(null, '', base + '/r/' + encodeURIComponent(b.code) + '?k=' + encodeURIComponent(b.secret)); }
     if (justPaid) fresh = true;
-    document.body.className = b.kind === 'SPA' ? 'spa' : '';
+    paint(b.kind, b.colorDark, b.colorLight);
     clear(root);
-    if (info) add(root, header());
+    add(root, bookingHeader(b));
     var cancelled = b.status === 'CANCELLED';
     var waiting = b.status === 'NEW';
     var first = (b.name || '').split(' ')[0];
@@ -415,9 +441,9 @@
 
   // ---------- Paso 3: pagar el depósito (la hora queda guardada unos minutos) ----------
   function showPay(b) {
-    document.body.className = b.kind === 'SPA' ? 'spa' : '';
+    paint(b.kind, b.colorDark, b.colorLight);
     clear(root);
-    if (info) add(root, header());
+    add(root, bookingHeader(b));
     add(root, h('div', { class: 'steps' }, [1, 2, 3].map(function () { return h('i', { class: 'on' }); })));
     add(root, h('div', { class: 'stepname', text: 'Paso 3 de 3 · Paga el depósito' }));
     var failed = b.payNote || (payBack === 'no' ? 'El pago no se completó' : '');
@@ -540,13 +566,10 @@
 
   // ---------- Dibujo ----------
   function render() {
-    document.body.className = st.kind === 'SPA' ? 'spa' : '';
+    paint(st.kind, info.colorDark, info.colorLight);
     clear(root);
     add(root, header());
     if (moving) return renderMove();
-    if (info.kinds.length > 1) add(root, h('div', { class: 'tabs' }, info.kinds.map(function (k) {
-      return h('button', { class: 'tab' + (st.kind === k.kind ? ' on' : ''), onclick: function () { st.kind = k.kind; st.services = []; st.slot = null; st.step = 1; render(); }, text: k.title });
-    })));
     add(root, h('div', { class: 'steps' }, [1, 2, 3].map(function (n) { return h('i', { class: n <= st.step ? 'on' : '' }); })));
     add(root, h('div', { class: 'stepname', text: st.step === 1 ? 'Paso 1 de 3 · Qué necesitas' : 'Paso 2 de 3 · Día, hora y tus datos' }));
     add(root, st.step === 1 ? step1() : step2());
@@ -556,7 +579,8 @@
   req('GET', api + '/datos').then(function (i) {
     info = i;
     document.title = 'Reservar · ' + i.name;
-    st.kind = i.kinds[0].kind;
+    // Una página = un módulo (sin pestañas): todo lo que se ve aquí es de ese módulo.
+    st.kind = i.kind || i.kinds[0].kind;
     if (code) {
       req('GET', api + '/r/' + encodeURIComponent(code) + '?k=' + encodeURIComponent(secret)).then(function (b) { showBooking(b, false); })
         .catch(function (e) { fail(e.message); });

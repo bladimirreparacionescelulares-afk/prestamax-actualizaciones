@@ -47,6 +47,8 @@ object RowCodec {
             "noReorder" to L,
             // Venta al por mayor (85).
             "wholesaleMode" to L, "wholesalePrice" to L, "wholesaleMin" to D,
+            // Se reserva en la página de masajes (91).
+            "bookSpa" to L,
         ),
         t("client", "id" to L, "name" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L, "creditLimit" to L, "healthNotes" to S,
             "birthday" to S, "consentAt" to L, "consentNotes" to S, "archived" to L, "wholesale" to L,

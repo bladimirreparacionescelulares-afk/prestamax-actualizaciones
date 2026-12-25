@@ -9,6 +9,38 @@ object BookingKind {
     const val WASH = "WASH"
     const val SPA = "SPA"
     val all = setOf(WASH, SPA)
+
+    /** "Lavadero" / "Masajes" (el nombre del módulo). */
+    fun label(kind: String) = if (kind == WASH) "Lavadero" else "Masajes"
+}
+
+/**
+ * Ajustes de UNA página de reservas (la del lavadero o la de masajes): cada módulo tiene su enlace, su nombre en la página,
+ * su color, su horario y sus reglas, y no ve nada del otro. Se guarda en JSON en [AppSettings.bookingWash] y
+ * [AppSettings.bookingSpa]; vacío = se saca de los ajustes de antes (ver [Bookings.conf]).
+ * [name] vacío = el nombre del negocio. [hidden]: servicios que no salen en la página. El proveedor del depósito
+ * (Cobros en línea) es del negocio; aquí, si esta página lo pide y cuánto.
+ */
+@Serializable
+data class BookingConf(
+    val on: Boolean = false,
+    val slug: String = "",
+    val name: String = "",
+    val color: String = "",
+    val days: String = "1,2,3,4,5,6",
+    val open: String = "08:00",
+    val close: String = "18:00",
+    val confirm: Boolean = false,
+    val maxDays: Int = 14,
+    val step: Int = 30,
+    val minHours: Int = 1,
+    val hidden: String = "",
+    val deposit: Boolean = true,
+    val depositPct: Int = 20,
+    val depositMin: Long = 0,
+    val cancelHours: Int = 24,
+) {
+    fun hiddenIds(): Set<Long> = hidden.split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
 }
 
 object BookingStatus {
@@ -95,10 +127,92 @@ object Bookings {
         return if (n.size == 1) n[0] else n.dropLast(1).joinToString(", ") + " y " + n.last()
     }
 
-    /** Horario de un tipo de reserva (minutos del día): el de masajes usa el del centro si lo tiene. */
-    fun hours(s: AppSettings, kind: String): Pair<Int, Int> {
-        val open = (if (kind == BookingKind.SPA) Clock.parse(s.spaOpen) else null) ?: Clock.parse(s.bookingOpen) ?: 8 * 60
-        val close = (if (kind == BookingKind.SPA) Clock.parse(s.spaClose) else null) ?: Clock.parse(s.bookingClose) ?: 18 * 60
+    // ---------- Una página por módulo (lavadero y masajes separados) ----------
+
+    /** Un color de la cabecera de la página: lo que se guarda, el nombre y el degradado (de oscuro a claro). */
+    data class Swatch(val key: String, val label: String, val main: Long, val dark: String, val light: String)
+
+    /** Los colores que se pueden elegir (de entrada: lavadero azul, masajes rosa). */
+    val COLORS = listOf(
+        Swatch("azul", "Azul", 0xFF1565C0, "#0d47a1", "#1e88e5"),
+        Swatch("verde", "Verde", 0xFF11796A, "#0e5a4f", "#1f9a86"),
+        Swatch("rosa", "Rosa", 0xFFA4507F, "#8a3f6b", "#c0689a"),
+        Swatch("morado", "Morado", 0xFF6B3FA0, "#4a2873", "#8f66c6"),
+        Swatch("naranja", "Naranja", 0xFFD9661B, "#b04f0f", "#f08a3c"),
+        Swatch("gris", "Gris oscuro", 0xFF37424D, "#1f262d", "#56626e"),
+    )
+
+    fun defaultColor(kind: String) = if (kind == BookingKind.WASH) "azul" else "rosa"
+    fun swatch(key: String, kind: String): Swatch = COLORS.firstOrNull { it.key == key } ?: COLORS.first { it.key == defaultColor(kind) }
+
+    private val confJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    /** La clave del ajuste de cada página. */
+    fun settingKey(kind: String) = if (kind == BookingKind.WASH) "bookingWash" else "bookingSpa"
+
+    /** El módulo que se queda con el enlace de antes ([AppSettings.bookingSlug]): el lavadero si está encendido. */
+    fun primaryKind(s: AppSettings) = if (s.modCarwash) BookingKind.WASH else BookingKind.SPA
+
+    /** El enlace que se le da al otro módulo al separar: "<enlace>-spa" o "<enlace>-lavado". */
+    fun secondSlug(base: String, kind: String) = if (base.isBlank()) "" else slug(base.take(33)) + if (kind == BookingKind.SPA) "-spa" else "-lavado"
+
+    /**
+     * Los ajustes de la página de [kind]. Si todavía no se han guardado (negocio de antes de separar las páginas), se sacan
+     * de los ajustes compartidos de antes, siempre igual (no se escribe nada): el enlace de antes es del lavadero (si está
+     * encendido; si no, de masajes) y el otro módulo recibe "<enlace>-spa" o "<enlace>-lavado". Masajes usa el horario
+     * del centro si lo tiene.
+     */
+    fun conf(s: AppSettings, kind: String): BookingConf {
+        val raw = if (kind == BookingKind.WASH) s.bookingWash else s.bookingSpa
+        if (raw.isNotBlank()) parse(raw)?.let { return it }
+        return legacy(s, kind)
+    }
+
+    /** Lo de antes, repartido a cada página (para negocios que no han guardado la página nueva). */
+    fun legacy(s: AppSettings, kind: String): BookingConf {
+        val spaHours = kind == BookingKind.SPA && Clock.parse(s.spaOpen) != null && Clock.parse(s.spaClose) != null
+        return BookingConf(
+            on = s.bookingOn,
+            slug = if (kind == primaryKind(s)) s.bookingSlug else secondSlug(s.bookingSlug, kind),
+            name = "", color = defaultColor(kind), days = s.bookingDays,
+            open = if (spaHours) s.spaOpen else s.bookingOpen, close = if (spaHours) s.spaClose else s.bookingClose,
+            confirm = s.bookingConfirm, maxDays = s.bookingMaxDays, step = s.bookingStep, minHours = s.bookingMinHours, hidden = s.bookingHidden,
+            deposit = true, depositPct = s.payDepositPct, depositMin = s.payDepositMin, cancelHours = s.payCancelHours,
+        )
+    }
+
+    /** Los ajustes guardados de una página (null = no se entienden). */
+    fun parse(text: String): BookingConf? = runCatching { confJson.decodeFromString(BookingConf.serializer(), text) }.getOrNull()
+
+    fun encode(c: BookingConf): String = confJson.encodeToString(BookingConf.serializer(), clean(c))
+
+    fun clean(c: BookingConf): BookingConf = c.copy(
+        slug = slug(c.slug), name = c.name.trim().take(60), color = c.color.takeIf { k -> COLORS.any { it.key == k } }.orEmpty(),
+        days = days(c.days).sorted().joinToString(","), open = c.open.trim().take(8), close = c.close.trim().take(8),
+        maxDays = c.maxDays.coerceIn(1, 90), step = c.step.coerceIn(15, 120), minHours = c.minHours.coerceIn(0, 72),
+        hidden = c.hiddenIds().take(2000).joinToString(","), depositPct = c.depositPct.coerceIn(0, 100), depositMin = c.depositMin.coerceAtLeast(0),
+        cancelHours = c.cancelHours.coerceIn(0, 720),
+    )
+
+    /** El nombre que sale en la página (el del negocio si no se puso otro). */
+    fun pageName(s: AppSettings, kind: String) = conf(s, kind).name.ifBlank { s.businessName }
+
+    /** ¿Este módulo está encendido en el negocio? */
+    fun moduleOn(s: AppSettings, kind: String) = if (kind == BookingKind.WASH) s.modCarwash else s.modSpa
+
+    /** El módulo cuya página tiene ese enlace (o null). */
+    fun kindOfSlug(s: AppSettings, slug: String): String? =
+        BookingKind.all.sortedBy { it != BookingKind.WASH }.firstOrNull { moduleOn(s, it) && conf(s, it).slug.isNotBlank() && conf(s, it).slug == slug }
+
+    /** ¿La página de [kind] pide depósito? (el negocio cobra depósitos en Cobros en línea y esta página lo usa). */
+    fun depositOn(s: AppSettings, kind: String) = conf(s, kind).deposit && Payments.depositOn(s)
+
+    /** Horario de un tipo de reserva (minutos del día): el de su página. */
+    fun hours(s: AppSettings, kind: String): Pair<Int, Int> = hours(conf(s, kind))
+
+    fun hours(c: BookingConf): Pair<Int, Int> {
+        val open = Clock.parse(c.open) ?: 8 * 60
+        val close = Clock.parse(c.close) ?: 18 * 60
         return open to close.coerceAtLeast(open + 30)
     }
 
@@ -110,11 +224,12 @@ object Bookings {
      * Se ocultan las que ya pasaron (o que faltan menos de [AppSettings.bookingMinHours]).
      */
     fun washSlots(s: AppSettings, date: LocalDate, now: Long, taken: Map<Int, Int>): List<BookingSlot> {
-        if (dayNumber(date.dayOfWeek) !in days(s.bookingDays)) return emptyList()
-        val (open, close) = hours(s, BookingKind.WASH)
-        val step = s.bookingStep.coerceIn(15, 120)
+        val c = conf(s, BookingKind.WASH)
+        if (dayNumber(date.dayOfWeek) !in days(c.days)) return emptyList()
+        val (open, close) = hours(c)
+        val step = c.step.coerceIn(15, 120)
         val start = Time.startOfDay(date)
-        val earliest = now + s.bookingMinHours.coerceIn(0, 72) * 3_600_000L
+        val earliest = now + c.minHours.coerceIn(0, 72) * 3_600_000L
         val cap = perHour(s)
         return generateSequence(open) { it + step }.takeWhile { it + step <= close }.map { m ->
             val at = start + m * 60_000L
@@ -122,10 +237,46 @@ object Bookings {
         }.toList()
     }
 
-    /** ¿Se puede reservar ese día? (los días que recibe y dentro de los días por adelantado). */
-    fun dayOpen(s: AppSettings, date: LocalDate, now: Long): Boolean {
+    /** ¿Se puede reservar ese día en la página de [kind]? (los días que recibe y dentro de los días por adelantado). */
+    fun dayOpen(s: AppSettings, kind: String, date: LocalDate, now: Long): Boolean = dayOpen(conf(s, kind), date, now)
+
+    fun dayOpen(c: BookingConf, date: LocalDate, now: Long): Boolean {
         val today = Time.local(now).date
-        val max = Time.local(Time.addDays(Time.startOfDay(now), s.bookingMaxDays.coerceIn(1, 90))).date
-        return date >= today && date <= max && dayNumber(date.dayOfWeek) in days(s.bookingDays)
+        val max = Time.local(Time.addDays(Time.startOfDay(now), c.maxDays.coerceIn(1, 90))).date
+        return date >= today && date <= max && dayNumber(date.dayOfWeek) in days(c.days)
+    }
+
+    /** Lo que un principal de antes (nivel de red anterior a [com.vitrinapos.net.NET_LEVEL_BOOKING_SPLIT]) perdería. */
+    fun needsSplitPrincipal(op: Op): Boolean = (op is Op.SaveProduct && op.draft.bookSpa != null && op.draft.bookSpa != op.was?.bookSpa) ||
+        (op is Op.SaveSettings && (op.values.containsKey("bookingWash") || op.values.containsKey("bookingSpa")))
+
+    fun oldPrincipalText(name: String) =
+        "El equipo principal ($name) tiene una versión vieja: actualízalo para guardar las reservas de cada módulo"
+
+    // ---------- Masajes: qué servicios se reservan ----------
+
+    private val SPA_WORDS = listOf("masaje", "facial", "spa", "piedras", "reflexolog", "drenaje", "terapia", "exfoliaci", "aromaterapia",
+        "manicur", "pedicur", "depilaci", "tratamiento")
+
+    private fun plain(t: String) = java.text.Normalizer.normalize(t.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+
+    /**
+     * ¿Parece un masaje o tratamiento? (para marcar solos, una vez, los servicios de masajes de un negocio de antes).
+     * Nunca uno del lavadero (precios por vehículo), un paquete de sesiones ni una membresía.
+     */
+    fun looksSpa(name: String, category: String, washPrices: String, sessions: Long, membership: Long): Boolean {
+        if (washPrices.isNotBlank() || sessions != 0L || membership != 0L) return false
+        val t = plain("$name $category")
+        return SPA_WORDS.any { w -> Regex("\\b$w").containsMatchIn(t) }
+    }
+
+    private val WASH_WORDS = listOf("lavado", "lavada", "encerado", "aspirado", "pulido", "brillado", "vehiculo", "carwash", "car wash")
+    private val REPAIR_WORDS = listOf("revision", "reparaci", "pantalla", "camara", "bateria", "diagnostic", "instalaci", "cambio de", "mantenimiento", "taller")
+
+    /** Pista en la lista de "¿Qué se reserva aquí?": "es del lavadero", "es del taller" o nada. */
+    fun notSpaHint(name: String, category: String, washPrices: String): String = when {
+        washPrices.isNotBlank() || WASH_WORDS.any { plain("$name $category").contains(it) } -> "es del lavadero"
+        REPAIR_WORDS.any { plain("$name $category").contains(it) } -> "es del taller"
+        else -> ""
     }
 }

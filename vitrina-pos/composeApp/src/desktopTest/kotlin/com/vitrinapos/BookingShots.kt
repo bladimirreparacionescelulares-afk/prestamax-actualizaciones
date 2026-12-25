@@ -109,11 +109,11 @@ class BookingShots {
             repo.applyLocal(Op.SetBookingStatus(gone.toString().trim('"').toLong(), BookingStatus.CANCELLED, "Cliente"))
         }
         val shots = listOf<Triple<String, Pair<Int, Int>, (AppState) -> Unit>>(
-            Triple("rs-lista-pc", 1440 to 900) { it.selectTab(Screen.WashHome); it.open(Screen.Bookings) },
-            Triple("rs-reserva-pc", 1440 to 900) { it.selectTab(Screen.WashHome); it.open(Screen.Bookings); it.bookingShown = ids[0] },
+            Triple("rs-lista-pc", 1440 to 900) { it.selectTab(Screen.WashHome); it.open(Screen.Bookings(com.vitrinapos.data.BookingKind.WASH)) },
+            Triple("rs-reserva-pc", 1440 to 900) { it.selectTab(Screen.WashHome); it.open(Screen.Bookings(com.vitrinapos.data.BookingKind.WASH)); it.bookingShown = ids[0] },
             Triple("rs-inicio-pc", 1440 to 900) { it.selectTab(Screen.WashHome) },
             Triple("rs-mostrador-pc", 1280 to 860) { it.selectTab(Screen.WashHome); it.open(Screen.BookingForm()) },
-            Triple("rs-lista-cel", 412 to 880) { it.selectTab(Screen.WashHome); it.open(Screen.Bookings) },
+            Triple("rs-lista-cel", 412 to 880) { it.selectTab(Screen.WashHome); it.open(Screen.Bookings(com.vitrinapos.data.BookingKind.WASH)) },
             Triple("rs-menu-modulo-cel", 412 to 880) { it.selectTab(Screen.WashHome); it.moduleMenuOpen = true },
         )
         for ((name, size, setup) in shots) {

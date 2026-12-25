@@ -265,6 +265,8 @@ fun WashHomeScreen() {
     val tomorrowStart = Time.addDays(Time.startOfDay(now), 1)
     val washBookings = bookings.filter { it.kind == com.vitrinapos.data.BookingKind.WASH }
     val todayBookings = washBookings.filter { it.startAt in Time.startOfDay(now) until tomorrowStart && it.status != com.vitrinapos.data.BookingStatus.CANCELLED }
+    // Solo la página del lavadero (las reservas de masajes están en Masajes).
+    val washBookingOn = com.vitrinapos.data.Bookings.conf(s, com.vitrinapos.data.BookingKind.WASH).on
     val upcoming = washBookings.filter { it.status in com.vitrinapos.data.BookingStatus.live && it.startAt >= now - 30 * 60_000 }.sortedBy { it.startAt }.take(5)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -311,8 +313,8 @@ fun WashHomeScreen() {
                 StatTile("Vendido hoy", Money.format(sold, s.currencySymbol), m)
                 StatTile("Espera promedio", if (waits.isEmpty()) "—" else "${waits.average().toInt()} min", m,
                     note = if (washTimes.isEmpty()) null else "tiempo de lavado ${washTimes.average().toInt()} min")
-                if (s.bookingOn) StatTile("Reservas de hoy", todayBookings.size.toString(), m,
-                    note = app.bookingsNew.takeIf { it > 0 }?.let { "$it ${if (it == 1) "nueva" else "nuevas"} por internet" }, noteColor = ex.cta)
+                if (washBookingOn) StatTile("Reservas de hoy", todayBookings.size.toString(), m,
+                    note = app.bookingsNewWash.takeIf { it > 0 }?.let { "$it ${if (it == 1) "nueva" else "nuevas"} por internet" }, noteColor = ex.cta)
                 else StatTile("Listos para entregar", count(WashStatus.READY).toString(), m, color = ex.ok)
             }
             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { stats(Modifier.weight(1f)) }
@@ -363,12 +365,12 @@ fun WashHomeScreen() {
                             else Pill("Pagado", ex.ok, ex.okSoft)
                         }
                     }
-                    if (s.bookingOn) {
+                    if (washBookingOn) {
                         Spacer(Modifier.height(12.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Próximas reservas", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             Text("Ver todas ›", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { app.open(Screen.Bookings) }.padding(4.dp))
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { app.open(Screen.Bookings(com.vitrinapos.data.BookingKind.WASH)) }.padding(4.dp))
                         }
                         if (upcoming.isEmpty()) Text("No hay reservas por llegar.", color = ex.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
                         upcoming.forEach { b ->

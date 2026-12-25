@@ -1,0 +1,136 @@
+package com.vitrinapos
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.SkikoComposeUiTest
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.Density
+import com.vitrinapos.data.AppGraph
+import com.vitrinapos.data.BookingKind
+import com.vitrinapos.data.Bookings
+import com.vitrinapos.data.BusinessType
+import com.vitrinapos.data.Op
+import com.vitrinapos.data.ProductDraft
+import com.vitrinapos.data.Roles
+import com.vitrinapos.data.Time
+import com.vitrinapos.platform.DesktopPlatform
+import com.vitrinapos.ui.screens.BookingPreview
+import kotlinx.coroutines.runBlocking
+import java.nio.file.Files
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * Reservas en línea separadas en la app: Lavadero → Reservas en línea y Masajes → Reservas en línea, cada uno con sus
+ * reservas y su página; "¿Qué se reserva aquí?" marca lo que sale en masajes, y la ficha del servicio tiene
+ * "Se reserva en Masajes" solo con masajes encendido.
+ */
+@OptIn(ExperimentalTestApi::class)
+class ReservasSeparadasUiTest {
+    @AfterTest fun off() { BookingPreview.base = null; BookingPreview.tab = null }
+
+    private class Biz(val g: AppGraph, val camaras: Long, val masaje: Long)
+
+    private fun biz(name: String, spa: Boolean = true): Biz {
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory(name).toString())
+        val g = AppGraph(DesktopPlatform())
+        return runBlocking {
+            val r = g.repo
+            r.saveSettings(BusinessType.CARWASH.apply(r.settings.value).copy(businessName = "Bladitech", onboarded = true, currencySymbol = "RD$", requireCash = false,
+                themeMode = "LIGHT", printerId = "", modSpa = spa).copy(washSetupDone = true, bookingOn = true, bookingSlug = "bladitech", bookingDays = "1,2,3,4,5,6,7", bookingMinHours = 0))
+            val admin = r.saveUser(null, "Ana", "2468", Roles.ADMIN, true)
+            r.currentUser.value = r.db.appUserQueries.selectById(admin).executeAsOne()
+            r.seedWashServices()
+            fun svc(n: String, book: Boolean?) = ProductDraft(null, n, "", null, null, 0, 150_000, 0.0, 0.0, "servicio", true, false, null, "", isService = true, bookSpa = book)
+            val masaje = r.saveProduct(svc("Masaje relajante", if (spa) true else null))
+            r.saveProduct(svc("Lavado de KIA K5", null))
+            val camaras = r.saveProduct(svc("Revisión Sistema de Cámaras", null))
+            val at = Time.addDays(Time.startOfDay(), 1) + 14 * 3_600_000L
+            val lavado = r.bookableServices(BookingKind.WASH).first().id
+            r.applyLocal(Op.CreateBooking(BookingKind.WASH, at, listOf(lavado), "Juan Pérez", "8095550110", "CARRO", "A123456"))
+            if (spa) r.applyLocal(Op.CreateBooking(BookingKind.SPA, at + 3_600_000L, listOf(masaje), "Laura Méndez", "8295550172"))
+            Biz(g, camaras, masaje)
+        }
+    }
+
+    private fun SemanticsNodeInteraction.tap(): SemanticsNodeInteraction = performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    private fun SkikoComposeUiTest.has(text: String) = onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+    private fun SkikoComposeUiTest.settle() { repeat(6) { mainClock.advanceTimeBy(200) } }
+    private fun SkikoComposeUiTest.waitFor(ok: () -> Boolean) {
+        repeat(200) { if (runCatching(ok).getOrDefault(false)) return; mainClock.advanceTimeBy(100); Thread.sleep(25) }
+        assertTrue(ok(), "no pasó a tiempo")
+    }
+
+    private fun app(g: AppGraph, phone: Boolean, setup: (AppState) -> Unit, block: SkikoComposeUiTest.(AppState) -> Unit) {
+        val (w, h) = if (phone) 412 to 2600 else 1440 to 1600
+        var state: AppState? = null
+        SkikoComposeUiTest(w * 2, h * 2, EmptyCoroutineContext, Density(2f)).runTest {
+            mainClock.autoAdvance = false
+            setContent {
+                App(g) { app -> app.repo.currentUser.value = app.repo.db.appUserQueries.selectAll().executeAsList().first { it.role == Roles.ADMIN }; setup(app); state = app }
+            }
+            settle()
+            block(state!!)
+        }
+    }
+
+    @Test
+    fun cadaModuloVeSoloLoSuyo() {
+        val b = biz("rs-ui-modulos")
+        BookingPreview.base = "https://reservas.facturaprord.online"
+        // Lavadero → Reservas en línea (computadora): solo lavados, su página y sus servicios.
+        app(b.g, phone = false, { it.selectTab(Screen.WashHome); it.open(Screen.Bookings(BookingKind.WASH)) }) {
+            waitFor { has("Reservas del lavadero") && has("Juan Pérez") }
+            assertFalse(has("Laura Méndez"), "las de masajes no salen en el lavadero")
+            assertTrue(has("Tu página del lavadero") && has("Servicios en la página") && has("Horario del lavadero"))
+            assertTrue(has("reservas.facturaprord.online/bladitech"))
+            assertFalse(has("Masaje relajante"), "los masajes no salen en los servicios del lavadero")
+        }
+        // Masajes → Reservas en línea (celular): solo masajes y "¿Qué se reserva aquí?".
+        BookingPreview.tab = 1
+        app(b.g, phone = true, { it.selectTab(Screen.WashHome); it.open(Screen.Bookings(BookingKind.SPA)) }) {
+            waitFor { has("Reservas de masajes") && has("¿Qué se reserva aquí?") }
+            assertTrue(has("reservas.facturaprord.online/bladitech-spa"))
+            assertTrue(has("Lavado de KIA K5") && has("es del lavadero") && has("es del taller"))
+            // Marcar "Revisión Sistema de Cámaras" (se guarda al tocar).
+            onNode(hasClickAction() and hasText("Revisión Sistema de Cámaras", substring = true)).tap(); settle()
+            waitFor { runBlocking { b.g.repo.productById(b.camaras)!!.bookSpa } == 1L }
+            assertEquals(setOf(b.masaje, b.camaras), runBlocking { b.g.repo.bookableServices(BookingKind.SPA) }.map { it.id }.toSet())
+        }
+        BookingPreview.tab = 0
+        app(b.g, phone = true, { it.selectTab(Screen.WashHome); it.open(Screen.Bookings(BookingKind.SPA)) }) {
+            waitFor { has("Laura Méndez") }
+            assertFalse(has("Juan Pérez"), "las del lavadero no salen en masajes")
+        }
+        // La página de masajes no cambió la del lavadero.
+        val s = b.g.repo.currentSettings()
+        assertEquals("bladitech", Bookings.conf(s, BookingKind.WASH).slug)
+        b.g.repo.close()
+    }
+
+    @Test
+    fun laFichaDelServicioDiceSiSeReservaEnMasajes() {
+        val b = biz("rs-ui-ficha")
+        app(b.g, phone = true, { it.selectTab(Screen.WashHome); it.open(Screen.ProductForm(b.camaras)) }) {
+            waitFor { has("Se reserva en Masajes") }
+            onNode(hasClickAction() and hasText("Se reserva en Masajes", substring = true)).tap(); settle()
+            onNode(hasClickAction() and hasText("Guardar servicio", substring = true)).tap(); settle()
+            waitFor { runBlocking { b.g.repo.productById(b.camaras)!!.bookSpa } == 1L }
+        }
+        b.g.repo.close()
+        // Sin masajes, la ficha no lo ofrece.
+        val n = biz("rs-ui-ficha-sin-spa", spa = false)
+        app(n.g, phone = true, { it.selectTab(Screen.WashHome); it.open(Screen.ProductForm(n.camaras)) }) {
+            waitFor { has("Guardar servicio") }
+            assertFalse(has("Se reserva en Masajes"))
+        }
+        n.g.repo.close()
+    }
+}

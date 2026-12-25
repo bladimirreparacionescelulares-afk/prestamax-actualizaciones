@@ -40,6 +40,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Reservas en línea: la página pública del lavadero y de masajes, con sus límites. */
@@ -248,7 +249,7 @@ class ReservasTest {
             "spaTherapists" to "Yanelis:30;Carla:30", "spaRooms" to "Cabina 1,Cabina 2",
         ))).status)
         val p = c.op(s, Op.SaveProduct(com.vitrinapos.data.ProductDraft(null, "Masaje relajante 60 min", "", null, null, 0, 180_000, 0.0, 0.0, "servicio",
-            true, false, null, "", isService = true), "")).body<ApiResponse>().result.jsonPrimitive.long
+            true, false, null, "", isService = true, bookSpa = true), "")).body<ApiResponse>().result.jsonPrimitive.long
         val info: PubInfo = c.get("/v1/reservas/spa-armonia/datos").body()
         assertEquals(listOf("Yanelis", "Carla"), info.kinds.single().therapists)
         val tok = Reservas(server).token("spa-armonia", System.currentTimeMillis() - 10_000)
@@ -276,5 +277,112 @@ class ReservasTest {
         c.postJson("/v1/reservas/spa-armonia/r/${ba.code}/cancelar?k=${ba.secret}", "")
         assertEquals(com.vitrinapos.data.AppointmentStatus.CANCELLED, repo.db.agendaQueries.byId(appt.id).executeAsOne().status)
         assertNotNull(repo.bookingByCode(bb.code))
+    }
+
+    /** Un negocio con lavadero y masajes: dos páginas, cada una con lo suyo y sin ver lo del otro. */
+    @Test
+    fun lavaderoYMasajesSeparados() = testApplication {
+        val c = api()
+        val s = c.business("bladi@tech.com", "Bladitech", "CARWASH")
+        val repo = server.tenants.repo(s.biz)
+        repo.seedWashServices()
+        // Masajes encendido también (su plan los trae: Lavadero Pro + spa en la prueba).
+        server.control.addExtraModule(s.biz, Modules.SPA, 0)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(everyDay + mapOf("modSpa" to "true", "bookingSlug" to "bladitech",
+            "spaTherapists" to "Bladimir Rodríguez:30;José Reyes:30"))).status)
+        fun svc(name: String, price: Long, spa: Boolean? = null) = com.vitrinapos.data.ProductDraft(null, name, "", null, null, 0, price, 0.0, 0.0, "servicio",
+            true, false, null, "", isService = true, bookSpa = spa)
+        val masaje = c.op(s, Op.SaveProduct(svc("Masaje relajante", 180_000, true), "")).body<ApiResponse>().result.jsonPrimitive.long
+        c.op(s, Op.SaveProduct(svc("Lavado de KIA K5", 90_000), ""))
+        c.op(s, Op.SaveProduct(svc("Revisión Sistema de Cámaras", 250_000), ""))
+
+        // La página del lavadero (el enlace de antes): solo lavados, con su nombre, su color y su horario.
+        val wash: PubInfo = c.get("/v1/reservas/bladitech/datos").body()
+        assertEquals(BookingKind.WASH, wash.kind)
+        assertEquals(listOf(BookingKind.WASH), wash.kinds.map { it.kind })
+        assertEquals("azul", wash.color)
+        assertTrue(wash.kinds.single().services.none { it.name == "Masaje relajante" })
+        // La de masajes: su propio enlace (sale solo al separar), solo lo marcado; nada del lavadero ni del taller.
+        val spa: PubInfo = c.get("/v1/reservas/bladitech-spa/datos").body()
+        assertEquals(BookingKind.SPA, spa.kind)
+        assertEquals(listOf("Masaje relajante"), spa.kinds.single().services.map { it.name })
+        assertEquals("rosa", spa.color)
+        assertEquals(listOf("Bladimir Rodríguez", "José Reyes"), spa.kinds.single().therapists)
+        assertEquals(HttpStatusCode.OK, c.get("/bladitech-spa") { header("Host", "reservas.facturaprord.online") }.status)
+
+        // Cada página con su nombre y su horario.
+        val spaConf = com.vitrinapos.data.Bookings.conf(repo.currentSettings(), BookingKind.SPA)
+        val washConf = com.vitrinapos.data.Bookings.conf(repo.currentSettings(), BookingKind.WASH)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf(
+            "bookingSpa" to com.vitrinapos.data.Bookings.encode(spaConf.copy(name = "Bladi Spa", open = "10:00", close = "20:00", days = "2,3,4,5,6,7", color = "morado")),
+            "bookingWash" to com.vitrinapos.data.Bookings.encode(washConf.copy(name = "Bladi Car Wash", days = "1,2,3,4,5,6")),
+        ))).status)
+        val spa2: PubInfo = c.get("/v1/reservas/bladitech-spa/datos").body()
+        val wash2: PubInfo = c.get("/v1/reservas/bladitech/datos").body()
+        assertEquals("Bladi Spa", spa2.name); assertEquals("Bladi Car Wash", wash2.name)
+        assertTrue(spa2.hours.startsWith("Mar a Dom") && "10" in spa2.hours, spa2.hours)
+        assertTrue(wash2.hours.startsWith("Lun a Sáb"), wash2.hours)
+        assertEquals("morado", spa2.color)
+
+        // Desde la página de masajes no se puede reservar un lavado (ni pedir sus horas).
+        val tokSpa = Reservas(server).token("bladitech-spa", System.currentTimeMillis() - 10_000)
+        val lavado = repo.bookableServices(BookingKind.WASH).first().id
+        val bad = c.postJson("/v1/reservas/bladitech-spa", req(listOf(lavado), tomorrowAt(15), "8095550101", token = tokSpa, kind = BookingKind.WASH))
+        assertEquals(HttpStatusCode.BadRequest, bad.status)
+        assertEquals(HttpStatusCode.BadRequest, c.get("/v1/reservas/bladitech-spa/horas?tipo=WASH&dia=${tomorrow()}").status)
+        // Un servicio que no está marcado tampoco entra por la de masajes.
+        val kia = repo.db.productQueries.selectActive().executeAsList().first { it.name == "Lavado de KIA K5" }.id
+        assertEquals(HttpStatusCode.UnprocessableEntity,
+            c.postJson("/v1/reservas/bladitech-spa", req(listOf(kia), tomorrowAt(15), "8095550102", token = tokSpa, kind = BookingKind.SPA), ip = "10.0.1.2").status)
+        // El masaje sí, a una hora de su horario (de 10 a 8), y su enlace se ve con lo de masajes.
+        val day = (1..7).map { Time.addDays(Time.startOfDay(), it) }.first { Time.local(it).date.dayOfWeek.ordinal != 0 }
+        val ok = c.postJson("/v1/reservas/bladitech-spa", req(listOf(masaje), day + 15 * 3_600_000L, "8095550103", token = tokSpa, kind = BookingKind.SPA), ip = "10.0.1.3")
+        assertEquals(HttpStatusCode.OK, ok.status, ok.bodyAsText())
+        val b: PubBooking = ok.body()
+        assertEquals("Bladi Spa", b.business); assertEquals("bladitech-spa", b.slug)
+        // El enlace de la reserva funciona con los dos enlaces del negocio (los que ya se mandaron siguen sirviendo).
+        val viaOld: PubBooking = c.get("/v1/reservas/bladitech/r/${b.code}?k=${b.secret}").body()
+        assertEquals(b.code, viaOld.code); assertEquals("Bladi Spa", viaOld.business); assertEquals("bladitech-spa", viaOld.slug)
+        assertEquals(HttpStatusCode.OK, c.postJson("/v1/reservas/bladitech/r/${b.code}/cancelar?k=${b.secret}", "").status)
+
+        // Masajes apagada: su página deja de recibir; la del lavadero sigue.
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("bookingSpa" to com.vitrinapos.data.Bookings.encode(spaConf.copy(on = false))))).status)
+        assertEquals(HttpStatusCode.Gone, c.get("/v1/reservas/bladitech-spa/datos").status)
+        assertEquals(HttpStatusCode.OK, c.get("/v1/reservas/bladitech/datos").status)
+    }
+
+    /** Los enlaces de las páginas son únicos: ni entre negocios ni entre el lavadero y masajes del mismo negocio. */
+    @Test
+    fun enlacesUnicos() = testApplication {
+        val c = api()
+        val a = c.business("a@lavado.com", "Lavado A", "CARWASH")
+        server.control.addExtraModule(a.biz, Modules.SPA, 0)
+        assertEquals(HttpStatusCode.OK, c.op(a, Op.SaveSettings(everyDay + mapOf("modSpa" to "true", "bookingSlug" to "lavado-a"))).status)
+        val b = c.business("b@lavado.com", "Lavado B", "CARWASH")
+        val repoB = server.tenants.repo(b.biz)
+        val confB = com.vitrinapos.data.Bookings.conf(repoB.currentSettings(), BookingKind.WASH)
+        // El enlace de masajes del otro negocio (aunque solo salió al separar) no se puede usar.
+        assertEquals(BookingKind.SPA, com.vitrinapos.data.Bookings.kindOfSlug(server.tenants.repo(a.biz).currentSettings(), "lavado-a-spa"))
+        assertEquals(HttpStatusCode.Conflict, c.op(b, Op.SaveSettings(mapOf("bookingWash" to com.vitrinapos.data.Bookings.encode(confB.copy(on = true, slug = "lavado-a-spa"))))).status)
+        assertEquals(HttpStatusCode.UnprocessableEntity, c.op(b, Op.SaveSettings(mapOf("bookingWash" to com.vitrinapos.data.Bookings.encode(confB.copy(on = true, slug = "ab"))))).status)
+        // El mismo enlace para las dos páginas del negocio, tampoco.
+        val repoA = server.tenants.repo(a.biz)
+        val spaA = com.vitrinapos.data.Bookings.conf(repoA.currentSettings(), BookingKind.SPA)
+        assertEquals(HttpStatusCode.UnprocessableEntity, c.op(a, Op.SaveSettings(mapOf("bookingSpa" to com.vitrinapos.data.Bookings.encode(spaA.copy(slug = "lavado-a"))))).status)
+        // Uno libre, sí; y el viejo se suelta.
+        assertEquals(HttpStatusCode.OK, c.op(a, Op.SaveSettings(mapOf("bookingSpa" to com.vitrinapos.data.Bookings.encode(spaA.copy(slug = "spa-a"))))).status)
+        assertEquals(a.biz, server.control.bookingBusiness("spa-a"))
+        assertNull(server.control.bookingBusiness("lavado-a-spa"))
+        assertEquals(a.biz, server.control.bookingBusiness("lavado-a"))
+        // Si el enlace que le tocaría a masajes al separar ya es de otro negocio, se le pone otro libre (y se guarda).
+        val cc = c.business("c@spa.com", "Centro C", "CARWASH")
+        assertEquals(HttpStatusCode.OK, c.op(cc, Op.SaveSettings(everyDay + mapOf("bookingSlug" to "centro-c"))).status)
+        assertEquals(HttpStatusCode.OK, c.op(b, Op.SaveSettings(mapOf("bookingWash" to com.vitrinapos.data.Bookings.encode(confB.copy(on = true, slug = "centro-c-spa"))))).status)
+        server.control.addExtraModule(cc.biz, Modules.SPA, 0)
+        assertEquals(HttpStatusCode.OK, c.op(cc, Op.SaveSettings(mapOf("modSpa" to "true"))).status)
+        val spaC = com.vitrinapos.data.Bookings.conf(server.tenants.repo(cc.biz).currentSettings(), BookingKind.SPA).slug
+        assertEquals("centro-c-spa-2", spaC)
+        assertEquals(cc.biz, server.control.bookingBusiness("centro-c-spa-2"))
+        assertEquals(b.biz, server.control.bookingBusiness("centro-c-spa"))
     }
 }

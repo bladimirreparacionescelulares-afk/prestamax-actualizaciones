@@ -274,6 +274,8 @@ class AppSettings internal constructor(
     val deliveryFeeTaxable: Boolean get() = operations.deliveryFeeTaxable
     val shopConfig: String get() = operations.shopConfig
     val catalogConfig: String get() = operations.catalogConfig
+    val bookingWash: String get() = operations.bookingWash
+    val bookingSpa: String get() = operations.bookingSpa
 
     /** Cambia campos de [BusinessSettings] (los demás grupos quedan igual). */
     fun copy(
@@ -731,6 +733,8 @@ class AppSettings internal constructor(
         deliveryFeeTaxable: Boolean = this.deliveryFeeTaxable,
         shopConfig: String = this.shopConfig,
         catalogConfig: String = this.catalogConfig,
+        bookingWash: String = this.bookingWash,
+        bookingSpa: String = this.bookingSpa,
     ): AppSettings = AppSettings(
         business,
         services,
@@ -780,6 +784,8 @@ class AppSettings internal constructor(
             deliveryFeeTaxable = deliveryFeeTaxable,
             shopConfig = shopConfig,
             catalogConfig = catalogConfig,
+            bookingWash = bookingWash,
+            bookingSpa = bookingSpa,
         ),
     )
 
@@ -1047,6 +1053,8 @@ class AppSettings internal constructor(
         "deliveryFeeTaxable" to deliveryFeeTaxable.toString(),
         "shopConfig" to shopConfig,
         "catalogConfig" to catalogConfig,
+        "bookingWash" to bookingWash,
+        "bookingSpa" to bookingSpa,
     )
 
     companion object {
@@ -1340,6 +1348,8 @@ class AppSettings internal constructor(
                     deliveryFeeTaxable = b("deliveryFeeTaxable", d.deliveryFeeTaxable),
                     shopConfig = m["shopConfig"] ?: d.shopConfig,
                     catalogConfig = m["catalogConfig"] ?: d.catalogConfig,
+                    bookingWash = m["bookingWash"] ?: d.bookingWash,
+                    bookingSpa = m["bookingSpa"] ?: d.bookingSpa,
                 ),
             )
         }
@@ -1750,6 +1760,13 @@ internal data class OperationSettings(
     val shopConfig: String = "",
     /** Catálogo en línea: la página …/c/<enlace> con los productos, en JSON (ver [OnlineCatalogConfig] y [OnlineCatalog.config]). */
     val catalogConfig: String = "",
+    /**
+     * Reservas en línea separadas por módulo: la página del lavadero y la de masajes, cada una con su enlace, nombre, color,
+     * horario y reglas, en JSON (ver [BookingConf] y [Bookings.conf]). Vacío = se sacan de los ajustes de antes (bookingOn,
+     * bookingSlug, bookingDays…), que quedan solo para eso.
+     */
+    val bookingWash: String = "",
+    val bookingSpa: String = "",
 )
 
 /**

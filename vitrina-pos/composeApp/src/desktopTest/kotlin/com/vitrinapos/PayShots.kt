@@ -145,7 +145,7 @@ class PayShots {
         val shots = listOf<Triple<String, Pair<Int, Int>, (AppState) -> Unit>>(
             Triple("cobros-config-pc", 1440 to 900) { it.open(Screen.PayOnline) },
             Triple("cobros-recibidos-pc", 1440 to 900) { it.open(Screen.PaymentsReceived) },
-            Triple("cobros-reserva-pc", 1440 to 900) { it.selectTab(Screen.WashHome); it.open(Screen.Bookings); it.bookingShown = st.paidBooking },
+            Triple("cobros-reserva-pc", 1440 to 900) { it.selectTab(Screen.WashHome); it.open(Screen.Bookings(com.vitrinapos.data.BookingKind.WASH)); it.bookingShown = st.paidBooking },
             Triple("cobros-caja-pc", 1440 to 900) { a -> a.chargeWash(a.repo.db.washQueries.byId(st.ticket).executeAsOne()) },
             Triple("cobros-config-cel", 412 to 880) { it.open(Screen.PayOnline) },
             Triple("enlaces-pc", 1440 to 900) { com.vitrinapos.ui.screens.PayPreview.tab = 2; it.open(Screen.PaymentsReceived) },

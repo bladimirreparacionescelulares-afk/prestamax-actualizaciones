@@ -228,7 +228,9 @@ private fun WhatToCharge() {
         if (edit) DepositRules { edit = false }
         if (ready.isEmpty() && !paypal) Text("Conecta Azul, CardNET o PayPal (o enciende la práctica) para poder encender un cobro." +
             (if (Payments.ready(s, Payments.PAYPAL) && s.payPaypalRate <= 0) " A PayPal le falta la tasa del dólar." else ""), fontSize = 12.sp, color = ex.warn)
-        if (s.payDeposit && !s.bookingOn) Text("Tu página de reservas está apagada: el depósito se pide cuando la enciendas en Reservas en línea.", fontSize = 12.sp, color = ex.warn)
+        if (s.payDeposit && com.vitrinapos.data.BookingKind.all.none { com.vitrinapos.data.Bookings.moduleOn(s, it) && com.vitrinapos.data.Bookings.conf(s, it).on })
+            Text("Tu página de reservas está apagada: el depósito se pide cuando la enciendas en Reservas en línea.", fontSize = 12.sp, color = ex.warn)
+        else if (s.payDeposit && s.modCarwash && s.modSpa) Text("Lo que cambies aquí va a tus dos páginas de reservas; cada una puede pedir otro depósito (o ninguno) en su Reservas en línea.", fontSize = 12.sp, color = ex.muted)
         HorizontalDivider(color = ex.line, modifier = Modifier.padding(vertical = 4.dp))
         if (s.modCarwash || s.modSpa) AutoMembersRow()
         HorizontalDivider(color = ex.line, modifier = Modifier.padding(vertical = 4.dp))
@@ -354,7 +356,14 @@ private fun DepositRules(onDone: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = ok, onClick = {
                 scope.launch {
-                    runCatching { app.repo.updateSettings { it.copy(payDepositPct = pctN!!, payDepositMin = min ?: 0, payCancelHours = hoursN!!) } }
+                    runCatching {
+                        app.repo.updateSettings {
+                            // Va a las dos páginas de reservas (lavadero y masajes), que guardan cada una lo suyo.
+                            fun page(k: String) = com.vitrinapos.data.Bookings.encode(com.vitrinapos.data.Bookings.conf(it, k).copy(depositPct = pctN!!, depositMin = min ?: 0, cancelHours = hoursN!!))
+                            it.copy(payDepositPct = pctN!!, payDepositMin = min ?: 0, payCancelHours = hoursN!!)
+                                .copy(bookingWash = page(com.vitrinapos.data.BookingKind.WASH), bookingSpa = page(com.vitrinapos.data.BookingKind.SPA))
+                        }
+                    }
                         .onSuccess { app.toast("Guardado"); onDone() }.onFailure { app.toast(it.message ?: "No se pudo guardar") }
                 }
             }, shape = RoundedCornerShape(12.dp)) { Text("Guardar") }

@@ -4,6 +4,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.vitrinapos.data.AppSettings
+import com.vitrinapos.data.BookingConf
 import com.vitrinapos.data.BookingKind
 import com.vitrinapos.data.BookingSource
 import com.vitrinapos.data.BookingStatus
@@ -23,6 +24,7 @@ import com.vitrinapos.data.Washes
 import com.vitrinapos.db.Booking
 import com.vitrinapos.db.PayLink
 import com.vitrinapos.db.Payment
+import com.vitrinapos.net.Entitlements
 import com.vitrinapos.net.ErrorBody
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
@@ -56,6 +58,8 @@ import javax.crypto.spec.SecretKeySpec
     val slug: String, val name: String, val initials: String, val tagline: String, val address: String, val whatsapp: String, val maps: String,
     val hours: String, val openNow: String, val kinds: List<PubKind>, val vehicles: List<PubVehicle>, val days: List<PubDay>,
     val token: String, val confirm: Boolean, val currency: String, val deposit: PubDeposit? = null,
+    /** Reservas separadas: el módulo de esta página (WASH o SPA) y su color (el degradado de la cabecera). */
+    val kind: String = "", val color: String = "", val colorDark: String = "", val colorLight: String = "",
 )
 /** Depósito que se paga en línea al reservar. */
 @Serializable data class PubDeposit(val pct: Int, val min: Long, val cancelHours: Int, val provider: String, val practice: Boolean, val paypal: Boolean = false, val rate: Long = 0)
@@ -86,6 +90,8 @@ import javax.crypto.spec.SecretKeySpec
     val refund: String = "", val cancelBefore: String = "", val cancelAt: Long = 0,
     /** PayPal: cuánto sería el depósito en dólares (0 = no se ofrece), si se ofrece tarjeta, y lo pagado en dólares. */
     val paypalUsd: Long = 0, val cardOffered: Boolean = true, val paidUsd: Long = 0,
+    /** Reservas separadas: el color de la página del módulo de la reserva (la reserva se ve con lo suyo, venga del enlace que venga). */
+    val colorDark: String = "", val colorLight: String = "",
 )
 @Serializable data class PubMove(val startAt: Long)
 /** Un turno en la pantalla de la TV: sin nombres y con la placa tapada. */
@@ -105,36 +111,121 @@ import javax.crypto.spec.SecretKeySpec
 
 /** Los negocios que reciben reservas y lo que se puede reservar en cada uno. */
 class Reservas(private val s: VitrinaServer) {
+    private val log = org.slf4j.LoggerFactory.getLogger("reservas")
     val pay get() = s.pay
     private val pageLimit = RateLimiter(90)
     /** Reservas nuevas por dirección: pocas por hora (una persona no hace diez). */
     private val bookLimit = RateLimiter(6, 3_600_000)
     private val changeLimit = RateLimiter(20)
 
-    private class Biz(val id: Long, val name: String, val repo: Repository, val settings: AppSettings, val kinds: List<String>)
+    /**
+     * El negocio de un enlace. [kind]: el módulo cuya página tiene ese enlace (null = es solo el enlace del negocio, o el de
+     * una página que ya cambió de enlace). [name]: el nombre que sale en esa página.
+     */
+    private class Biz(val id: Long, val name: String, val repo: Repository, val settings: AppSettings, val kind: String?, val business: String = name) {
+        val conf: BookingConf? get() = kind?.let { Bookings.conf(settings, it) }
+        /** El módulo de cada reserva se ve con su página (su nombre, su color, sus reglas). */
+        fun confOf(k: String) = Bookings.conf(settings, k)
+        fun nameOf(k: String) = confOf(k).name.ifBlank { business }
+        fun slugOf(k: String) = confOf(k).slug.takeIf { it.isNotBlank() && Bookings.moduleOn(settings, k) } ?: settings.bookingSlug
+    }
 
-    /** [taking] = para reservar (el negocio tiene que estar recibiendo); para ver o cancelar una reserva basta con el enlace. */
+    private fun businessOf(clean: String): Long? = s.control.bookingBusiness(clean) ?: lazySlug(clean)
+
+    /**
+     * Negocio de antes que todavía no tiene anotado en la nube el enlace nuevo de su otro módulo ("<enlace>-spa" o
+     * "<enlace>-lavado", que salen solos al separar las páginas): se anota la primera vez que alguien lo abre.
+     */
+    private fun lazySlug(clean: String): Long? {
+        val base = listOf("-spa", "-lavado").firstOrNull { clean.endsWith(it) }?.let { clean.removeSuffix(it) } ?: return null
+        val id = s.control.bookingBusiness(base) ?: return null
+        if (!s.tenants.exists(id)) return null
+        runCatching { syncSlugs(id, s.tenants.repo(id)) }.onFailure { log.warn("Reservas: no se anotaron los enlaces del negocio {}", id, it) }
+        return s.control.bookingBusiness(clean)
+    }
+
+    /** [taking] = para reservar (la página tiene que estar recibiendo); para ver o cancelar una reserva basta con el enlace. */
     private fun biz(slug: String, taking: Boolean = true): Biz {
         val clean = slug.trim().lowercase()
-        val id = s.control.bookingBusiness(clean) ?: throw ApiError(HttpStatusCode.NotFound, "Este enlace de reservas no existe")
+        val id = businessOf(clean) ?: throw ApiError(HttpStatusCode.NotFound, "Este enlace de reservas no existe")
         val b = s.control.business(id) ?: throw ApiError(HttpStatusCode.NotFound, "Este enlace de reservas no existe")
         val ent = s.entitlements(id)
         val state = PlanState.valueOf(ent.state)
         // Se lee la tabla, no el flujo: un cambio recién guardado (la clave de la TV) se ve al instante.
-        if (!taking) { val repo = s.tenants.repo(id); pay.sweep(repo); val st = repo.currentSettings(); return Biz(id, st.businessName.ifBlank { b.name }, repo, st, emptyList()) }
+        if (!taking) {
+            val repo = s.tenants.repo(id); pay.sweep(repo); val st = repo.currentSettings()
+            val kind = Bookings.kindOfSlug(st, clean)
+            val business = st.businessName.ifBlank { b.name }
+            return Biz(id, kind?.let { Bookings.conf(st, it).name.ifBlank { business } } ?: business, repo, st, kind, business)
+        }
         if (b.suspended || state == PlanState.SUSPENDED || state == PlanState.READ_ONLY)
             throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo reservas por internet ahora")
         val repo = s.tenants.repo(id)
         // Las horas guardadas de pagos que nadie terminó se sueltan antes de mostrar horas libres.
         pay.sweep(repo)
         val st = repo.currentSettings()
-        if (!st.bookingOn || st.bookingSlug != clean) throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo reservas por internet ahora")
-        val kinds = buildList {
-            if (st.modCarwash && Modules.CARWASH in ent.modules && Modules.BOOKING in ent.modules) add(BookingKind.WASH)
-            if (st.modSpa && Modules.SPA in ent.modules && Modules.BOOKING in ent.modules) add(BookingKind.SPA)
+        // Una página = un módulo: el enlace dice cuál (el lavadero nunca ve lo de masajes, ni al revés).
+        val kind = Bookings.kindOfSlug(st, clean) ?: throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo reservas por internet ahora")
+        if (!kindTaking(st, ent, kind)) throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo reservas por internet ahora")
+        val business = st.businessName.ifBlank { b.name }
+        return Biz(id, Bookings.conf(st, kind).name.ifBlank { business }, repo, st, kind, business)
+    }
+
+    /** ¿La página de [kind] está recibiendo? (encendida, con su módulo y con las reservas en el plan). */
+    private fun kindTaking(st: AppSettings, ent: Entitlements, kind: String): Boolean {
+        val module = if (kind == BookingKind.WASH) Modules.CARWASH else Modules.SPA
+        return Bookings.conf(st, kind).on && Bookings.moduleOn(st, kind) && module in ent.modules && Modules.BOOKING in ent.modules
+    }
+
+    // ---------- Los enlaces de cada página en la nube ----------
+
+    /** Los enlaces del negocio: el suyo de siempre y el de la página de cada módulo encendido. */
+    private fun slugsOf(st: AppSettings): Map<String, String> = buildMap {
+        put("", st.bookingSlug)
+        BookingKind.all.sorted().reversed().forEach { k -> if (Bookings.moduleOn(st, k)) put(k, Bookings.conf(st, k).slug) }
+    }
+
+    /**
+     * Antes de guardar los ajustes: los enlaces nuevos de las páginas tienen que estar bien escritos, no repetirse entre
+     * el lavadero y masajes, y no ser de otro negocio.
+     */
+    fun checkSlugs(biz: Long, repo: Repository, values: Map<String, String>) {
+        val now = repo.currentSettings()
+        val after = AppSettings.fromMap(now.toMap() + values)
+        val kinds = BookingKind.all.filter { k -> Bookings.settingKey(k) in values && Bookings.moduleOn(after, k) }
+        for (k in kinds) {
+            val c = Bookings.parse(values.getValue(Bookings.settingKey(k))) ?: throw ApiError(HttpStatusCode.UnprocessableEntity, "Los ajustes de la página no son válidos")
+            if (c.slug.isBlank()) { if (c.on) throw ApiError(HttpStatusCode.UnprocessableEntity, "Ponle un enlace a la página de ${BookingKind.label(k).lowercase()}"); continue }
+            val clean = Bookings.slug(c.slug)
+            if (clean != c.slug || clean.length < 3 || clean in Bookings.reservedSlugs)
+                throw ApiError(HttpStatusCode.UnprocessableEntity, "El enlace debe tener de 3 a 40 letras o números, sin espacios ni acentos (puedes usar guiones)")
+            s.control.bookingBusiness(clean)?.let { other ->
+                if (other != biz) throw ApiError(HttpStatusCode.Conflict, "Ese enlace ya lo usa otro negocio. Prueba con otro.")
+            }
         }
-        if (kinds.isEmpty()) throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo reservas por internet ahora")
-        return Biz(id, st.businessName.ifBlank { b.name }, repo, st, kinds)
+        val w = Bookings.conf(after, BookingKind.WASH).slug
+        if (after.modCarwash && after.modSpa && w.isNotBlank() && w == Bookings.conf(after, BookingKind.SPA).slug)
+            throw ApiError(HttpStatusCode.UnprocessableEntity, "El lavadero y masajes necesitan enlaces distintos")
+    }
+
+    /**
+     * Anota en la nube los enlaces del negocio. Si el enlace que le tocó solo a un módulo al separar las páginas
+     * ("<enlace>-spa") ya lo tiene otro negocio, se le pone otro libre ("<enlace>-spa-2"…) y se guarda (llega a los equipos).
+     */
+    fun syncSlugs(biz: Long, repo: Repository) {
+        repeat(3) {
+            val st = repo.currentSettings()
+            if (s.control.syncBookingSlugs(biz, slugsOf(st)) == null) return
+            val fix = mutableMapOf<String, String>()
+            for (k in BookingKind.all) {
+                val c = Bookings.conf(st, k)
+                val taken = Bookings.moduleOn(st, k) && c.slug.isNotBlank() && s.control.bookingBusiness(c.slug).let { it != null && it != biz }
+                val free = if (taken) (2..50).map { "${c.slug.take(36)}-$it" }.first { s.control.bookingBusiness(it).let { o -> o == null || o == biz } } else c.slug
+                fix[Bookings.settingKey(k)] = Bookings.encode(c.copy(slug = free))
+            }
+            if (BookingKind.all.none { k -> Bookings.conf(st, k).slug != Bookings.parse(fix.getValue(Bookings.settingKey(k)))?.slug }) return
+            repo.applyLocalOnce(Op.SaveSettings(fix), "Nube", "Nube", MAIN_BRANCH, opId = UUID.randomUUID().toString())
+        }
     }
 
     private fun limit(call: ApplicationCall, l: RateLimiter, key: String) {
@@ -162,42 +253,45 @@ class Reservas(private val s: VitrinaServer) {
     suspend fun info(slug: String): PubInfo {
         val b = biz(slug)
         val st = b.settings
+        val kind = b.kind!!
+        val c = b.conf!!
         val now = Time.now()
-        val all = b.kinds.map { kind ->
-            val services = b.repo.bookableServices(kind).map { p ->
-                if (kind == BookingKind.WASH) {
-                    val w = WashPrices.parse(p.washPrices) ?: WashPrices()
-                    PubService(p.id, p.name, w.priceFor(VehicleType.CARRO, p.price), VehicleType.entries.associate { it.name to w.priceFor(it, p.price) }, w.minutes)
-                } else PubService(p.id, p.name, p.price, minutes = Bookings.spaMinutes(p.name))
-            }
-            PubKind(kind, if (kind == BookingKind.WASH) "Lavado de vehículos" else "Masajes", services,
-                if (kind == BookingKind.SPA) Therapists.parse(st.spaTherapists).map { it.name } else emptyList())
-        }.filter { it.services.isNotEmpty() }
-        if (all.isEmpty()) throw ApiError(HttpStatusCode.Gone, "Este negocio todavía no tiene servicios para reservar")
+        // Solo lo de este módulo: en la de masajes, los servicios marcados "Se reserva en Masajes"; en la del lavadero, los de precios por vehículo.
+        val services = b.repo.bookableServices(kind).map { p ->
+            if (kind == BookingKind.WASH) {
+                val w = WashPrices.parse(p.washPrices) ?: WashPrices()
+                PubService(p.id, p.name, w.priceFor(VehicleType.CARRO, p.price), VehicleType.entries.associate { it.name to w.priceFor(it, p.price) }, w.minutes)
+            } else PubService(p.id, p.name, p.price, minutes = Bookings.spaMinutes(p.name))
+        }
+        if (services.isEmpty()) throw ApiError(HttpStatusCode.Gone, "Este negocio todavía no tiene servicios para reservar")
+        val all = listOf(PubKind(kind, if (kind == BookingKind.WASH) "Lavado de vehículos" else "Masajes", services,
+            if (kind == BookingKind.SPA) Therapists.parse(st.spaTherapists).map { it.name } else emptyList()))
         val today = Time.startOfDay(now)
         val names = listOf("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
-        val days = (0 until st.bookingMaxDays.coerceIn(1, 90) + 1).map { i ->
+        val days = (0 until c.maxDays.coerceIn(1, 90) + 1).map { i ->
             val d = Time.local(Time.addDays(today, i)).date
-            PubDay(d.toString(), if (i == 0) "Hoy" else names[d.dayOfWeek.ordinal], d.dayOfMonth, Bookings.dayOpen(st, d, now))
+            PubDay(d.toString(), if (i == 0) "Hoy" else names[d.dayOfWeek.ordinal], d.dayOfMonth, Bookings.dayOpen(c, d, now))
         }
-        val (open, close) = Bookings.hours(st, all.first().kind)
+        val (open, close) = Bookings.hours(c)
         val t = Time.local(now)
         val m = t.hour * 60 + t.minute
-        val openToday = Bookings.dayNumber(t.date.dayOfWeek) in Bookings.days(st.bookingDays) && m in open until close
+        val openToday = Bookings.dayNumber(t.date.dayOfWeek) in Bookings.days(c.days) && m in open until close
+        val sw = Bookings.swatch(c.color, kind)
         return PubInfo(
-            st.bookingSlug, b.name, b.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() },
+            c.slug, b.name, b.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() },
             st.businessTagline, st.address, com.vitrinapos.data.whatsappNumber(st.phone, st.whatsappCountry) ?: "", st.bookingMapsUrl,
-            "${Bookings.daysLabel(Bookings.days(st.bookingDays))} ${Clock.label(open)} – ${Clock.label(close)}",
+            "${Bookings.daysLabel(Bookings.days(c.days))} ${Clock.label(open)} – ${Clock.label(close)}",
             if (openToday) "Abierto · cierra ${Clock.label(close)}" else "Cerrado ahora",
-            all, VehicleType.entries.map { PubVehicle(it.name, it.label) }, days, token(st.bookingSlug), st.bookingConfirm, st.currencySymbol,
-            if (Payments.depositOn(st)) Payments.depositProvider(st).let { PubDeposit(st.payDepositPct, st.payDepositMin, st.payCancelHours, it?.let { p -> Payments.providerName(p) }.orEmpty(),
+            all, VehicleType.entries.map { PubVehicle(it.name, it.label) }, days, token(c.slug), c.confirm, st.currencySymbol,
+            if (Bookings.depositOn(st, kind)) Payments.depositProvider(st).let { PubDeposit(c.depositPct, c.depositMin, c.cancelHours, it?.let { p -> Payments.providerName(p) }.orEmpty(),
                 it == Payments.PRACTICE, Payments.depositPaypal(st), st.payPaypalRate) } else null,
+            kind, sw.key, sw.dark, sw.light,
         )
     }
 
     suspend fun slots(slug: String, kind: String, date: String, services: List<Long>, therapist: String): List<PubSlot> {
         val b = biz(slug)
-        if (kind !in b.kinds) throw ApiError(HttpStatusCode.BadRequest, "Tipo de reserva no válido")
+        if (kind != b.kind) throw ApiError(HttpStatusCode.BadRequest, "Tipo de reserva no válido")
         val d = runCatching { kotlinx.datetime.LocalDate.parse(date) }.getOrNull() ?: throw ApiError(HttpStatusCode.BadRequest, "Fecha no válida")
         return b.repo.bookingSlots(kind, d, services.take(10), therapist.take(60)).map { PubSlot(it.startAt, it.label, it.free) }
     }
@@ -206,11 +300,12 @@ class Reservas(private val s: VitrinaServer) {
         val b = biz(slug)
         // Campo escondido que solo llenan los robots.
         if (r.website.isNotBlank()) throw ApiError(HttpStatusCode.BadRequest, "No se pudo reservar")
-        checkToken(b.settings.bookingSlug, r.token)
+        checkToken(b.conf!!.slug, r.token)
         limit(call, bookLimit, "reserva:${b.id}")
-        if (r.kind !in b.kinds) throw ApiError(HttpStatusCode.BadRequest, "Tipo de reserva no válido")
+        // Desde la página de masajes solo se reserva un masaje (y desde la del lavadero, solo un lavado).
+        if (r.kind != b.kind) throw ApiError(HttpStatusCode.BadRequest, "Tipo de reserva no válido")
         // La tarjeta (si su cuenta está lista) o PayPal; el cliente elige al pagar.
-        val provider = Payments.depositProvider(b.settings)?.takeIf { it == Payments.PRACTICE || pay.creds(b.repo, it) != null }
+        val provider = if (!Bookings.depositOn(b.settings, r.kind)) null else Payments.depositProvider(b.settings)?.takeIf { it == Payments.PRACTICE || pay.creds(b.repo, it) != null }
             ?: paypalProvider(b).takeIf { Payments.depositPaypal(b.settings) }
         val op = Op.CreateBooking(
             r.kind, r.startAt, r.services.take(10), r.name.take(80), r.phone.take(30), r.vehicleType.take(20), r.plate.take(12),
@@ -260,9 +355,14 @@ class Reservas(private val s: VitrinaServer) {
     }
 
     suspend fun move(call: ApplicationCall, slug: String, code: String, secret: String, startAt: Long): PubBooking {
-        val b = biz(slug)
+        val b = biz(slug, taking = false)
         limit(call, changeLimit, "cambio:${b.id}")
         val bk = find(b, code, secret)
+        // Se cambia con las reglas de la página de su módulo (que tiene que estar recibiendo), venga del enlace que venga.
+        val ctl = s.control.business(b.id)
+        val state = PlanState.valueOf(s.entitlements(b.id).state)
+        if (ctl == null || ctl.suspended || state == PlanState.SUSPENDED || state == PlanState.READ_ONLY || !kindTaking(b.settings, s.entitlements(b.id), bk.kind))
+            throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo reservas por internet ahora")
         b.repo.applyLocalOnce(Op.MoveBooking(bk.id, startAt, true, "Página de reservas"), "Página de reservas", "Página de reservas", MAIN_BRANCH)
         return view(b, b.repo.bookingById(bk.id)!!)
     }
@@ -286,7 +386,9 @@ class Reservas(private val s: VitrinaServer) {
         val pays = if (bk.deposit > 0) b.repo.db.paymentQueries.byBooking(bk.id).executeAsList() else emptyList()
         val last = pays.lastOrNull()
         val approved = pays.lastOrNull { it.status in setOf(Payments.APPROVED, Payments.TO_REFUND, Payments.REFUNDED) && it.kind == Payments.DEPOSIT }
-        val limit = bk.startAt - st.payCancelHours * 3_600_000L
+        val c = b.confOf(bk.kind)
+        val sw = Bookings.swatch(c.color, bk.kind)
+        val limit = bk.startAt - c.cancelHours * 3_600_000L
         val refund = when {
             bk.status != BookingStatus.CANCELLED || approved == null -> ""
             approved.status == Payments.APPROVED -> "KEPT"
@@ -295,8 +397,8 @@ class Reservas(private val s: VitrinaServer) {
         return PubBooking(
             bk.code, bk.secret, bk.kind, bk.status, BookingStatus.label(bk.status), bk.startAt, whenText, bk.clientName, bk.plate,
             if (bk.kind == BookingKind.WASH) VehicleType.of(bk.vehicleType).label else "", items.map { it.name }, bk.total, bk.therapist, live,
-            bk.status in BookingStatus.live && bk.startAt > Time.now(), b.name, com.vitrinapos.data.whatsappNumber(st.phone, st.whatsappCountry) ?: "",
-            st.currencySymbol, st.bookingSlug, items.map { PubLine(it.name, Math.round(it.price * it.qty)) },
+            bk.status in BookingStatus.live && bk.startAt > Time.now(), b.nameOf(bk.kind), com.vitrinapos.data.whatsappNumber(st.phone, st.whatsappCountry) ?: "",
+            st.currencySymbol, b.slugOf(bk.kind), items.map { PubLine(it.name, Math.round(it.price * it.qty)) },
             bk.deposit, bk.paid, (bk.total - bk.paid).coerceAtLeast(0),
             if (bk.status == BookingStatus.HOLD) (pays.filter { it.status == Payments.PENDING }.maxOfOrNull { it.createdAt } ?: bk.createdAt) + Payments.HOLD_MINUTES * 60_000 else 0,
             (approved ?: last)?.provider?.let { Payments.providerName(it) }.orEmpty(), (approved ?: last)?.provider == Payments.PRACTICE,
@@ -305,6 +407,7 @@ class Reservas(private val s: VitrinaServer) {
             if (bk.deposit > 0) "${Time.time(limit)} del ${Time.dayName(limit).replaceFirstChar { it.lowercase() }}" else "",
             if (bk.deposit > 0) limit else 0,
             if (Payments.depositPaypal(st)) usdOf(b, bk.deposit) else 0, Payments.depositProvider(st) != null, approved?.usd ?: 0,
+            sw.dark, sw.light,
         )
     }
 
@@ -324,7 +427,7 @@ class Reservas(private val s: VitrinaServer) {
         // Un intento anterior sigue abierto (no se da por rechazado sin que el banco lo diga): si el banco lo aprueba, se anota;
         // si los dos se aprueban, el segundo queda por devolver. Al vencer, el barrido le pregunta al banco antes de cerrarlo.
         val p = startDeposit(b, bk, provider, if (paypal) usdOf(b, bk.deposit) else 0)
-        return bankPage(call, b, p, "${origin(call)}/v1/pago/${b.settings.bookingSlug}/${p.orderNumber}")
+        return bankPage(call, b, p, "${origin(call)}/v1/pago/${b.slugOf(bk.kind)}/${p.orderNumber}")
     }
 
     /** La página que lleva al banco (o a la práctica) para el cobro [p]; [back] es la dirección de vuelta (sin el resultado). */
@@ -423,7 +526,7 @@ class Reservas(private val s: VitrinaServer) {
         pay.sweep(repo)
         val st = repo.currentSettings()
         val l = repo.db.payLinkQueries.byCode(clean).executeAsOneOrNull() ?: throw ApiError(HttpStatusCode.NotFound, "Este enlace de pago no existe")
-        return Biz(id, st.businessName.ifBlank { b.name }, repo, st, emptyList()) to l
+        return Biz(id, st.businessName.ifBlank { b.name }, repo, st, null) to l
     }
 
     private fun linkPath(call: ApplicationCall, code: String) = if (call.request.host().startsWith("reservas.")) "/p/$code" else "/reservas/p/$code"
@@ -492,7 +595,8 @@ class Reservas(private val s: VitrinaServer) {
     }
 
     private fun bookingLink(call: ApplicationCall, b: Biz, bk: Booking): String {
-        val path = if (call.request.host().startsWith("reservas.")) "/${b.settings.bookingSlug}" else "/reservas/${b.settings.bookingSlug}"
+        val slug = b.slugOf(bk.kind)
+        val path = if (call.request.host().startsWith("reservas.")) "/$slug" else "/reservas/$slug"
         return "$path/r/${bk.code}?k=${bk.secret}"
     }
 
@@ -604,6 +708,9 @@ class Reservas(private val s: VitrinaServer) {
     }
 
     companion object {
+        /** Los ajustes que cambian los enlaces de las páginas (al guardarlos se anotan en la nube). */
+        val SLUG_KEYS = setOf("bookingSlug", "bookingWash", "bookingSpa", "modCarwash", "modSpa", "businessType")
+
         /** Código QR como imagen SVG (nítido en cualquier tamaño). */
         fun qrSvg(text: String): String {
             val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 0))

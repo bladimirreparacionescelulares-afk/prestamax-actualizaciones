@@ -106,7 +106,7 @@ object HelpLinks {
         Screen.WashMembers, Screen.WashPlans -> "9.7"
         Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders -> "9.8"
         Screen.Spa, Screen.Memberships, is Screen.SessionTicket -> "9.9"
-        Screen.Bookings, is Screen.BookingForm -> "9.10"
+        is Screen.Bookings, is Screen.BookingForm -> "9.10"
         else -> null
     }
 

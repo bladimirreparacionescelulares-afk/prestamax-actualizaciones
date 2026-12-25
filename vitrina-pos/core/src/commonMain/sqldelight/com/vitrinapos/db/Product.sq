@@ -69,7 +69,9 @@ CREATE TABLE product (
   -- Venta al por mayor (85): 0 = el % general, 1 = precio fijo (wholesalePrice), 2 = no se vende por mayor; desde N unidades (0 = no).
   wholesaleMode INTEGER NOT NULL DEFAULT 0,
   wholesalePrice INTEGER NOT NULL DEFAULT 0,
-  wholesaleMin REAL NOT NULL DEFAULT 0
+  wholesaleMin REAL NOT NULL DEFAULT 0,
+  -- Reservas en línea separadas (91): 1 = el servicio se reserva en la página de masajes.
+  bookSpa INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX product_code ON product(code);
@@ -103,6 +105,9 @@ UPDATE product SET discountPct = ?, discountUntil = ? WHERE id = ?;
 
 setWholesale:
 UPDATE product SET wholesaleMode = ?, wholesalePrice = ?, wholesaleMin = ? WHERE id = ?;
+
+setBookSpa:
+UPDATE product SET bookSpa = ? WHERE id = ?;
 
 setMeat:
 UPDATE product SET buyUnit = ?, carcass = ? WHERE id = ?;

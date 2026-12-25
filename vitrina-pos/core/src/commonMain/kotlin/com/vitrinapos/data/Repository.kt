@@ -295,6 +295,11 @@ data class ProductDraft(
     val meat: MeatInfo? = null,
     /** Venta al por mayor (85): cómo se vende por mayor y desde cuántas unidades. null = no se toca (pantallas y equipos anteriores). */
     val wholesale: WholesaleInfo? = null,
+    /**
+     * Reservas separadas: "Se reserva en Masajes" (sale en la página de masajes). null = no se toca (pantallas y equipos
+     * anteriores, y la ficha cuando no se cambió: así un principal de antes no la pierde).
+     */
+    val bookSpa: Boolean? = null,
 )
 
 /** Lo que pasó al poner descuento a varios: cuántos cambiaron, a cuántos se les quitó la oferta y los que no (debajo del costo). */
@@ -2190,6 +2195,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             if (p.services.isEmpty()) throw RuleException("Elige los servicios que cubre el plan")
             db.productQueries.setWashPlan(WashPlan.encode(p.copy(days = p.days.coerceIn(1, 3650))), id)
         }
+        // Reservas separadas: se reserva en la página de masajes (nunca uno con precios por vehículo).
+        d.bookSpa?.let { on ->
+            val wash = db.productQueries.selectById(id).executeAsOneOrNull()?.washPrices.orEmpty()
+            db.productQueries.setBookSpa(if (on && d.isService && wash.isBlank()) 1 else 0, id)
+        }
         val owner = d.variantGroup.removePrefix("g").toLongOrNull()
         if (d.variantGroup.startsWith("g") && owner != null && owner != id) db.productQueries.joinGroup(d.variantGroup, owner)
     }
@@ -3739,13 +3749,17 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     // ================= Reservas en línea =================
 
-    /** Servicios que se pueden reservar: los del lavadero (con precios por tamaño) o los masajes (servicios sin paquete). */
+    /**
+     * Servicios que se pueden reservar: los del lavadero (con precios por tamaño) o los masajes (los que el negocio marcó
+     * "Se reserva en Masajes"; nunca uno del lavadero, del taller ni otro servicio cualquiera). [web]: en la página no salen
+     * los que esa página esconde.
+     */
     private fun bookable(kind: String, all: List<Product>, s: AppSettings, web: Boolean): List<Product> {
-        val hidden = s.bookingHidden.split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
+        val hidden = if (web) Bookings.conf(s, kind).hiddenIds() else emptySet()
         return all.filter { p ->
-            p.active == 1L && p.isService == 1L && (!web || p.id !in hidden) && when (kind) {
+            p.active == 1L && p.isService == 1L && p.id !in hidden && when (kind) {
                 BookingKind.WASH -> p.washPrices.isNotBlank()
-                else -> p.washPrices.isBlank() && p.sessions == 0L && p.membership == 0L
+                else -> p.bookSpa == 1L && p.washPrices.isBlank() && p.sessions == 0L && p.membership == 0L
             }
         }.sortedBy { it.name.lowercase() }
     }
@@ -3800,14 +3814,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** La hora pedida desde la página: un día que se recibe, dentro del horario y de los días por adelantado, y que sea una de las horas que se ofrecen. */
     private fun checkWebTime(kind: String, startAt: Long, minutes: Int, now: Long) {
-        val s = currentSettings()
+        val c = Bookings.conf(currentSettings(), kind)
         val date = Time.local(startAt).date
-        if (!Bookings.dayOpen(s, date, now)) throw RuleException("Ese día no se reciben reservas")
-        if (startAt < now + s.bookingMinHours.coerceIn(0, 72) * 3_600_000L) throw RuleException("Esa hora ya no está disponible: elige otra")
-        val (open, close) = Bookings.hours(s, kind)
+        if (!Bookings.dayOpen(c, date, now)) throw RuleException("Ese día no se reciben reservas")
+        if (startAt < now + c.minHours.coerceIn(0, 72) * 3_600_000L) throw RuleException("Esa hora ya no está disponible: elige otra")
+        val (open, close) = Bookings.hours(c)
         val t = Time.local(startAt)
         val m = t.hour * 60 + t.minute
-        val step = s.bookingStep.coerceIn(15, 120)
+        val step = c.step.coerceIn(15, 120)
         if (m < open || m + (if (kind == BookingKind.SPA) minutes else step) > close || (m - open) % step != 0) throw RuleException("Esa hora no está en el horario")
     }
 
@@ -3815,7 +3829,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val s = currentSettings()
         if (op.kind !in BookingKind.all) throw RuleException("Tipo de reserva no válido")
         val web = op.source == BookingSource.WEB
-        if (web && !s.bookingOn) throw RuleException("Este negocio no está recibiendo reservas por internet")
+        val conf = Bookings.conf(s, op.kind)
+        if (web && !conf.on) throw RuleException("Este negocio no está recibiendo reservas por internet")
         if (op.kind == BookingKind.WASH && !s.modCarwash || op.kind == BookingKind.SPA && !s.modSpa) throw RuleException("Este negocio no tiene ese servicio")
         val name = op.clientName.trim().take(80)
         if (name.length < 2) throw RuleException("Escribe tu nombre")
@@ -3832,8 +3847,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         } else if (op.startAt < now - 3_600_000L) throw RuleException("Esa hora ya pasó")
         val code = Bookings.newCode { db.bookingQueries.byCode(it).executeAsOneOrNull() != null }
         val total = items.sumOf { Math.round(it.price * it.qty) }
-        val deposit = if (web && op.withDeposit) Payments.deposit(total, s.payDepositPct, s.payDepositMin) else 0L
-        val status = if (deposit > 0) BookingStatus.HOLD else if (web && s.bookingConfirm) BookingStatus.NEW else BookingStatus.CONFIRMED
+        val deposit = if (web && op.withDeposit && conf.deposit) Payments.deposit(total, conf.depositPct, conf.depositMin) else 0L
+        val status = if (deposit > 0) BookingStatus.HOLD else if (web && conf.confirm) BookingStatus.NEW else BookingStatus.CONFIRMED
         var appointmentId: Long? = null
         var therapist = ""
         when (op.kind) {
@@ -3894,7 +3909,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 }
                 db.bookingQueries.setPaid(b.paid + p.amount, now, b.id)
                 if (b.status == BookingStatus.HOLD) {
-                    val st = if (currentSettings().bookingConfirm) BookingStatus.NEW else BookingStatus.CONFIRMED
+                    val st = if (Bookings.conf(currentSettings(), b.kind).confirm) BookingStatus.NEW else BookingStatus.CONFIRMED
                     db.bookingQueries.setStatus(st, "", now, b.id)
                     if (st == BookingStatus.CONFIRMED) b.appointmentId?.let { db.agendaQueries.setStatus(AppointmentStatus.CONFIRMED, now, it) }
                 } else if (b.status == BookingStatus.CANCELLED) {
@@ -4155,8 +4170,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** Al cancelar una reserva pagada: si fue a tiempo (o la canceló el negocio) el depósito queda por devolver. */
     private fun depositOnCancel(b: com.vitrinapos.db.Booking, byClient: Boolean, now: Long) {
-        val s = currentSettings()
-        val onTime = !byClient || b.startAt - now >= s.payCancelHours * 3_600_000L
+        val onTime = !byClient || b.startAt - now >= Bookings.conf(currentSettings(), b.kind).cancelHours * 3_600_000L
         db.paymentQueries.byBooking(b.id).executeAsList().filter { it.status == Payments.APPROVED && it.saleId == null }.forEach { p ->
             if (onTime) db.paymentQueries.setStatus(Payments.TO_REFUND, if (byClient) "Canceló a tiempo" else "El negocio canceló la reserva", now, p.id)
             else db.paymentQueries.setStatus(Payments.APPROVED, "Canceló tarde: el depósito no se devuelve", now, p.id)
@@ -4197,7 +4211,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             db.agendaQueries.update(ap.clientId, ap.clientName, ap.phone, ap.productId, ap.service, ap.packageId, who, room, op.startAt, ap.minutes, ap.note, ap.price, now, a)
         }
         // Si el cliente la cambia y el negocio confirma cada reserva, vuelve a esperar la confirmación.
-        val status = if (op.byClient && currentSettings().bookingConfirm) BookingStatus.NEW else b.status
+        val status = if (op.byClient && Bookings.conf(currentSettings(), b.kind).confirm) BookingStatus.NEW else b.status
         db.bookingQueries.move(op.startAt, status, now, b.id)
     }
 
@@ -7153,6 +7167,16 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** [was]: el producto como se veía al abrir su ficha (al cambiar uno): solo se guarda lo que se cambió ([EditMerge]). */
     suspend fun saveProduct(d: ProductDraft, was: ProductDraft? = null): Long = run(Op.SaveProduct(d, userName, was?.takeIf { d.id != null })).asId()
 
+    /**
+     * Masajes → Reservas en línea, "¿Qué se reserva aquí?": marca o desmarca "Se reserva en Masajes" en un servicio. Va
+     * como su ficha (con lo que se veía), así otro equipo que cambia el mismo producto no pierde lo suyo.
+     */
+    suspend fun setBookSpa(id: Long, on: Boolean) {
+        val p = withContext(io) { db.productQueries.selectById(id).executeAsOneOrNull() } ?: throw RuleException("Ese servicio ya no existe")
+        val now = EditMerge.productNow(p, currentSettings().taxRate)
+        saveProduct(now.copy(bookSpa = on), now)
+    }
+
     /** [unusedOnly]: solo si no se ha usado, y lo que entró sale con un ajuste (Escanear y crear, ver [productUse]). */
     suspend fun deleteProduct(id: Long, unusedOnly: Boolean = false) { run(Op.DeleteProduct(id, unusedOnly, userName)) }
 
@@ -7827,7 +7851,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun bookingSlots(kind: String, date: kotlinx.datetime.LocalDate, productIds: List<Long> = emptyList(), therapist: String = "", now: Long = Time.now()): List<BookingSlot> =
         withContext(io) {
             val s = currentSettings()
-            if (!Bookings.dayOpen(s, date, now)) return@withContext emptyList()
+            val c = Bookings.conf(s, kind)
+            if (!Bookings.dayOpen(c, date, now)) return@withContext emptyList()
             val start = Time.startOfDay(date)
             if (kind == BookingKind.WASH) {
                 val taken = db.bookingQueries.active(BookingKind.WASH, start, Time.addDays(start, 1)).executeAsList()
@@ -7835,9 +7860,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 return@withContext Bookings.washSlots(s, date, now, taken)
             }
             val minutes = runCatching { bookingItems(kind, productIds, VehicleType.CARRO, true) }.getOrNull()?.sumOf { it.minutes } ?: 60
-            val (open, close) = Bookings.hours(s, kind)
-            val step = s.bookingStep.coerceIn(15, 120)
-            val earliest = now + s.bookingMinHours.coerceIn(0, 72) * 3_600_000L
+            val (open, close) = Bookings.hours(c)
+            val step = c.step.coerceIn(15, 120)
+            val earliest = now + c.minHours.coerceIn(0, 72) * 3_600_000L
             generateSequence(open) { it + step }.takeWhile { it + minutes <= close }.map { m ->
                 val at = start + m * 60_000L
                 BookingSlot(at, Clock.label(m), at >= earliest && spaAssign(at, minutes, therapist) != null)

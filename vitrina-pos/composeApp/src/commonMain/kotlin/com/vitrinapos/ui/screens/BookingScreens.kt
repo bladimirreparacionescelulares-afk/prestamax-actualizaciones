@@ -31,6 +31,7 @@ import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.Screen
 import com.vitrinapos.data.AppSettings
+import com.vitrinapos.data.BookingConf
 import com.vitrinapos.data.BookingKind
 import com.vitrinapos.data.BookingSlot
 import com.vitrinapos.data.BookingSource
@@ -65,7 +66,11 @@ import com.vitrinapos.ui.components.touchHorizontalScroll
 import androidx.compose.runtime.saveable.rememberSaveable
 
 /** Solo para las capturas de prueba: la dirección de las reservas sin estar en la nube. */
-object BookingPreview { var base: String? = null }
+object BookingPreview {
+    var base: String? = null
+    /** La pestaña con que abre en el celular (0 = Reservas, 1 = Mi página y ajustes). */
+    var tab: Int? = null
+}
 
 // ============================================================================
 // Reservas en línea: ajustes de la página y las reservas que llegan
@@ -90,37 +95,52 @@ private fun bookingWhat(b: Booking): String = if (b.kind == BookingKind.WASH)
     listOf(VehicleType.of(b.vehicleType).label, b.plate).filter { it.isNotBlank() }.joinToString(" ")
 else WashItems.parse(b.items).firstOrNull()?.name ?: "Masaje"
 
+/** "del lavadero" / "de masajes". */
+private fun kindOf(kind: String) = if (kind == BookingKind.WASH) "del lavadero" else "de masajes"
+
 @Composable
-fun BookingsScreen() {
+fun BookingsScreen(kindArg: String = "") {
     val app = LocalAppState.current
     val s = app.settings
-    val ex = AppTheme.extra
-    val list by remember { app.repo.bookings() }.collectAsState(emptyList())
-    val seen = remember { app.repo.metaGet("booking.seen")?.toLongOrNull() ?: 0L }
+    val kind = app.bookingKindOf(kindArg)
+    val all by remember { app.repo.bookings() }.collectAsState(emptyList())
+    // Solo las de este módulo: las del otro están en su propio menú.
+    val list = remember(all, kind) { all.filter { it.kind == kind } }
+    val seen = remember(kind) { app.bookingSeen(kind) }
     // Al abrir la lista, lo que llegó por internet ya se vio (deja de contar en el menú).
-    LaunchedEffect(list.maxOfOrNull { it.id }) { list.maxOfOrNull { it.id }?.let { app.markBookingsSeen(it) } }
-    var tab by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(kind, list.maxOfOrNull { it.id }) { list.maxOfOrNull { it.id }?.let { app.markBookingsSeen(kind, it) } }
+    var tab by rememberSaveable(kind) { mutableStateOf(BookingPreview.tab ?: 0) }
+    // Borrador de los ajustes de la página (lo comparten la tarjeta de ajustes y la lista de servicios del lavadero).
+    val draft = remember(s, kind) { mutableStateOf(Bookings.conf(s, kind)) }
+    val both = s.modCarwash && s.modSpa
+    val other = if (kind == BookingKind.WASH) "las de masajes están en Masajes → Reservas en línea" else "las del lavadero están en Lavadero → Reservas en línea"
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val phone = maxWidth < 600.dp
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Reservas en línea", subtitle = "Tu página para que los clientes reserven solos", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
-            if (phone) FilledIconButton(onClick = { app.open(Screen.BookingForm()) }) { Icon(Icons.Rounded.Add, "Nueva reserva") }
-            else Button(onClick = { app.open(Screen.BookingForm()) }, shape = RoundedCornerShape(12.dp)) {
+        ScreenHeader("Reservas ${kindOf(kind)}", subtitle = if (both) "Solo ${if (kind == BookingKind.WASH) "lavados" else "masajes"} · $other" else "Tu página para que los clientes reserven solos",
+            onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
+            if (phone) FilledIconButton(onClick = { app.open(Screen.BookingForm(kind)) }) { Icon(Icons.Rounded.Add, "Nueva reserva") }
+            else Button(onClick = { app.open(Screen.BookingForm(kind)) }, shape = RoundedCornerShape(12.dp)) {
                 Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Reserva")
             }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             if (maxWidth >= 900.dp) Row(Modifier.fillMaxSize().padding(horizontal = 14.dp).padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Column(Modifier.weight(1f).fillMaxHeight().touchVerticalScroll(rememberScrollState())) { BookingSettings(app, s) }
-                Column(Modifier.weight(1.1f).fillMaxHeight().touchVerticalScroll(rememberScrollState())) { BookingInbox(app, list, seen) }
+                Column(Modifier.weight(1f).fillMaxHeight().touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) { BookingSettings(app, s, kind, draft) }
+                Column(Modifier.weight(1f).fillMaxHeight().touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    BookingServices(app, s, kind, draft)
+                    BookingInbox(app, list, seen, kind)
+                }
             } else Column(Modifier.fillMaxSize()) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FlatFilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Reservas" + (app.bookingsNew.takeIf { it > 0 }?.let { " · $it nuevas" } ?: "")) })
+                    val n = app.bookingsNew(kind)
+                    FlatFilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Reservas" + (n.takeIf { it > 0 }?.let { " · $it ${if (it == 1) "nueva" else "nuevas"}" } ?: "")) })
                     FlatFilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Mi página y ajustes") })
                 }
-                Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp)) {
-                    if (tab == 0) BookingInbox(app, list, seen) else BookingSettings(app, s)
+                Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (tab == 0) BookingInbox(app, list, seen, kind) else BookingSettings(app, s, kind, draft, services = { BookingServices(app, s, kind, draft) })
                 }
             }
         }
@@ -129,15 +149,14 @@ fun BookingsScreen() {
 }
 
 @Composable
-private fun BookingInbox(app: AppState, list: List<Booking>, seen: Long) {
+private fun BookingInbox(app: AppState, list: List<Booking>, seen: Long, kind: String) {
     val ex = AppTheme.extra
-    val now = Time.now()
     val live = list.filter { it.status in BookingStatus.live && it.startAt >= Time.startOfDay() }.sortedBy { it.startAt }
     val done = list.filter { it !in live }.sortedByDescending { it.updatedAt }.take(20)
+    val n = app.bookingsNew(kind)
     AppCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Próximas reservas", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
-            if (app.bookingsNew > 0) Pill("${app.bookingsNew} ${if (app.bookingsNew == 1) "nueva" else "nuevas"}", Color.White, ex.cta)
+            Text("Reservas que llegaron" + (if (n > 0) " · $n ${if (n == 1) "nueva" else "nuevas"}" else ""), fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
         }
         if (live.isEmpty()) Text("Todavía no hay reservas. Comparte tu enlace o imprime el cartel con el QR para el mostrador.",
             color = ex.muted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 12.dp))
@@ -149,7 +168,7 @@ private fun BookingInbox(app: AppState, list: List<Booking>, seen: Long) {
         }
         Spacer(Modifier.height(10.dp))
         Text("🔔 Cada reserva nueva suena y aparece aquí. Al llegar el cliente, se escanea el código de su reserva" +
-            (if (app.settings.modCarwash) " y pasa a la cola con su turno." else " y su cita pasa a “Llegó”."),
+            (if (kind == BookingKind.WASH) " y pasa a la cola con su turno." else " y su cita pasa a “Llegó”."),
             fontSize = 13.sp, color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(12.dp))
     }
@@ -161,21 +180,88 @@ private fun BookingRow(app: AppState, b: Booking, seen: Long) {
     val (tag, tone) = bookingTag(b, seen)
     val (fg, bg) = when (tone) { 0 -> ex.cta to ex.cta.copy(alpha = 0.12f); 2 -> ex.ok to ex.okSoft; 3 -> ex.danger to ex.dangerSoft; else -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.primaryContainer }
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { app.bookingShown = b.id }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        Pill(tag, fg, bg, Modifier.widthIn(min = 64.dp))
-        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text("${b.clientName} · ${bookingWhat(b)}", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${Time.dayName(b.startAt)} ${Time.time(b.startAt)} · ${WashItems.parse(b.items).joinToString(" + ") { it.name }} · ${b.code}",
                 fontSize = 13.sp, color = ex.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Spacer(Modifier.width(8.dp))
         if (b.status == BookingStatus.CANCELLED && b.cancelledBy.isNotBlank()) Text(if (b.cancelledBy == "Cliente") "desde su enlace" else b.cancelledBy, fontSize = 12.sp, color = ex.muted)
-        else OutlinedButton(onClick = { app.bookingShown = b.id }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Ver") }
+        else Pill(tag, fg, bg, Modifier.widthIn(min = 64.dp))
     }
 }
 
-/** Ajustes de la página de reservas (el enlace, el QR, el horario y los límites). */
+/** Un color de la página: la muestra redonda. */
 @Composable
-private fun BookingSettings(app: AppState, s: AppSettings) {
+private fun Swatch(c: Bookings.Swatch, size: Int = 16) {
+    Box(Modifier.size(size.dp).clip(RoundedCornerShape(50)).background(Color(c.main)))
+}
+
+/** Lo que se ve en la página de [kind] (el lavadero: sus servicios con precios por vehículo; masajes: lo que el negocio marca). */
+@Composable
+private fun BookingServices(app: AppState, s: AppSettings, kind: String, draft: MutableState<BookingConf>) {
+    val ex = AppTheme.extra
+    val scope = rememberSafeScope()
+    val canEdit = app.can(com.vitrinapos.data.Permission.SETTINGS)
+    val products by app.repo.products.collectAsState()
+    if (kind == BookingKind.WASH) {
+        // El lavadero: sus servicios (con precios por vehículo); se esconden con "Guardar" junto con los demás ajustes de la página.
+        val c = draft.value
+        val list = remember(products) { products.filter { it.active == 1L && it.isService == 1L && it.washPrices.isNotBlank() }.sortedBy { it.name.lowercase() } }
+        val hidden = c.hiddenIds()
+        AppCard(Modifier.fillMaxWidth()) {
+            Text("Servicios en la página", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Solo los servicios con precios por vehículo", fontSize = 13.sp, color = ex.muted, modifier = Modifier.padding(bottom = 4.dp))
+            if (list.isEmpty()) Text("Todavía no tienes servicios del lavadero. Agrégalos en Servicios y precios.", fontSize = 14.sp, color = ex.muted, modifier = Modifier.padding(vertical = 8.dp))
+            list.forEach { p ->
+                val on = p.id !in hidden
+                HorizontalDivider(color = ex.line)
+                Row(Modifier.fillMaxWidth().clickable(enabled = canEdit) {
+                    draft.value = c.copy(hidden = (if (on) hidden + p.id else hidden - p.id).joinToString(","))
+                }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = on, onCheckedChange = null, enabled = canEdit)
+                    Text(p.name, modifier = Modifier.padding(start = 6.dp))
+                }
+            }
+        }
+        return
+    }
+    // Masajes: solo entra lo que el negocio marca "Se reserva en Masajes" (se guarda al tocar).
+    // Los del lavadero (precios por vehículo), los paquetes y las membresías nunca se reservan aquí: ni salen en la lista.
+    val services = remember(products) { products.filter { it.active == 1L && it.isService == 1L && it.sessions == 0L && it.membership == 0L && it.washPrices.isBlank() } }
+    val marked = services.filter { it.bookSpa == 1L }.sortedBy { it.name.lowercase() }
+    val rest = services.filter { it !in marked }.sortedBy { it.name.lowercase() }
+    var busy by remember { mutableStateOf<Long?>(null) }
+    AppCard(Modifier.fillMaxWidth()) {
+        Text("¿Qué se reserva aquí?", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Text("Marca los masajes y tratamientos. Lo demás no sale en la página.", fontSize = 13.sp, color = ex.muted, modifier = Modifier.padding(bottom = 4.dp))
+        if (services.isEmpty()) Text("Todavía no tienes servicios. Créalos en Productos (marca “Es un servicio”).", fontSize = 14.sp, color = ex.muted, modifier = Modifier.padding(vertical = 8.dp))
+        (marked + rest).forEach { p ->
+            val on = p in marked
+            val hint = if (on) "" else Bookings.notSpaHint(p.name, "", p.washPrices)
+            HorizontalDivider(color = ex.line)
+            Row(Modifier.fillMaxWidth().clickable(enabled = canEdit && busy == null) {
+                busy = p.id
+                scope.launch {
+                    runCatching { app.repo.setBookSpa(p.id, !on) }.onFailure { app.toast(it.message ?: "No se pudo guardar") }
+                    busy = null
+                }
+            }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = on, onCheckedChange = null, enabled = canEdit)
+                Column(Modifier.padding(start = 6.dp)) {
+                    Text(p.name)
+                    if (hint.isNotBlank()) Text(hint, fontSize = 13.sp, color = ex.muted)
+                }
+            }
+        }
+        Text("También: en la ficha del servicio, “Se reserva en Masajes”", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(top = 10.dp))
+    }
+}
+
+/** Ajustes de la página de reservas de un módulo: su enlace, su nombre, su color, su horario y sus reglas. */
+@Composable
+private fun BookingSettings(app: AppState, s: AppSettings, kind: String, state: MutableState<BookingConf>, services: (@Composable () -> Unit)? = null) {
     val ex = AppTheme.extra
     val scope = rememberSafeScope()
     val canEdit = app.can(com.vitrinapos.data.Permission.SETTINGS)
@@ -189,110 +275,147 @@ private fun BookingSettings(app: AppState, s: AppSettings) {
     }
     var base by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { base = BookingPreview.base ?: runCatching { cloud!!.bookingBase() }.getOrDefault("") }
-    // Borrador de los ajustes: se guardan juntos con "Guardar".
+    val saved = Bookings.conf(s, kind)
+    // Borrador: se guarda junto con "Guardar".
+    var c by state
     var d by remember(s) { mutableStateOf(s) }
-    if (d.bookingSlug.isBlank()) d = d.copy(bookingSlug = Bookings.slug(s.businessName).ifBlank { "mi-negocio" })
-    val dirty = d.copy() != s && listOf(d.bookingOn != s.bookingOn, d.bookingSlug != s.bookingSlug, d.bookingConfirm != s.bookingConfirm, d.bookingDays != s.bookingDays,
-        d.bookingOpen != s.bookingOpen, d.bookingClose != s.bookingClose, d.bookingStep != s.bookingStep, d.bookingPerHour != s.bookingPerHour,
-        d.bookingMinHours != s.bookingMinHours, d.bookingMaxDays != s.bookingMaxDays, d.bookingHidden != s.bookingHidden, d.bookingPerPhone != s.bookingPerPhone,
-        d.bookingMapsUrl != s.bookingMapsUrl).any { it }
+    if (c.slug.isBlank()) c = c.copy(slug = (Bookings.slug(s.businessName).ifBlank { "mi-negocio" }).let { if (kind == Bookings.primaryKind(s)) it else Bookings.secondSlug(it, kind) })
+    val dirty = c != saved || d.bookingPerHour != s.bookingPerHour || d.bookingPerPhone != s.bookingPerPhone || d.bookingMapsUrl != s.bookingMapsUrl
     var busy by remember { mutableStateOf(false) }
     TrackUnsaved(dirty && !busy)
-    val link = if (base.isBlank()) "" else "$base/${s.bookingSlug.ifBlank { d.bookingSlug }}"
+    val link = if (base.isBlank()) "" else "$base/${saved.slug.ifBlank { c.slug }}"
     val clipboard = LocalClipboardManager.current
     var editSlug by remember { mutableStateOf(false) }
-    var pickServices by remember { mutableStateOf(false) }
+    var showQr by remember { mutableStateOf(false) }
+    var editDeposit by remember { mutableStateOf(false) }
+    val what = if (kind == BookingKind.WASH) "lavadero" else "masajes"
 
     fun save() {
         if (busy) return
         busy = true
         scope.launch {
-            runCatching { app.repo.updateSettings { d.copy(bookingSlug = Bookings.slug(d.bookingSlug)) } }
-                .onSuccess { app.unsaved = null; app.toast(if (d.bookingOn) "Listo: tu página de reservas está al día" else "Cambios guardados"); editSlug = false }
+            runCatching {
+                app.repo.updateSettings { now ->
+                    var next = d.copy(bookingSlug = now.bookingSlug)
+                    // Las dos páginas quedan guardadas: así el enlace de la otra no cambia aunque se apague un módulo.
+                    val mine = Bookings.encode(c.copy(slug = Bookings.slug(c.slug)))
+                    val otherKind = if (kind == BookingKind.WASH) BookingKind.SPA else BookingKind.WASH
+                    val other = if ((if (otherKind == BookingKind.WASH) now.bookingWash else now.bookingSpa).isBlank()) Bookings.encode(Bookings.conf(now, otherKind)) else null
+                    next = if (kind == BookingKind.WASH) next.copy(bookingWash = mine, bookingSpa = other ?: now.bookingSpa) else next.copy(bookingSpa = mine, bookingWash = other ?: now.bookingWash)
+                    // Sin enlace del negocio todavía (la TV, el seguimiento del ticket): se queda con el de esta página.
+                    if (now.bookingSlug.isBlank()) next = next.copy(bookingSlug = Bookings.slug(c.slug))
+                    next
+                }
+            }
+                .onSuccess { app.unsaved = null; app.toast(if (c.on) "Listo: tu página $what está al día" else "Cambios guardados"); editSlug = false }
                 .onFailure { app.toast(it.message ?: "No se pudo guardar") }
             busy = false
         }
     }
 
     AppCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Recibir reservas por internet", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
-            Switch(checked = d.bookingOn, onCheckedChange = { d = d.copy(bookingOn = it) }, enabled = canEdit)
+        Text("Tu página ${kindOf(kind)}", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+            Text("Recibir reservas por internet", fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Switch(checked = c.on, onCheckedChange = { c = c.copy(on = it) }, enabled = canEdit)
         }
-        HorizontalDivider(Modifier.padding(vertical = 10.dp), color = ex.line)
-        // El enlace con su QR
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (link.isNotBlank() && s.bookingSlug.isNotBlank()) QrCodeImage(link, Modifier.size(104.dp).clip(RoundedCornerShape(8.dp)).background(Color.White))
-            else Box(Modifier.size(104.dp).clip(RoundedCornerShape(8.dp)).background(ex.line), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.QrCode2, null, tint = ex.muted) }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Tu enlace", fontSize = 13.sp, color = ex.muted)
-                if (editSlug || s.bookingSlug.isBlank()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(base.substringAfter("://").ifBlank { "…" } + "/", fontSize = 13.sp, color = ex.muted, maxLines = 1)
-                    }
-                    OutlinedTextField(d.bookingSlug, { d = d.copy(bookingSlug = it.lowercase().replace(' ', '-').filter { c -> c.isLetterOrDigit() || c == '-' }.take(40)) },
-                        singleLine = true, enabled = canEdit, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth(),
-                        supportingText = { Text("Solo letras, números y guiones (sin acentos)") })
-                } else {
-                    Text(link.removePrefix("https://"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    if (canEdit) Text("Cambiar enlace", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp,
-                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { editSlug = true }.padding(vertical = 2.dp))
+        // El enlace (Copiar · QR)
+        Column(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ex.line.copy(alpha = 0.45f)).padding(12.dp)) {
+            if (editSlug || saved.slug.isBlank()) {
+                Text(base.substringAfter("://").ifBlank { "…" } + "/", fontSize = 13.sp, color = ex.muted, maxLines = 1)
+                OutlinedTextField(c.slug, { c = c.copy(slug = it.lowercase().replace(' ', '-').filter { ch -> ch.isLetterOrDigit() || ch == '-' }.take(40)) },
+                    singleLine = true, enabled = canEdit, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth(),
+                    supportingText = { Text("Solo letras, números y guiones (sin acentos)") })
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(link.removePrefix("https://"), fontFamily = FontFamily.Monospace, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                if (link.isNotBlank()) {
+                    TextButton(onClick = { clipboard.setText(AnnotatedString(link)); app.toast("Enlace copiado") }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Copiar", fontWeight = FontWeight.Bold) }
+                    TextButton(onClick = { showQr = true }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("QR", fontWeight = FontWeight.Bold) }
                 }
-                if (link.isNotBlank() && s.bookingSlug.isNotBlank()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(top = 6.dp)) {
-                    OutlinedButton(onClick = { clipboard.setText(AnnotatedString(link)); app.toast("Enlace copiado") }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Copiar") }
-                    OutlinedButton(onClick = { app.platform.shareText("Reserva en ${s.businessName} desde tu celular: $link", "Reservas") }, shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Compartir") }
-                    OutlinedButton(onClick = {
-                        val what = listOfNotNull("Lavado de vehículos".takeIf { s.modCarwash }, "Masajes".takeIf { s.modSpa }).joinToString(" y ")
-                        app.print(Ticket.forBookingPoster(app.settingsNow, link, what))
-                    }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Imprimir cartel con QR") }
+            }
+            if (canEdit && !editSlug && saved.slug.isNotBlank()) Text("Cambiar enlace", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp,
+                modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { editSlug = true }.padding(vertical = 2.dp))
+        }
+        if (!saved.on && c.on) Text("Toca “Guardar” para abrir tu página.", fontSize = 13.sp, color = ex.warn, modifier = Modifier.padding(top = 8.dp))
+        Spacer(Modifier.height(8.dp))
+        TextInput(c.name, { c = c.copy(name = it.take(60)) }, "Nombre en la página", placeholder = s.businessName,
+            hint = if (c.name.isBlank()) "Vacío = el nombre de tu negocio" else null)
+        Text("Color", fontSize = 13.sp, color = ex.muted, modifier = Modifier.padding(top = 8.dp))
+        val color = Bookings.swatch(c.color, kind)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+            Bookings.COLORS.forEach { sw ->
+                FlatFilterChip(selected = color.key == sw.key, enabled = canEdit, onClick = { c = c.copy(color = sw.key) },
+                    label = { Row(verticalAlignment = Alignment.CenterVertically) { Swatch(sw); Spacer(Modifier.width(6.dp)); Text(sw.label) } })
+            }
+        }
+    }
+    if (showQr && link.isNotBlank()) com.vitrinapos.ui.components.AppAlertDialog(
+        onDismissRequest = { showQr = false },
+        title = { Text("Tu página ${kindOf(kind)}") },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                QrCodeImage(link, Modifier.size(200.dp).clip(RoundedCornerShape(8.dp)).background(Color.White))
+                Text(link.removePrefix("https://"), fontFamily = FontFamily.Monospace, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    OutlinedButton(onClick = { app.platform.shareText("Reserva en ${Bookings.pageName(s, kind)} desde tu celular: $link", "Reservas") }, shape = RoundedCornerShape(10.dp)) { Text("Compartir") }
+                    OutlinedButton(onClick = { app.print(Ticket.forBookingPoster(app.settingsNow, link, if (kind == BookingKind.WASH) "Lavado de vehículos" else "Masajes")) },
+                        shape = RoundedCornerShape(10.dp)) { Text("Imprimir cartel con QR") }
                     TextButton(onClick = { app.platform.openUrl(link) }) { Text("Ver mi página") }
                 }
             }
-        }
-        if (!s.bookingOn && d.bookingOn) Text("Toca “Guardar” para abrir tu página.", fontSize = 13.sp, color = ex.warn, modifier = Modifier.padding(top = 8.dp))
-        HorizontalDivider(Modifier.padding(vertical = 10.dp), color = ex.line)
+        },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = { showQr = false }) { Text("Listo") } },
+    )
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Confirmar cada reserva", fontWeight = FontWeight.SemiBold)
-                Text(if (d.bookingConfirm) "Encendido: esperan a que las confirmes" else "Apagado: entran confirmadas solas", fontSize = 13.sp, color = ex.muted)
-            }
-            Switch(checked = d.bookingConfirm, onCheckedChange = { d = d.copy(bookingConfirm = it) }, enabled = canEdit)
-        }
-        HorizontalDivider(Modifier.padding(vertical = 10.dp), color = ex.line)
+    services?.invoke()
 
-        Text("Horario", fontWeight = FontWeight.SemiBold)
-        val days = Bookings.days(d.bookingDays)
+    AppCard(Modifier.fillMaxWidth()) {
+        Text("Horario ${kindOf(kind)}", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        val days = Bookings.days(c.days)
+        Text("Días · ${Bookings.daysLabel(days)}", fontSize = 13.sp, color = ex.muted, modifier = Modifier.padding(top = 8.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 6.dp)) {
             listOf("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom").forEachIndexed { i, n ->
                 val on = (i + 1) in days
                 FlatFilterChip(selected = on, enabled = canEdit, onClick = {
-                    d = d.copy(bookingDays = (if (on) days - (i + 1) else days + (i + 1)).sorted().joinToString(","))
+                    c = c.copy(days = (if (on) days - (i + 1) else days + (i + 1)).sorted().joinToString(","))
                 }, label = { Text(n) })
             }
         }
-        if (s.modSpa && (s.spaOpen.isNotBlank() || s.spaClose.isNotBlank()) && !s.modCarwash)
-            Text("Masajes usa el horario del centro (${s.spaOpen} a ${s.spaClose}).", fontSize = 13.sp, color = ex.muted)
-        else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextInput(d.bookingOpen, { d = d.copy(bookingOpen = it.take(8)) }, "Abre", Modifier.weight(1f), placeholder = "08:00",
-                error = if (Clock.parse(d.bookingOpen) == null) "Hora no válida" else null)
-            TextInput(d.bookingClose, { d = d.copy(bookingClose = it.take(8)) }, "Cierra", Modifier.weight(1f), placeholder = "18:00",
-                error = if (Clock.parse(d.bookingClose) == null) "Hora no válida" else null)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextInput(c.open, { c = c.copy(open = it.take(8)) }, "Abre", Modifier.weight(1f), placeholder = "08:00",
+                error = if (Clock.parse(c.open) == null) "Hora no válida" else null, hint = Clock.parse(c.open)?.let { Clock.label(it) })
+            TextInput(c.close, { c = c.copy(close = it.take(8)) }, "Cierra", Modifier.weight(1f), placeholder = "18:00",
+                error = if (Clock.parse(c.close) == null) "Hora no válida" else null, hint = Clock.parse(c.close)?.let { Clock.label(it) })
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
             Text("Una hora cada", fontSize = 14.sp, modifier = Modifier.padding(end = 8.dp))
-            listOf(15, 30, 60).forEach { m -> FlatFilterChip(selected = d.bookingStep == m, enabled = canEdit, onClick = { d = d.copy(bookingStep = m) }, label = { Text("$m min") },
+            listOf(15, 30, 60).forEach { m -> FlatFilterChip(selected = c.step == m, enabled = canEdit, onClick = { c = c.copy(step = m) }, label = { Text("$m min") },
                 modifier = Modifier.padding(end = 6.dp)) }
         }
         HorizontalDivider(Modifier.padding(vertical = 10.dp), color = ex.line)
-
-        if (s.modCarwash) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Confirmar cada reserva a mano", fontSize = 15.sp)
+                Text(if (c.confirm) "Encendido: esperan a que las confirmes" else "Apagado: entran confirmadas solas", fontSize = 13.sp, color = ex.muted)
+            }
+            Switch(checked = c.confirm, onCheckedChange = { c = c.copy(confirm = it) }, enabled = canEdit)
+        }
+        HorizontalDivider(Modifier.padding(vertical = 10.dp), color = ex.line)
+        val depositReady = com.vitrinapos.data.Payments.depositOn(s)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(enabled = canEdit && depositReady) { editDeposit = true }) {
+                Text("Depósito para reservar", fontSize = 15.sp)
+                Text(if (!depositReady) "Para pedirlo, enciende los depósitos en Cobros en línea"
+                    else "${c.depositPct} %" + (if (c.depositMin > 0) " · mínimo ${Money.format(c.depositMin, s.currencySymbol)}" else "") + " · se devuelve si cancela con ${c.cancelHours} h · Cambiar",
+                    fontSize = 13.sp, color = ex.muted)
+            }
+            Switch(checked = depositReady && c.deposit, onCheckedChange = { c = c.copy(deposit = it) }, enabled = canEdit && depositReady)
+        }
+        HorizontalDivider(Modifier.padding(vertical = 10.dp), color = ex.line)
+        if (kind == BookingKind.WASH) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Cuántos por hora", fontWeight = FontWeight.SemiBold)
+                    Text("Cuántos por hora", fontSize = 15.sp)
                     Text(if (d.bookingPerHour == 0) "Según tus ${s.washBays} bahías (deja 1 libre para los que llegan sin reserva)" else "Vehículos con reserva en cada hora",
                         fontSize = 13.sp, color = ex.muted)
                 }
@@ -300,68 +423,56 @@ private fun BookingSettings(app: AppState, s: AppSettings) {
             }
             HorizontalDivider(Modifier.padding(vertical = 10.dp), color = ex.line)
         }
-
-        Text("Con cuánto tiempo", fontWeight = FontWeight.SemiBold)
+        Text("Con cuánto tiempo", fontSize = 15.sp)
         Row(Modifier.touchHorizontalScroll(rememberScrollState()).padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Desde", fontSize = 14.sp, modifier = Modifier.padding(end = 6.dp))
             listOf(0 to "ya", 1 to "1 h antes", 2 to "2 h", 24 to "1 día").forEach { (h, l) ->
-                FlatFilterChip(selected = d.bookingMinHours == h, enabled = canEdit, onClick = { d = d.copy(bookingMinHours = h) }, label = { Text(l) }, modifier = Modifier.padding(end = 6.dp))
+                FlatFilterChip(selected = c.minHours == h, enabled = canEdit, onClick = { c = c.copy(minHours = h) }, label = { Text(l) }, modifier = Modifier.padding(end = 6.dp))
             }
         }
         Row(Modifier.touchHorizontalScroll(rememberScrollState()).padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Hasta", fontSize = 14.sp, modifier = Modifier.padding(end = 6.dp))
             listOf(7, 14, 30, 60).forEach { n ->
-                FlatFilterChip(selected = d.bookingMaxDays == n, enabled = canEdit, onClick = { d = d.copy(bookingMaxDays = n) }, label = { Text("$n días") }, modifier = Modifier.padding(end = 6.dp))
+                FlatFilterChip(selected = c.maxDays == n, enabled = canEdit, onClick = { c = c.copy(maxDays = n) }, label = { Text("$n días") }, modifier = Modifier.padding(end = 6.dp))
             }
         }
         HorizontalDivider(Modifier.padding(vertical = 10.dp), color = ex.line)
-
-        val products by app.repo.products.collectAsState()
-        val bookable = remember(products) {
-            products.filter { p -> p.active == 1L && p.isService == 1L && ((s.modCarwash && p.washPrices.isNotBlank()) ||
-                (s.modSpa && p.washPrices.isBlank() && p.sessions == 0L && p.membership == 0L)) }.sortedBy { it.name.lowercase() }
-        }
-        val hidden = d.bookingHidden.split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(enabled = canEdit) { pickServices = true }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Servicios que se ven", fontWeight = FontWeight.SemiBold)
-                Text("${bookable.count { it.id !in hidden }} de ${bookable.size} servicios", fontSize = 13.sp, color = ex.muted)
-            }
-            Icon(Icons.Rounded.ChevronRight, null, tint = ex.muted)
-        }
-        if (pickServices) com.vitrinapos.ui.components.AppAlertDialog(
-            onDismissRequest = { pickServices = false },
-            title = { Text("Servicios que se ven en tu página") },
-            text = {
-                Column(Modifier.touchVerticalScroll(rememberScrollState())) {
-                    bookable.forEach { p ->
-                        val on = p.id !in hidden
-                        Row(Modifier.fillMaxWidth().clickable {
-                            val next = if (on) hidden + p.id else hidden - p.id
-                            d = d.copy(bookingHidden = next.joinToString(","))
-                        }, verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = on, onCheckedChange = null)
-                            Text(p.name, modifier = Modifier.padding(start = 6.dp))
-                        }
-                    }
-                }
-            },
-            confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = { pickServices = false }) { Text("Listo") } },
-        )
-        HorizontalDivider(Modifier.padding(vertical = 10.dp), color = ex.line)
-
+        val shared = if (s.modCarwash && s.modSpa) " (igual en tus dos páginas)" else ""
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Protección", fontWeight = FontWeight.SemiBold)
+                Text("Protección$shared", fontSize = 15.sp)
                 Text("Máximo ${d.bookingPerPhone} ${if (d.bookingPerPhone == 1) "reserva" else "reservas"} por teléfono al día · contra robots", fontSize = 13.sp, color = ex.muted)
             }
             Stepper(d.bookingPerPhone, canEdit, min = 1, max = 10) { d = d.copy(bookingPerPhone = it) }
         }
         HorizontalDivider(Modifier.padding(vertical = 10.dp), color = ex.line)
-        TextInput(d.bookingMapsUrl, { d = d.copy(bookingMapsUrl = it.trim().take(300)) }, "Enlace de Google Maps para “Cómo llegar” (opcional)")
-        if (canEdit) Button(onClick = { save() }, enabled = dirty && !busy && Clock.parse(d.bookingOpen) != null && Clock.parse(d.bookingClose) != null,
+        TextInput(d.bookingMapsUrl, { d = d.copy(bookingMapsUrl = it.trim().take(300)) }, "Enlace de Google Maps para “Cómo llegar” (opcional)$shared")
+        if (canEdit) Button(onClick = { save() }, enabled = dirty && !busy && Clock.parse(c.open) != null && Clock.parse(c.close) != null && Bookings.slug(c.slug).length >= 3,
             shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "Guardando…" else "Guardar") }
         else Text("Solo quien tiene permiso de Configuración cambia estos ajustes.", fontSize = 13.sp, color = ex.muted, modifier = Modifier.padding(top = 8.dp))
+    }
+    if (editDeposit) {
+        var pct by remember { mutableStateOf(c.depositPct.toString()) }
+        var min by remember { mutableStateOf((c.depositMin / 100).toString()) }
+        var hours by remember { mutableStateOf(c.cancelHours.toString()) }
+        val pctN = pct.toIntOrNull()?.takeIf { it in 1..100 }
+        val minN = min.ifBlank { "0" }.toLongOrNull()?.takeIf { it >= 0 }
+        val hoursN = hours.toIntOrNull()?.takeIf { it in 0..720 }
+        com.vitrinapos.ui.components.AppAlertDialog(
+            onDismissRequest = { editDeposit = false },
+            title = { Text("Depósito de la página ${kindOf(kind)}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextInput(pct, { pct = it.filter(Char::isDigit).take(3) }, "Por ciento del total", keyboard = KeyboardType.Number, error = if (pctN == null) "De 1 a 100" else null)
+                    TextInput(min, { min = it.filter(Char::isDigit).take(7) }, "Mínimo (${s.currencySymbol})", keyboard = KeyboardType.Number)
+                    TextInput(hours, { hours = it.filter(Char::isDigit).take(3) }, "Se devuelve si cancela con (horas)", keyboard = KeyboardType.Number, error = if (hoursN == null) "De 0 a 720" else null)
+                }
+            },
+            confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = {
+                if (pctN != null && minN != null && hoursN != null) { c = c.copy(depositPct = pctN, depositMin = minN * 100, cancelHours = hoursN); editDeposit = false }
+            }) { Text("Listo") } },
+            dismissButton = { TextButton(onClick = { editDeposit = false }) { Text("Cancelar") } },
+        )
     }
 }
 
@@ -444,9 +555,10 @@ fun BookingDialog(app: AppState, id: Long) {
                     val number = whatsappNumber(x.phone, s.whatsappCountry)
                     if (number != null && x.status != BookingStatus.ARRIVED) OutlinedButton(onClick = {
                         val first = x.clientName.substringBefore(' ')
+                        val biz = Bookings.pageName(s, x.kind)
                         val text = when (x.status) {
-                            BookingStatus.CANCELLED -> "Hola $first, tu reserva ${x.code} en ${s.businessName} de ${Time.dayName(x.startAt).lowercase()} a las ${Time.time(x.startAt)} quedó cancelada."
-                            else -> "Hola $first, tu reserva ${x.code} en ${s.businessName} está confirmada para ${Time.dayName(x.startAt).lowercase()} a las ${Time.time(x.startAt)}" +
+                            BookingStatus.CANCELLED -> "Hola $first, tu reserva ${x.code} en $biz de ${Time.dayName(x.startAt).lowercase()} a las ${Time.time(x.startAt)} quedó cancelada."
+                            else -> "Hola $first, tu reserva ${x.code} en $biz está confirmada para ${Time.dayName(x.startAt).lowercase()} a las ${Time.time(x.startAt)}" +
                                 (if (x.kind == BookingKind.WASH && x.plate.isNotBlank()) " (placa ${x.plate})" else "") + ". ¡Te esperamos!"
                         }
                         val url = "https://wa.me/$number?text=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
@@ -473,8 +585,10 @@ fun BookingFormScreen(kindArg: String) {
     val ex = AppTheme.extra
     val sym = s.currencySymbol
     val scope = rememberSafeScope()
-    val kinds = listOfNotNull(BookingKind.WASH.takeIf { s.modCarwash }, BookingKind.SPA.takeIf { s.modSpa })
+    // Desde las reservas de un módulo, la reserva es de ese módulo (sin escoger el otro).
+    val kinds = listOfNotNull(BookingKind.WASH.takeIf { s.modCarwash }, BookingKind.SPA.takeIf { s.modSpa }).let { all -> if (kindArg in all) listOf(kindArg) else all }
     var kind by remember { mutableStateOf(kindArg.takeIf { it in kinds } ?: kinds.firstOrNull() ?: BookingKind.WASH) }
+    val conf = Bookings.conf(s, kind)
     var services by remember { mutableStateOf<List<Product>>(emptyList()) }
     LaunchedEffect(kind) { services = app.repo.bookableServices(kind, web = false) }
     val chosen = remember { mutableStateListOf<Long>() }
@@ -491,7 +605,7 @@ fun BookingFormScreen(kindArg: String) {
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(kind, day, chosen.toList(), therapist) {
         // En el mostrador se pueden ver todos los días de la semana (el negocio decide).
-        slots = runCatching { app.repo.bookingSlots(kind, Time.local(day).date, chosen.toList(), therapist, now = Time.now() - s.bookingMinHours * 3_600_000L) }.getOrDefault(emptyList())
+        slots = runCatching { app.repo.bookingSlots(kind, Time.local(day).date, chosen.toList(), therapist, now = Time.now() - conf.minHours * 3_600_000L) }.getOrDefault(emptyList())
         if (slot != null && slots.none { it.startAt == slot?.startAt && it.free }) slot = null
     }
     fun priceOf(p: Product) = if (kind == BookingKind.WASH) WashPrices.parse(p.washPrices)?.priceFor(type, p.price) ?: p.price else p.price
@@ -500,7 +614,7 @@ fun BookingFormScreen(kindArg: String) {
     TrackUnsaved((chosen.isNotEmpty() || name.isNotBlank()) && !busy)
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Nueva reserva", subtitle = "Por teléfono o en persona", onBack = { app.back() })
+        ScreenHeader(if (kinds.size == 1) "Nueva reserva ${kindOf(kind)}" else "Nueva reserva", subtitle = "Por teléfono o en persona", onBack = { app.back() })
         Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (kinds.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -514,7 +628,8 @@ fun BookingFormScreen(kindArg: String) {
                     }
                 }
                 Text(if (kind == BookingKind.WASH) "Servicios" else "Masaje", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ex.muted)
-                if (services.isEmpty()) Text("No hay servicios para reservar todavía.", color = ex.muted, modifier = Modifier.padding(vertical = 6.dp))
+                if (services.isEmpty()) Text(if (kind == BookingKind.SPA) "No hay masajes para reservar todavía: márcalos en Masajes → Reservas en línea (“¿Qué se reserva aquí?”)." else "No hay servicios para reservar todavía.",
+                    color = ex.muted, modifier = Modifier.padding(vertical = 6.dp))
                 services.forEach { p ->
                     val on = p.id in chosen
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
@@ -535,7 +650,7 @@ fun BookingFormScreen(kindArg: String) {
             AppCard {
                 Text("Día y hora", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ex.muted)
                 Row(Modifier.touchHorizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    (0 until s.bookingMaxDays.coerceIn(7, 60)).forEach { i ->
+                    (0 until conf.maxDays.coerceIn(7, 60)).forEach { i ->
                         val dms = Time.addDays(today, i)
                         FlatFilterChip(selected = day == dms, onClick = { day = dms; slot = null }, label = { Text(if (i == 0) "Hoy" else if (i == 1) "Mañana" else "${Time.weekday(dms)} ${Time.local(dms).dayOfMonth}") })
                     }

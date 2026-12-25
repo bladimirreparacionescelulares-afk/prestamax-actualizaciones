@@ -146,8 +146,11 @@ sealed interface Screen {
     data object WashMembers : Screen
     data object WashPlans : Screen
     data object WashMembersReport : Screen
-    /** Reservas en línea (lavadero y masajes): ajustes de la página y las reservas que llegan. */
-    data object Bookings : Screen
+    /**
+     * Reservas en línea de UN módulo ([kind]: WASH = Lavadero → Reservas en línea, SPA = Masajes → Reservas en línea):
+     * su página, sus ajustes y solo sus reservas. Vacío = el del módulo que haya (lavadero primero).
+     */
+    data class Bookings(val kind: String = "") : Screen
     /** Reserva del mostrador (por teléfono o en persona). */
     data class BookingForm(val kind: String = "") : Screen
     /** Cuentas por pagar. */
@@ -615,7 +618,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> "spa"
                 Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup, Screen.WashTv, Screen.WashWashers,
                 Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans, Screen.WashMembersReport -> "carwash"
-                Screen.Bookings, is Screen.BookingForm -> if (settingsNow.modCarwash) "carwash" else "spa"
+                is Screen.Bookings -> if (bookingKindOf(screen.kind) == com.vitrinapos.data.BookingKind.WASH) "carwash" else "spa"
+                is Screen.BookingForm -> if (bookingKindOf(screen.kind) == com.vitrinapos.data.BookingKind.WASH) "carwash" else "spa"
                 Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> "seguros"
                 Screen.Expiry, Screen.ControlledBook, Screen.PharmaHome -> "farmacia"
                 // La pantalla para clientes: con farmacia, en su módulo; en los demás negocios que venden, en todos (el candado del plan sale adentro).
@@ -629,7 +633,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             val part = when (screen) {
                 // Los planes de farmacia lo separan (Básica sin él); en los demás tipos viene con Inventario.
                 Screen.Reorder -> if (com.vitrinapos.ui.screens.planKindOf(settingsNow.businessType) == "PHARMACY") "pedido" else null
-                Screen.Bookings, is Screen.BookingForm -> "reservas"
+                is Screen.Bookings, is Screen.BookingForm -> "reservas"
                 Screen.WashTv -> "pantalla"
                 Screen.WashMembers, Screen.WashPlans, Screen.WashMembersReport, Screen.Memberships -> "membresias"
                 else -> null
@@ -648,7 +652,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> s.modSpa
             Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup, Screen.WashTv, Screen.WashWashers,
             Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans, Screen.WashMembersReport -> s.modCarwash
-            Screen.Bookings, is Screen.BookingForm -> s.modCarwash || s.modSpa
+            is Screen.Bookings -> com.vitrinapos.data.Bookings.moduleOn(s, bookingKindOf(screen.kind))
+            is Screen.BookingForm -> com.vitrinapos.data.Bookings.moduleOn(s, bookingKindOf(screen.kind))
             Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> s.modInsurance
             Screen.Expiry, Screen.ControlledBook, Screen.PharmaHome -> s.modPharma
             Screen.PharmaTv -> com.vitrinapos.data.CustomerTv.sellsProducts(s)
@@ -1689,8 +1694,13 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     // ---------- Reservas en línea ----------
 
-    /** Reservas por atender (nuevas por internet o esperando confirmación): el número en "Reservas". */
-    var bookingsNew by mutableStateOf(0)
+    /** Reservas por atender (nuevas por internet o esperando confirmación): el número en "Reservas en línea" de cada módulo. */
+    var bookingsNewWash by mutableStateOf(0)
+    var bookingsNewSpa by mutableStateOf(0)
+    fun bookingsNew(kind: String) = if (kind == com.vitrinapos.data.BookingKind.WASH) bookingsNewWash else bookingsNewSpa
+    /** El módulo de una pantalla de reservas: el que dice, o el que tiene el negocio (lavadero primero). */
+    fun bookingKindOf(kind: String): String = kind.takeIf { it in com.vitrinapos.data.BookingKind.all }
+        ?: if (settingsNow.modCarwash || !settingsNow.modSpa) com.vitrinapos.data.BookingKind.WASH else com.vitrinapos.data.BookingKind.SPA
     /** Dirección pública de las reservas (https://reservas.… o https://api…/reservas); vacía sin nube. */
     /** Pantalla para clientes: la compra en vivo y el turno que se mandan a la TV. */
     val tvLive by lazy { TvLive(this) }
@@ -1720,22 +1730,27 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Reserva abierta en la ventana de la reserva (al escanear su código o tocarla en la lista). */
     var bookingShown by mutableStateOf<Long?>(null)
 
-    private fun bookingSeen(): Long = repo.metaGet("booking.seen")?.toLongOrNull() ?: 0L
-    /** Se vio la lista: lo que llegó por internet deja de contar como nuevo (lo que espera confirmación sigue). */
-    fun markBookingsSeen(maxId: Long) { if (maxId > bookingSeen()) runCatching { repo.metaPut("booking.seen", maxId.toString()) } }
+    /** La última reserva vista en la lista de cada módulo (la de antes de separar sirve para los dos). */
+    fun bookingSeen(kind: String): Long = repo.metaGet("booking.seen.$kind")?.toLongOrNull() ?: repo.metaGet("booking.seen")?.toLongOrNull() ?: 0L
+    /** Se vio la lista de un módulo: lo que llegó por internet deja de contar como nuevo (lo que espera confirmación sigue). */
+    fun markBookingsSeen(kind: String, maxId: Long) { if (maxId > bookingSeen(kind)) runCatching { repo.metaPut("booking.seen.$kind", maxId.toString()) } }
 
     /** Mantiene al día el número de "Reservas" y avisa (con sonido) cuando llega una nueva por internet. */
     suspend fun watchBookings() {
         var known: Set<Long>? = null
         repo.bookings().collect { list ->
-            val seen = bookingSeen()
-            bookingsNew = list.count { it.status == com.vitrinapos.data.BookingStatus.NEW ||
-                (it.source == com.vitrinapos.data.BookingSource.WEB && it.id > seen && it.status in com.vitrinapos.data.BookingStatus.live) }
+            fun pending(kind: String): Int {
+                val seen = bookingSeen(kind)
+                return list.count { it.kind == kind && (it.status == com.vitrinapos.data.BookingStatus.NEW ||
+                    (it.source == com.vitrinapos.data.BookingSource.WEB && it.id > seen && it.status in com.vitrinapos.data.BookingStatus.live)) }
+            }
+            bookingsNewWash = pending(com.vitrinapos.data.BookingKind.WASH)
+            bookingsNewSpa = pending(com.vitrinapos.data.BookingKind.SPA)
             val before = known
             known = list.map { it.id }.toSet()
             if (before != null) list.filter { it.id !in before && it.source == com.vitrinapos.data.BookingSource.WEB }.lastOrNull()?.let { b ->
                 platform.scanFeedback(true)
-                toast("Nueva reserva por internet: ${b.clientName.substringBefore(' ')} · ${com.vitrinapos.data.Time.dayName(b.startAt)} ${com.vitrinapos.data.Time.time(b.startAt)}")
+                toast("Nueva reserva de ${if (b.kind == com.vitrinapos.data.BookingKind.WASH) "lavado" else "masaje"} por internet: ${b.clientName.substringBefore(' ')} · ${com.vitrinapos.data.Time.dayName(b.startAt)} ${com.vitrinapos.data.Time.time(b.startAt)}")
             }
         }
     }
@@ -2056,7 +2071,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.GiftCards, is Screen.GiftBatchDetail, is Screen.GiftRedeem -> listOf(Permission.SELL)
         Screen.Payables, is Screen.PayableDetail, is Screen.PayableForm, Screen.PurchaseEcf -> listOf(Permission.PURCHASES)
         Screen.Memberships -> listOf(Permission.SELL, Permission.CLIENTS)
-        Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.SpaHome, Screen.Bookings, is Screen.BookingForm, Screen.WashTv -> listOf(Permission.SELL)
+        Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.SpaHome, is Screen.Bookings, is Screen.BookingForm, Screen.WashTv -> listOf(Permission.SELL)
         Screen.WashServices -> listOf(Permission.CATALOG_EDIT)
         Screen.WashWashers, Screen.WashReports, Screen.WashMembersReport -> listOf(Permission.REPORTS)
         Screen.WashVehicles, is Screen.WashVehicle, Screen.WashMembers -> listOf(Permission.SELL)

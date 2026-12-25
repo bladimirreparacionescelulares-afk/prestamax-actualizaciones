@@ -623,6 +623,26 @@ class ControlStore(
         return null
     }
 
+    /**
+     * Reservas separadas por módulo: deja los enlaces del negocio en [slugs] (tipo → enlace; tipo "" = el del negocio,
+     * "WASH" o "SPA" = el de esa página). Un enlace repetido se anota una vez (con el primer tipo). Devuelve el negocio que
+     * ya tiene alguno de esos enlaces (y no cambia nada), o null.
+     */
+    fun syncBookingSlugs(businessId: Long, slugs: Map<String, String>): Long? {
+        val wanted = LinkedHashMap<String, String>()
+        slugs.forEach { (tipo, slug) -> if (slug.isNotBlank() && slug !in wanted) wanted[slug] = tipo }
+        for (slug in wanted.keys) q("SELECT negocio_id FROM reserva_enlace WHERE slug = ?", slug) { it.getLong(1) }.firstOrNull()?.let { if (it != businessId) return it }
+        val old = q("SELECT slug, tipo FROM reserva_enlace WHERE negocio_id = ?", businessId) { it.getString(1) to it.getString(2) }.toMap()
+        if (old == wanted) return null
+        u("DELETE FROM reserva_enlace WHERE negocio_id = ?", businessId)
+        wanted.forEach { (slug, tipo) -> u("INSERT INTO reserva_enlace(slug, negocio_id, tipo) VALUES (?, ?, ?)", slug, businessId, tipo) }
+        (old.keys + wanted.keys).forEach { cache.remove("reserva:$it") }
+        return null
+    }
+
+    /** Los enlaces de reservas de un negocio. */
+    fun bookingSlugs(businessId: Long): List<String> = q("SELECT slug FROM reserva_enlace WHERE negocio_id = ?", businessId) { it.getString(1) }
+
     fun clearBookingSlug(businessId: Long) {
         q("SELECT slug FROM reserva_enlace WHERE negocio_id = ?", businessId) { it.getString(1) }.forEach { cache.remove("reserva:$it") }
         u("DELETE FROM reserva_enlace WHERE negocio_id = ?", businessId)
@@ -741,7 +761,7 @@ class ControlStore(
         q("SELECT accion, detalle, creado FROM admin_actividad ORDER BY id DESC LIMIT ?", limit) { Triple(it.getString(1), it.getString(2), it.getTimestamp(3).time) }
 
     companion object {
-        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql", 15 to "V15__version_minima.sql", 16 to "V16__renovacion_automatica.sql", 17 to "V17__catalogo_vitrina.sql", 18 to "V18__modulos_nuevos.sql", 19 to "V19__clientes_pedidos.sql", 20 to "V20__tienda_fase3.sql", 21 to "V21__temporadas.sql", 22 to "V22__catalogo_estadisticas.sql", 23 to "V23__whatsapp.sql", 24 to "V24__avisos_push.sql")
+        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql", 15 to "V15__version_minima.sql", 16 to "V16__renovacion_automatica.sql", 17 to "V17__catalogo_vitrina.sql", 18 to "V18__modulos_nuevos.sql", 19 to "V19__clientes_pedidos.sql", 20 to "V20__tienda_fase3.sql", 21 to "V21__temporadas.sql", 22 to "V22__catalogo_estadisticas.sql", 23 to "V23__whatsapp.sql", 24 to "V24__avisos_push.sql", 25 to "V25__reservas_por_modulo.sql")
         /** Cuánto se guardan en memoria el equipo, el plan y la suscripción (2.7d). */
         const val CACHE_MS = 30_000L
     }

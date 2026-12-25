@@ -351,7 +351,8 @@ private fun MainShell(app: AppState) {
         }
     }
     // Reservas en línea: el número en el menú y el aviso con sonido cuando llega una.
-    if (mods.bookingOn && (mods.modCarwash || mods.modSpa)) LaunchedEffect(app.user?.id) { app.watchBookings() }
+    if (com.vitrinapos.data.BookingKind.all.any { com.vitrinapos.data.Bookings.moduleOn(mods, it) && com.vitrinapos.data.Bookings.conf(mods, it).on })
+        LaunchedEffect(app.user?.id) { app.watchBookings() }
     app.bookingShown?.let { com.vitrinapos.ui.screens.BookingDialog(app, it) }
     // Pedidos a domicilio: el aviso con sonido cuando llega un pedido nuevo de otro equipo.
     if (mods.modDelivery) LaunchedEffect(app.user?.id) { com.vitrinapos.ui.screens.watchDeliveries(app) }
@@ -598,7 +599,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.WashTicketDetail -> com.vitrinapos.ui.screens.WashTicketDetailScreen(screen.id)
         Screen.WashServices -> com.vitrinapos.ui.screens.WashServicesScreen()
         Screen.WashSetup -> com.vitrinapos.ui.screens.WashSetupScreen()
-        Screen.Bookings -> com.vitrinapos.ui.screens.BookingsScreen()
+        is Screen.Bookings -> com.vitrinapos.ui.screens.BookingsScreen(screen.kind)
         Screen.WashTv -> com.vitrinapos.ui.screens.WashTvScreen()
         Screen.WashWashers -> com.vitrinapos.ui.screens.WashersScreen()
         Screen.WashVehicles -> com.vitrinapos.ui.screens.WashVehiclesScreen()

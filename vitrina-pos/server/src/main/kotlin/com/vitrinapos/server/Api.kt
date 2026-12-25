@@ -1078,6 +1078,9 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                         if (other != biz) throw ApiError(HttpStatusCode.Conflict, "Ese enlace ya lo usa otro negocio. Prueba con otro.")
                     }
                 }
+                // Reservas separadas por módulo: el enlace de la página del lavadero y el de masajes (cada uno único).
+                val slugsTouched = (op as? Op.SaveSettings)?.values?.keys?.any { it in Reservas.SLUG_KEYS } == true
+                if (op is Op.SaveSettings && slugsTouched) reservas.checkSlugs(biz, repo, op.values)
                 // Vitrina Pedidos (fase 3): al vincular una cuenta, la nube pone su nombre, teléfono y correo (solo de quien ha pedido aquí).
                 val op2 = (op as? Op.LinkShopCustomer)?.let { s.tienda.pagos.enrichLink(repo, it) } ?: op
                 // Catálogo en línea: la portada de antes (si se cambia o se quita, se borra del servidor).
@@ -1092,7 +1095,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 // Vitrina Pedidos (fase 3): el directorio se pone al día con lo que guarda el negocio.
                 if (!repeated) s.tienda.directorio.touch(biz, repo, op)
                 if (newRnc != null) { if (newRnc.isBlank()) s.control.clearReceptor(biz) else s.control.setReceptor(newRnc, biz) }
-                if (newSlug != null) { if (newSlug.isBlank()) s.control.clearBookingSlug(biz) else s.control.setBookingSlug(newSlug, biz) }
+                if (slugsTouched) reservas.syncSlugs(biz, repo)
                 if (oldCover.isNotBlank() && !repeated) s.catalogo.coverChanged(biz, repo, oldCover)
                 if (Modules.FISCAL in ent.modules) s.fiscalPoke(biz)
                 if (op is Op.CreateOrder) s.orderExpiry.touch(biz, repo)

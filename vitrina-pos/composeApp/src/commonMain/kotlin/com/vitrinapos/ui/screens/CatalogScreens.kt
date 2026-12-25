@@ -555,6 +555,9 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     var sessionDays by remember { mutableStateOf<Double?>(null) }
     var membership by remember { mutableStateOf(false) }
     var rollover by remember { mutableStateOf(false) }
+    // Reservas separadas: "Se reserva en Masajes" (sale en la página de masajes). Nuevo: sigue al nombre hasta que lo toquen.
+    var bookSpa by remember { mutableStateOf(false) }
+    var bookSpaTouched by remember { mutableStateOf(false) }
     var variantGroup by remember { mutableStateOf("") }
     var variantName by remember { mutableStateOf("") }
     var unitsWithImei by remember { mutableStateOf(0) }
@@ -607,6 +610,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                 taxChoice = com.vitrinapos.data.Itbis.choiceOf(p.taxable == 1L, p.taxRate, s.taxRate)
                 trackStock = p.trackStock == 1L; isService = p.isService == 1L; imagePath = p.imagePath; description = p.description
                 askPrice = p.askPrice == 1L; askDetail = p.askDetail
+                bookSpa = p.bookSpa == 1L; bookSpaTouched = true
                 serialized = p.serialized == 1L; variantGroup = p.variantGroup; variantName = p.variantName
                 sessions = p.sessions.takeIf { it > 0 }?.toDouble(); sessionDays = p.sessionDays.takeIf { it > 0 }?.toDouble(); membership = p.membership == 1L; rollover = p.rollover == 1L
                 packs.clear(); packs.addAll(com.vitrinapos.data.Packs.of(p))
@@ -687,8 +691,10 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     val belowCost = cutPrice != null && com.vitrinapos.data.Offers.belowCost(cutPrice, cost ?: 0)
     val recipeOn = !isService && !serialized && recipeForm.active
     val recipeCost = if (recipeOn) recipeForm.cost(recipeIngs) else null
-    val snapshot = listOf(name, code, categoryId, areaId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh, offerPrice, offerUntil, askPrice, askDetail, buyUnit, carcass, cutMode, discountText, discountUntil, recipeForm.dirty(), wholesale)
+    val snapshot = listOf(name, code, categoryId, areaId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh, offerPrice, offerUntil, askPrice, askDetail, buyUnit, carcass, cutMode, discountText, discountUntil, recipeForm.dirty(), wholesale, bookSpa)
     val asks = isService && askPrice && (sessions ?: 0.0) <= 0
+    val bookSpaShown = s.modSpa && isService && (sessions ?: 0.0) <= 0 && !membership
+    val bookSpaNow = if (bookSpaTouched) bookSpa else com.vitrinapos.data.Bookings.looksSpa(name, "", "", 0, 0)
     val sellsByPack = !isService && !serialized
     val packProblem = if (sellsByPack) com.vitrinapos.data.Packs.problem(packs, price ?: 0) else null
     var baseline by remember { mutableStateOf<List<Any?>?>(null) }
@@ -725,6 +731,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
         meat = if (!isService && com.vitrinapos.data.Scale.isWeight(unit)) com.vitrinapos.data.MeatInfo(buyUnit, carcass && trackStock) else com.vitrinapos.data.MeatInfo(),
         // Venta al por mayor (85): solo con la venta al por mayor encendida (si no, no se toca).
         wholesale = if (app.settingsNow.wholesaleOn && !asks) wholesale.let { w -> if (w.mode == com.vitrinapos.data.Wholesale.FIXED && w.price >= (price ?: 0)) w.copy(mode = com.vitrinapos.data.Wholesale.GENERAL, price = 0) else w } else null,
+        // Solo si cambió (así un equipo principal de antes no recibe nada que no entiende).
+        bookSpa = (bookSpaShown && bookSpaNow).takeIf { it != (original?.bookSpa == 1L) },
     )
     androidx.compose.runtime.SideEffect { if (loaded && id != null && wasDraft == null) wasDraft = draft() }
 
@@ -1010,6 +1018,9 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                     }
                     // Servicio con precio y costo al vender: lo de la ficha queda como referencia.
                     if ((sessions ?: 0.0) <= 0) AskPriceSwitch(askPrice) { askPrice = it }
+                    // Reservas separadas: solo lo marcado sale en la página de masajes (nunca un lavado ni un trabajo del taller).
+                    if (bookSpaShown) ToggleRow("Se reserva en Masajes", "Sale en tu página de reservas de masajes.",
+                        bookSpaNow, { bookSpa = it; bookSpaTouched = true }, Modifier.padding(top = 8.dp))
                     if (asks) {
                         TextInput(askDetail, { askDetail = it.take(com.vitrinapos.data.AskPrices.MAX_LABEL) }, "Pedir un detalle (opcional)", placeholder = "Ej.: Modelo / IMEI")
                         Text(

@@ -93,6 +93,7 @@ object EditMerge {
             askPrice = AskPrice(p.askPrice == 1L, if (p.askPrice == 1L) p.askDetail else ""),
             meat = MeatInfo(p.buyUnit, p.carcass == 1L),
             wholesale = WholesaleInfo(p.wholesaleMode.toInt(), p.wholesalePrice, p.wholesaleMin),
+            bookSpa = p.bookSpa == 1L,
         )
     }
 
@@ -155,6 +156,7 @@ object EditMerge {
                 when (w.mode) { Wholesale.FIXED -> "fijo ${money(w.price)}"; Wholesale.NONE -> "no se vende por mayor"; else -> "con el % general" } +
                     (if (w.min > 0) " desde ${w.min.fmtQty()}" else "")
             }),
+            bookSpa = k.opt("se reserva en Masajes", new.bookSpa, was.bookSpa, now.bookSpa, ::yes),
         )
         return merged to k.clashes
     }

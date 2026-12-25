@@ -11,14 +11,11 @@ button, input, textarea { font: inherit; color: inherit; }
 .error h2 { color: var(--ink); }
 .head { background: linear-gradient(120deg, var(--brand), var(--brand2)); color: #fff; padding: 22px 18px 18px; }
 .head .row { display: flex; align-items: center; gap: 14px; }
-.logo { width: 56px; height: 56px; border-radius: 16px; background: #fff; color: var(--brand); display: grid; place-items: center; font-weight: 800; font-size: 20px; flex: none; }
+.logo { width: 56px; height: 56px; border-radius: 16px; background: #fff; color: var(--brand); display: grid; place-items: center; font-weight: 800; font-size: 26px; flex: none; }
 .head h1 { margin: 0; font-size: 22px; line-height: 1.15; }
 .head p { margin: 2px 0 0; opacity: .9; font-size: 14px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .chip { background: rgba(255,255,255,.18); color: #fff; border-radius: 999px; padding: 5px 11px; font-size: 13px; text-decoration: none; }
-.tabs { display: flex; gap: 8px; padding: 14px 16px 0; }
-.tab { flex: 1; border: 1.5px solid var(--line); background: #fff; border-radius: 12px; padding: 10px; font-weight: 700; cursor: pointer; }
-.tab.on { border-color: var(--brand); background: var(--soft); color: var(--brand); }
 .steps { display: flex; gap: 6px; padding: 16px 16px 4px; }
 .steps i { flex: 1; height: 6px; border-radius: 4px; background: var(--line); }
 .steps i.on { background: var(--brand); }
