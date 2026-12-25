@@ -879,6 +879,9 @@ fun CloudPanel() {
         "Salir de la nube",
         "Este equipo deja de recibir los cambios y se queda trabajando solo con una copia de los datos de este momento. " +
             (if (app.repo.pendingSales.value > 0) "Tiene cambios sin enviar: conéctalo a internet antes de salir. " else "") +
+            // Nómina y cédulas en un equipo compartido: sin alguien de Recursos Humanos en el equipo, la copia no las trae.
+            (if (com.vitrinapos.net.HrSync.missing(app.repo, com.vitrinapos.data.HrPrivacy.FULL))
+                "La copia no trae los salarios, las cédulas ni la nómina de los empleados (solo llegan con alguien de Recursos Humanos en el equipo). " else "") +
             "Para volver, entra otra vez con la cuenta.",
         "Salir",
         onConfirm = { graph.leaveCloud(); app.toast("Este equipo ahora trabaja solo") },

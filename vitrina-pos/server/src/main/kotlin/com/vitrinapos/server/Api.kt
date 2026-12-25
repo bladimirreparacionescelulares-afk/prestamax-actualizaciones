@@ -1138,16 +1138,22 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val page = repo.changesPage(since, limit, recent = call.request.queryParameters["reciente"] == "1", tables = tables)
                 // El celular propio de un empleado no recibe los datos de Recursos Humanos de los demás.
                 // Las cuentas personales del dueño (deudas personales) solo le llegan si tiene ese permiso.
-                val changes = ctx.device.memberUserId?.let { m ->
+                val member = ctx.device.memberUserId
+                // Un equipo compartido (la caja, la computadora de la tienda): salarios, cédulas y la nómina solo si quien entró
+                // en él con su PIN puede verlos (HrPrivacy). Sin sesión (o vencida), como quien no tiene el permiso.
+                val privacy = if (member != null) null else com.vitrinapos.data.HrPrivacy.level(
+                    runCatching { s.user(call, ctx, repo) }.getOrNull(), repo.db.appUserQueries.selectAll().executeAsList())
+                val shared = privacy?.let { com.vitrinapos.data.HrPrivacy.filter(page.changes, it) }
+                val changes = member?.let { m ->
                     val u = repo.db.appUserQueries.selectById(m).executeAsOneOrNull()
                     MemberPrivacy.filter(page.changes, m, personal = u != null && Rules.can(u, com.vitrinapos.data.Permission.PERSONAL_DEBTS))
-                } ?: page.changes
+                } ?: shared?.changes ?: page.changes
                 // El plan como está ahora (sale de lo guardado en memoria: no cuesta nada): el equipo lo ve al momento. El número
                 // se lee antes que el plan: si cambia entre los dos, la próxima espera responde enseguida.
                 val planRev = plan.value
                 val ent = runCatching { s.entitlements(ctx.claims.business) }.getOrNull()
                 call.respond(ApiResponse(epoch = s.epoch(repo), last = page.last, more = page.more, changes = changes, result = JsonNull, required = s.minVersionInfo(),
-                    entitlements = ent, planRev = planRev))
+                    entitlements = ent, planRev = planRev, privacy = privacy, redacted = shared?.altered == true))
             }
             post("/errores") {
                 // Errores con los que se cerró la app en este equipo (2.7g · D3); los manda al volver a abrirla.

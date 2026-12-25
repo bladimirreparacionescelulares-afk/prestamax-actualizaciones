@@ -63,19 +63,24 @@ object SchemaSync {
      * las tablas de esta versión. [lastSeq]: el número de cambios del equipo (no se toca). Cada página se pide y se aplica
      * con [lock] (el mismo de la descarga normal), para no pisar con una fila vieja un cambio que acaba de llegar.
      * Si los datos de la nube o del principal se reemplazaron a mitad, no anota nada: la descarga normal los copia desde cero.
+     * [rows]: lo que se guarda de cada respuesta (en la nube, sin lo privado de Recursos Humanos si quien está no lo ve, [HrSync]).
      * Devuelve cuántas filas llegaron.
      */
-    suspend fun catchUp(repo: Repository, lastSeq: Long, lock: Mutex, fetch: suspend (List<String>, Long) -> ApiResponse): Int {
+    suspend fun catchUp(repo: Repository, lastSeq: Long, lock: Mutex, fetch: suspend (List<String>, Long) -> ApiResponse): Int =
+        catchUp(repo, lastSeq, lock, { it.changes }, fetch)
+
+    suspend fun catchUp(repo: Repository, lastSeq: Long, lock: Mutex, rows: (ApiResponse) -> List<Change>, fetch: suspend (List<String>, Long) -> ApiResponse): Int {
         val tables = pending(repo.metaGet(META), lastSeq) ?: return 0
         var cursor = 0L
-        var rows = 0
+        var count = 0
         while (tables.isNotEmpty()) {
             val more = lock.withLock {
                 val resp = fetch(tables, cursor)
                 if (resp.epoch.isNotBlank() && resp.epoch != repo.metaGet("epoch")) return 0
-                if (resp.changes.isNotEmpty()) {
-                    withContext(repo.platform.io) { repo.applyRemoteChanges(resp.changes.map { Triple(it.t, it.k, it.row) }) }
-                    rows += resp.changes.size
+                val list = rows(resp)
+                if (list.isNotEmpty()) {
+                    withContext(repo.platform.io) { repo.applyRemoteChanges(list.map { Triple(it.t, it.k, it.row) }) }
+                    count += list.size
                 }
                 val next = resp.more && resp.last > cursor
                 cursor = resp.last
@@ -83,8 +88,8 @@ object SchemaSync {
             }
             if (!more) break
         }
-        if (tables.isNotEmpty()) repo.metaPut(META_LOG, "${Time.now()} · $rows filas · ${tables.joinToString(",")}")
+        if (tables.isNotEmpty()) repo.metaPut(META_LOG, "${Time.now()} · $count filas · ${tables.joinToString(",")}")
         done(repo)
-        return rows
+        return count
     }
 }

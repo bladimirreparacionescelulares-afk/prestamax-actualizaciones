@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -165,6 +167,14 @@ class CloudClient(
         set(v) = repo.metaPut("lastSeq", v.toString())
 
     fun start() {
+        // Nómina y cédulas en un equipo compartido (HrSync): al cambiar quién está en el equipo, se esconde lo que ya no puede
+        // ver (también al abrir la app sin nadie) o se pide lo que le falta.
+        scope.launch {
+            combine(repo.currentUser, repo.users) { u, all -> com.vitrinapos.data.HrPrivacy.level(u, all) }.distinctUntilChanged().collect {
+                try { hideHr() } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+                hrCatchUpLater()
+            }
+        }
         loop = scope.launch {
             var backoff = 1_000L
             while (isActive) {
@@ -174,6 +184,7 @@ class CloudClient(
                     pull()
                     setOnline()
                     catchUpLater()
+                    hrCatchUpLater()
                     flushPhotos()
                     sendCrashReports()
                     backoff = 1_000L
@@ -186,6 +197,7 @@ class CloudClient(
                         notePlan(resp)
                         if (apply(resp, since) || resp.more) pull()
                         setOnline()
+                        hrCatchUpLater()
                         if (repo.pendingSales.value > 0) flushOrHold()
                     }
                 } catch (e: CancellationException) {
@@ -326,7 +338,7 @@ class CloudClient(
     fun userEntered(userId: Long, pin: String) {
         pinMemo = userId to pin
         userToken = null
-        scope.launch { runCatching { loginUser(userId, pin) } }
+        scope.launch { if (runCatching { loginUser(userId, pin) }.getOrDefault(false)) hrCatchUpLater() }
     }
 
     /** Si la sesión del usuario actual venció, se renueva con el PIN recordado. */
@@ -386,9 +398,39 @@ class CloudClient(
      * anterior no guardaba (o guardaba sin sus columnas nuevas). Sin el historial viejo, como la primera descarga.
      * Devuelve cuántas filas llegaron.
      */
-    suspend fun catchUpSchema(): Int = SchemaSync.catchUp(repo, lastSeq, pullLock) { tables, from ->
+    suspend fun catchUpSchema(): Int = SchemaSync.catchUp(repo, lastSeq, pullLock, { HrSync.incoming(repo, it) }) { tables, from ->
         get("/v1/cambios?desde=$from&reciente=1&tablas=" + enc(tables.joinToString(",")), ApiResponse.serializer(), timeoutMs = 30_000)
     }
+
+    @Volatile private var hrJob: Job? = null
+
+    /**
+     * Entró alguien que ve más de Recursos Humanos de lo que tiene este equipo: se piden de nuevo esas tablas, aparte, con
+     * su sesión en la nube (sin ella la nube las mandaría igual de escondidas). Si falla, se repite en la próxima vuelta.
+     */
+    private fun hrCatchUpLater() {
+        if (!HrSync.needsCatchUp(repo) || hrJob?.isActive == true) return
+        val noUsers = com.vitrinapos.data.Hr.loginUsers(repo.users.value).isEmpty()
+        if (!noUsers && userHeader() == null) return
+        hrJob = scope.launch {
+            try { catchUpHr() } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+        }
+    }
+
+    /** Pide de nuevo, con la sesión de quien está, las tablas de Recursos Humanos que este equipo tiene escondidas. Devuelve cuántas filas llegaron. */
+    suspend fun catchUpHr(): Int = HrSync.catchUp(repo, pullLock) { tables, from ->
+        get("/v1/cambios?desde=$from&reciente=1&tablas=" + enc(tables.joinToString(",")), ApiResponse.serializer(), timeoutMs = 30_000)
+    }
+
+    override fun refreshHr() {
+        scope.launch {
+            if (userHeader() == null) renewUser()
+            hrCatchUpLater()
+        }
+    }
+
+    /** Esconde de este equipo lo de Recursos Humanos que quien está no puede ver. Devuelve cuántas filas cambió. */
+    suspend fun hideHr(): Int = HrSync.wipe(repo, pullLock)
 
     @Volatile private var schemaJob: Job? = null
     @Volatile private var schemaDone = false
@@ -407,18 +449,20 @@ class CloudClient(
         if (resp.epoch.isNotBlank() && epoch != resp.epoch) {
             // Los datos de la nube son otros (se subieron datos o se restauró un respaldo): se copian desde cero.
             withContext(repo.platform.io) { repo.clearSharedData() }
+            HrSync.reset(repo)
             repo.metaPut("epoch", resp.epoch)
             lastSeq = 0
             if (since > 0) return@withLock true
         }
-        if (resp.changes.isEmpty()) {
+        // En un equipo compartido, sin lo privado de Recursos Humanos si quien está no lo ve (HrSync).
+        val changes = HrSync.incoming(repo, resp)
+        if (changes.isEmpty()) {
             if (resp.last > lastSeq) lastSeq = resp.last
             return@withLock false
         }
-        withContext(repo.platform.io) { repo.applyRemoteChanges(resp.changes.map { Triple(it.t, it.k, it.row) }) }
+        withContext(repo.platform.io) { repo.applyRemoteChanges(changes.map { Triple(it.t, it.k, it.row) }) }
         lastSeq = resp.last
         // Las fotos que faltan se bajan aparte: guardar o vender no espera por ellas.
-        val changes = resp.changes
         scope.launch { runCatching { fetchMissingImages(changes) } }
         false
     }

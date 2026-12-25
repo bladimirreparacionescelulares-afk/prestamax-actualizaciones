@@ -202,6 +202,14 @@ data class ApiResponse(
      * (&plan=N); si ya es otro, la nube responde enseguida con el plan nuevo.
      */
     val planRev: Long = 0,
+    /**
+     * Solo en la nube, con los cambios de un equipo compartido: con qué nivel de Recursos Humanos van las filas
+     * ([com.vitrinapos.data.HrPrivacy], según quién entró en el equipo). null: completas (un servidor de antes o el
+     * celular personal de un empleado, que tiene su propia regla).
+     */
+    val privacy: Int? = null,
+    /** Con [privacy]: alguna fila de esta página llegó sin lo privado (o no llegó). */
+    val redacted: Boolean = false,
 )
 
 /**

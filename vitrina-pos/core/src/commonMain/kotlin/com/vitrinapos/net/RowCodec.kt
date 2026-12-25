@@ -489,4 +489,14 @@ object RowCodec {
     fun clearAll(driver: SqlDriver) {
         tables.keys.forEach { driver.execute(null, "DELETE FROM $it", 0) }
     }
+
+    /** Las claves de todas las filas de una tabla. */
+    fun keys(driver: SqlDriver, table: String): List<String> {
+        val t = tables[table] ?: return emptyList()
+        return driver.executeQuery(null, "SELECT ${t.key} FROM ${t.name}", { c ->
+            val out = ArrayList<String>()
+            while (c.next().value) (if (t.keyIsText) c.getString(0) else c.getLong(0)?.toString())?.let { out += it }
+            QueryResult.Value(out)
+        }, 0).value
+    }
 }

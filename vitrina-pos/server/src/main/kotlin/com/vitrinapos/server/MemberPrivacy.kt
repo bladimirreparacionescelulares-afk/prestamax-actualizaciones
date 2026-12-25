@@ -10,6 +10,7 @@ import kotlinx.serialization.json.longOrNull
  * El celular propio de un empleado (entra con su correo) recibe solo lo suyo de Recursos Humanos:
  * sus ponchados, avances, vacaciones y comisiones; de sus compañeros, solo nombre, foto y rol (sin salario,
  * cédula, dirección, contacto de emergencia, notas ni PIN, salvo el de los administradores). La nómina completa no le llega.
+ * Los equipos compartidos del negocio tienen su propia regla, según quién entró en ellos ([com.vitrinapos.data.HrPrivacy]).
  */
 object MemberPrivacy {
     private val own = setOf("timeClock", "advance", "vacation", "payrollAdjust", "commissionPay", "severance", "hrEvent", "hrDoc", "hrOvertime")
@@ -23,20 +24,6 @@ object MemberPrivacy {
     )
     // Carnet de permisos (87): la semilla de Mi carnet de otro tampoco (con ella se haría su código).
     private val pin = mapOf("pinHash" to JsonPrimitive(""), "punchPin" to JsonPrimitive(""), "staffCardSeed" to JsonPrimitive(""))
-
-    private val hrActions = listOf(
-        "Pagó la nómina", "Bono en la nómina", "Descuento en la nómina", "Dio un avance", "Vacaciones", "Anuló vacaciones",
-        "Corrigió la asistencia", "Cambió el horario o la comisión", "Pagó comisión", "Cambió la ficha de un usuario",
-        "Pagó TSS", "Pagó INFOTEP", "Pagó IR-3", "Anuló un pago a la TSS", "Liquidó a un empleado", "Firmó el recibo de descargo", "Cambió una firma",
-        // Recursos Humanos (59)
-        "Registró un empleado", "Cambió la ficha de un empleado", "Dio un préstamo", "Dio un aumento", "Recibió un pago de préstamo", "Anotó horas extras",
-        "Quitó horas extras", "Agregó un documento de un empleado", "Quitó un documento de un empleado", "Pidió ", "Dio vacaciones", "Dio licencia",
-        "Dio permiso", "Aprobó ", "No aprobó ", "Quitó vacaciones", "Quitó licencia", "Quitó permiso",
-        // Modo ponchador (60)
-        "Ponchó en el ponchador", "Ponchó sin foto", "Anuló una marca", "Volvió a contar una marca", "Cambió el PIN de ponchar", "Quitó el PIN de ponchar",
-        "Imprimió un carnet de ponchar", "Encendió un ponchador", "Apagó un ponchador", "Cerró el ponchador",
-    )
-    private val hrNotes = listOf("Nómina ", "Avance a ", "Préstamo a ", "Pago de préstamo de ", "Pago de avance de ", "Liquidación de ", "Comisión · ", "Regalía pascual · ", "Pago TSS", "Pago INFOTEP", "Pago IR-3")
 
     private fun JsonObject.long(k: String) = this[k]?.jsonPrimitive?.longOrNull
 
@@ -61,10 +48,10 @@ object MemberPrivacy {
         when (c.t) {
             "payroll", "govPayment" -> null
             // La actividad de nómina, avances, comisiones, liquidaciones y TSS no le llega (trae nombres y montos).
-            "auditLog" -> c.takeIf { row["action"]?.jsonPrimitive?.content.orEmpty().let { a -> hrActions.none { a.startsWith(it) } } }
+            "auditLog" -> c.takeIf { !com.vitrinapos.data.HrPrivacy.isHrAction(row["action"]?.jsonPrimitive?.content.orEmpty()) }
             // Los movimientos de caja de pagos a empleados llegan sin el nombre (la caja sigue cuadrando).
-            "cashMove" -> row["note"]?.jsonPrimitive?.content?.takeIf { n -> hrNotes.any { n.startsWith(it) } }
-                ?.let { c.copy(row = JsonObject(row + ("note" to JsonPrimitive("Pago a empleados")))) } ?: c
+            "cashMove" -> row["note"]?.jsonPrimitive?.content?.takeIf(com.vitrinapos.data.HrPrivacy::isHrNote)
+                ?.let { c.copy(row = JsonObject(row + ("note" to JsonPrimitive(com.vitrinapos.data.HrPrivacy.CASH_NOTE)))) } ?: c
             // Sus propias marcas le llegan sin la foto del ponchador (las fotos solo las ve Recursos Humanos).
             "timeClock" -> c.takeIf { row.long("userId") == me }?.let { if ("photo" in row) it.copy(row = JsonObject(row + ("photo" to JsonPrimitive("")))) else it }
             // La llave de los carnets del ponchador no le llega (con ella se podría hacer un carnet de otro).

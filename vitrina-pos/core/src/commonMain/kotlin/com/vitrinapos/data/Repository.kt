@@ -466,6 +466,9 @@ interface RemoteGateway {
     val knownOffline: Boolean get() = false
     /** Ventas viejas que este equipo no guarda: se piden a la nube o al principal (2.7f). */
     suspend fun history(q: com.vitrinapos.net.HistoryQuery): List<com.vitrinapos.net.Change> = emptyList()
+
+    /** Nómina y cédulas en un equipo compartido: pide ya lo de Recursos Humanos que le falta a este equipo (renueva la sesión si venció). */
+    fun refreshHr() {}
 }
 
 /** Una página de cambios para un equipo: los cambios, hasta dónde llega y si hay más. */
@@ -1007,6 +1010,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val r = remote
         if (r == null) withContext(io) { applyLocal(op) }
         else {
+            // Nómina y cédulas en un equipo compartido: si a este equipo todavía le falta lo de Recursos Humanos (se está
+            // bajando), una ficha o una nómina hecha con lo escondido borraría en la nube el salario, la cédula o la cuenta.
+            HrPrivacy.needs(op)?.let { need ->
+                if (withContext(io) { com.vitrinapos.net.HrSync.missing(this@Repository, need) }) { r.refreshHr(); throw RuleException(HrPrivacy.WAIT_TEXT) }
+            }
             // Si se cortó la conexión mientras se guardaba y la persona lo intenta otra vez igual, se manda con el mismo
             // identificador: si la primera vez sí llegó, la nube no lo hace dos veces.
             val opId = synchronized(running) { uncertain.remove(key) } ?: UUID.randomUUID().toString()
@@ -6518,6 +6526,44 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             clearChangeLog()
         }
         driver.notifyListeners(*changes.map { it.first }.distinct().toTypedArray())
+    }
+
+    /**
+     * Nómina y cédulas en un equipo compartido ([HrPrivacy]): deja la copia de este equipo como la ve [level] (salió quien
+     * podía verla). Las tablas de Recursos Humanos fila por fila; las notas de la caja y la actividad, de una vez. Los archivos
+     * de los documentos de los empleados que ya no se ven se borran de este equipo (no los que falta subir). Devuelve cuántas filas cambió.
+     */
+    fun redactHr(level: Int): Int {
+        if (level >= HrPrivacy.FULL) return 0
+        var n = 0
+        val files = ArrayList<String>()
+        locked {
+            db.transaction {
+                for (t in HrPrivacy.TABLES) for (k in RowCodec.keys(driver, t)) {
+                    val row = RowCodec.read(driver, t, k) ?: continue
+                    val r = HrPrivacy.redact(t, row, level)
+                    if (r == row) continue
+                    if (r == null) {
+                        if (t == "hrDoc") (row["file"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }?.let { files += it }
+                        RowCodec.delete(driver, t, k)
+                    } else RowCodec.upsert(driver, t, r)
+                    n++
+                }
+                fun anyPrefix(col: String, count: Int) = List(count) { "instr($col, ?) = 1" }.joinToString(" OR ", "(", ")")
+                n += driver.execute(null, "UPDATE cashMove SET note = ? WHERE note != ? AND ${anyPrefix("note", HrPrivacy.HR_NOTES.size)}", 2 + HrPrivacy.HR_NOTES.size) {
+                    bindString(0, HrPrivacy.CASH_NOTE); bindString(1, HrPrivacy.CASH_NOTE)
+                    HrPrivacy.HR_NOTES.forEachIndexed { i, p -> bindString(2 + i, p) }
+                }.value.toInt()
+                n += driver.execute(null, "UPDATE auditLog SET detail = '' WHERE detail != '' AND ${anyPrefix("action", HrPrivacy.HR_ACTIONS.size)}", HrPrivacy.HR_ACTIONS.size) {
+                    HrPrivacy.HR_ACTIONS.forEachIndexed { i, p -> bindString(i, p) }
+                }.value.toInt()
+                clearChangeLog()
+            }
+        }
+        val pending = pendingPhotos()
+        files.filter { it !in pending }.forEach { imageFile(it)?.delete() }
+        if (n > 0) driver.notifyListeners(*(HrPrivacy.TABLES + HrPrivacy.ONE_WAY).toTypedArray())
+        return n
     }
 
     /** Borra los datos compartidos de este equipo (al conectarse a un principal se reemplazan por los suyos). */
