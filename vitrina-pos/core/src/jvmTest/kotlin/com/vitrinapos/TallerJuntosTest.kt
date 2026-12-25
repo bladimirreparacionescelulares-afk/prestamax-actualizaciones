@@ -277,9 +277,9 @@ class TallerJuntosTest {
         val stamped = OpRules.stamp(op, null, "caja-1") as Op.DeliverRepairs
         assertEquals("caja-1", stamped.deviceId)
         assertEquals("Dueño", stamped.userName)
-        // Como la entrega de uno: es una venta, pide internet (no espera en la cola).
+        // Como la entrega de uno: espera en la cola sin internet como una venta (nivel de red 40).
         assertEquals(OfflineQueue.allowed(Op.DeliverRepair(1, emptyList(), true, PaymentMethods.CASH, 0, "", "d", null, "u")), OfflineQueue.allowed(op))
-        assertFalse(OfflineQueue.allowed(op))
+        assertTrue(OfflineQueue.allowed(op))
         // Un principal de antes no la conoce.
         assertTrue(RepairsTogether.needsNewPrincipal(op))
         assertTrue(NET_LEVEL >= NET_LEVEL_REPAIRS_TOGETHER)

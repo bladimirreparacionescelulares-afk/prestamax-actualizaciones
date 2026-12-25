@@ -367,7 +367,7 @@ class OfertasYSaldoTest {
     }
 
     @Test
-    fun sinInternetNoSeUsaNiSeGuardaSaldo(): Unit = runBlocking {
+    fun sinInternetSeUsaElSaldoQueConoceElEquipo(): Unit = runBlocking {
         val r = repo("sinred")
         val c = r.client()
         val p = r.product(10_000)
@@ -377,9 +377,15 @@ class OfertasYSaldoTest {
             override suspend fun execute(op: Op, opId: String): JsonElement = throw com.vitrinapos.data.OfflineException("Sin internet")
             override suspend fun uploadImage(name: String, file: File) {}
         }
+        // Pagar con saldo sí se puede sin internet (40), hasta lo que el equipo sabe que tiene: queda en la cola y el saldo
+        // de aquí baja enseguida (no se gasta dos veces en este equipo).
+        assertTrue(r.recordSale(listOf(CartLine.of(p)), c, 0, PaymentMethods.CASH, 5_000, null, creditPay = 5_000) < 0)
+        assertEquals(0L, r.db.clientCreditQueries.balanceOf(c.id).executeAsOne())
         val e = assertFailsWith<RuleException> { r.recordSale(listOf(CartLine.of(p)), c, 0, PaymentMethods.CASH, 5_000, null, creditPay = 5_000) }
-        assertTrue(e.message!!.contains("saldo a favor"))
-        assertFailsWith<RuleException> { r.recordSale(listOf(CartLine.of(p)), c, 0, PaymentMethods.CASH, 20_000, null, keepChange = true) }
+        assertTrue(e.message!!.contains("saldo a favor"), e.message)
+        // Guardar el cambio como saldo sigue pidiendo internet.
+        val k = assertFailsWith<RuleException> { r.recordSale(listOf(CartLine.of(p)), c, 0, PaymentMethods.CASH, 20_000, null, keepChange = true) }
+        assertTrue(k.message!!.contains("cambio"), k.message)
         // Una venta normal sí queda en la cola.
         assertTrue(r.recordSale(listOf(CartLine.of(p)), c, 0, PaymentMethods.CASH, 10_000, null) < 0)
     }

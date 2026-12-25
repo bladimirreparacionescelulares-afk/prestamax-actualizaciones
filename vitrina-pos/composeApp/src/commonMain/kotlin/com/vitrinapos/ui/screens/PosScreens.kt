@@ -1441,7 +1441,7 @@ fun CheckoutScreen() {
             // Si hay un controlado en el carrito, la receta se pide siempre (también si la farmacia se apagó): si no, no deja cobrar.
             if (app.pharmaOn(s) || !rxOk) CheckoutControlled()
             if (app.insuranceOn(s)) CheckoutInsurance(totals.total, blocked = giftTotal > 0 || prepaidTotal > 0)
-            if (creditHas > 0 && app.cartClient != null) CheckoutClientCredit(app.cartClient!!.name, creditHas, creditTotal, useCredit) { useCredit = it }
+            if (creditHas > 0 && app.cartClient != null) CheckoutClientCredit(app.cartClient!!.name, creditHas, creditTotal, useCredit, app.repo.offlineNow) { useCredit = it }
             CheckoutPointsCard(points, app.cartClient, due)
             if (insured == 0L) CheckoutGiftCards(due)
             if (unapplied.isNotEmpty()) CheckoutPrepaid(unapplied, prepaidOver, s.currencySymbol)
@@ -1584,7 +1584,7 @@ internal fun creditBlue(): Pair<Color, Color> = if (AppTheme.extra.isDark) Color
 
 /** Cobrar: "Saldo a favor · RD$165.00 disponibles" con "Usar" (o "Quitar"); usado, cuánto paga. */
 @Composable
-private fun CheckoutClientCredit(client: String, has: Long, used: Long, on: Boolean, onChange: (Boolean) -> Unit) {
+private fun CheckoutClientCredit(client: String, has: Long, used: Long, on: Boolean, offline: Boolean, onChange: (Boolean) -> Unit) {
     val sym = LocalAppState.current.settings.currencySymbol
     val (blue, soft) = creditBlue()
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(soft).padding(horizontal = 14.dp, vertical = 10.dp).testTag("cobro-saldo")) {
@@ -1602,6 +1602,8 @@ private fun CheckoutClientCredit(client: String, has: Long, used: Long, on: Bool
             Spacer(Modifier.height(6.dp))
             Row { Text("Paga con saldo a favor", Modifier.weight(1f), fontSize = 13.sp); Text("−" + Money.format(used, sym), fontWeight = FontWeight.Bold, fontSize = 13.sp) }
             if (has > used) Text("Le quedan ${Money.format(has - used, sym)}", fontSize = 12.sp, color = AppTheme.extra.muted)
+            // Sin internet se usa hasta lo que este equipo sabe que tiene; la nube lo confirma al llegar la venta.
+            if (offline) Text(com.vitrinapos.data.OfflineQueue.CONFIRM_TEXT, fontSize = 12.sp, color = AppTheme.extra.warn, modifier = Modifier.testTag("saldo-sin-internet"))
         }
     }
 }

@@ -503,6 +503,15 @@ sealed class Op {
          * Las que no están aquí vuelven al inventario.
          */
         val fates: List<PartFate> = emptyList(),
+        /**
+         * Entregado sin internet (esperó en la cola): ya se cobró. Si al llegar la orden ya estaba entregada en otro equipo,
+         * la venta queda (el dinero entró) sin mover el inventario otra vez y queda anotada "para revisar".
+         */
+        val offline: Boolean = false,
+        /** El e-CF que firmó el equipo sin internet (la nube lo guarda con la venta en vez de firmar otro). */
+        val ecf: com.vitrinapos.fiscal.EcfIssued? = null,
+        /** Cuándo se entregó en el equipo (sin internet). */
+        val at: Long? = null,
     ) : Op()
 
     /**
@@ -519,6 +528,10 @@ sealed class Op {
         val deviceId: String,
         val userId: Long?,
         val userName: String,
+        /** Entregado sin internet (ver [DeliverRepair.offline]). */
+        val offline: Boolean = false,
+        val ecf: com.vitrinapos.fiscal.EcfIssued? = null,
+        val at: Long? = null,
     ) : Op()
 
     /**
@@ -1545,7 +1558,7 @@ sealed class Op {
 
     /**
      * Cobrar: [fee] va al recargo (una venta aparte "Recargo por atraso") y lo demás a las cuotas (un abono a la venta del equipo,
-     * de la cuota más vieja a la más nueva). Devuelve el id del cobro. Sin recargo espera en la cola sin internet.
+     * de la cuota más vieja a la más nueva). Devuelve el id del cobro. Espera en la cola sin internet (también con recargo).
      * [discount]: al saldar antes, lo que se rebaja del interés que falta (Fiados.earlyDiscount o menos); [amount] es lo que
      * paga ya con el descuento. Baja la venta con una devolución del interés (con su nota de crédito si tiene e-CF).
      */
@@ -1553,6 +1566,8 @@ sealed class Op {
     data class CollectFiado(
         val fiadoId: Long, val amount: Long, val fee: Long = 0, val method: String, val accountId: Long? = null, val ref: String = "", val note: String = "",
         val deviceId: String = "", val userId: Long? = null, val user: String = "", val offline: Boolean = false, val discount: Long = 0,
+        /** El e-CF de la venta del recargo que firmó el equipo sin internet (la nube lo guarda en vez de firmar otro). */
+        val feeEcf: com.vitrinapos.fiscal.EcfIssued? = null,
     ) : FiadoOp()
 
     /** Reprogramar: lo que falta se reparte en un plan nuevo (sin interés nuevo). Los recargos de hasta hoy se quedan. */

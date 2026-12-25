@@ -837,10 +837,14 @@ object Fiados {
     }
 
     /**
-     * Lo que espera en la cola sin internet: el cobro de cuotas (sin recargo: el recargo es una venta; sin descuento: el
-     * descuento es una nota de crédito) y anotar un mensaje.
+     * Lo que espera en la cola sin internet: el cobro de cuotas (también con recargo: el recargo se calcula aquí con las
+     * mismas reglas y su venta lleva el e-CF firmado en el equipo; sin descuento: el descuento es una nota de crédito sobre la
+     * venta del fiado y pide internet) y anotar un mensaje. Hacer un fiado pide internet ([NEW_OFFLINE_TEXT]).
      */
-    fun offline(op: Op.FiadoOp): Boolean = (op is Op.CollectFiado && op.fee == 0L && op.discount == 0L) || op is Op.LogFiado || op is Op.SetClientMsg
+    fun offline(op: Op.FiadoOp): Boolean = (op is Op.CollectFiado && op.discount == 0L) || op is Op.LogFiado || op is Op.SetClientMsg
+
+    /** "Nuevo fiado" sin internet: el fiado necesita su número, el enlace del cliente y revisar al cliente en la nube. */
+    const val NEW_OFFLINE_TEXT = "Necesita internet para crear el fiado (el cobro de cuotas sí funciona sin internet)"
 
     // ---------------- Historial ----------------
 

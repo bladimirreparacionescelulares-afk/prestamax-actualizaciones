@@ -70,6 +70,10 @@ internal fun fromOfflineQueue(op: Op, deadline: Long): Boolean = when (op) {
     is Op.RecordSale -> op.offline || op.createdAt < deadline
     is Op.ReceiveCreditPayment -> op.offline
     is Op.PayPayable -> op.offline
+    // Entregar en el taller y cobrar un fiado sin internet: ya se cobró.
+    is Op.DeliverRepair -> op.offline
+    is Op.DeliverRepairs -> op.offline
+    is Op.CollectFiado -> op.offline
     is Op.CashMove -> (op.at ?: Long.MAX_VALUE) < deadline
     is Op.CashCount -> (op.at ?: Long.MAX_VALUE) < deadline
     // Carnet de permisos (87): la autorización anotada sin internet (la hora es la del equipo).

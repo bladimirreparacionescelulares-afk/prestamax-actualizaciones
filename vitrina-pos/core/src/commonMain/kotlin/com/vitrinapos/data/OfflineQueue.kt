@@ -11,8 +11,9 @@ import kotlinx.serialization.json.longOrNull
  *
  * Lo que el equipo crea sin conexión lleva un número provisional muy por encima de los de la nube (no chocan nunca);
  * cuando la nube lo recibe, los cambios que siguen en la cola y lo nombraban pasan a usar el número de la nube.
- * Lo que depende de la nube para estar bien (comprobantes fiscales, tarjetas de regalo, cobros en línea, usuarios,
- * sucursales, nómina…) sigue pidiendo internet.
+ * Lo que depende de la nube para estar bien (tarjetas de regalo, cobros en línea, usuarios, sucursales, nómina, crear un
+ * fiado…) sigue pidiendo internet. El saldo a favor y los puntos se usan sin internet hasta lo que el equipo sabe que tiene
+ * el cliente; si al llegar tenía menos (otra caja lo gastó), la venta queda y lo de más queda "por revisar".
  */
 object OfflineQueue {
     /** Primer número provisional (por debajo de 2^53: cabe en cualquier JSON). Ninguna fecha ni monto llega aquí. */
@@ -66,7 +67,8 @@ object OfflineQueue {
         is Op.EnvaseOp,
         // Recetas y producción (77): la receta, producir y anular esperan en la cola (como un ajuste de inventario).
         is Op.RecipeOp,
-        // Puntos para clientes: el ajuste a mano espera en la cola (usar puntos al cobrar pide internet, como el saldo a favor).
+        // Puntos para clientes: el ajuste a mano espera en la cola (usar puntos al cobrar va con la venta sin internet, hasta lo
+        // que el equipo sabe que tiene el cliente: ver Repository.recordSaleOffline).
         is Op.AdjustPoints,
         // Carnet de permisos (87): cada autorización queda anotada aunque no haya internet (se revisó en el equipo).
         is Op.LogAuthorization,
@@ -80,16 +82,58 @@ object OfflineQueue {
         // efectivo del mensajero (debe ver lo último que cobró) y su ficha. La ubicación de cada minuto no espera en la cola.
         is Op.MoveDelivery, is Op.WeighDelivery, is Op.ChargeDelivery, is Op.ReturnDelivery -> true
         is Op.SaveDelivery -> op.id != null
-        // Fiados de equipos (88): cobrar cuotas (sin recargo) y anotar un mensaje esperan en la cola como un abono; hacer el
-        // fiado es una venta con su comprobante y el recargo también: piden internet, como entregar en el taller.
+        // Fiados de equipos (88): cobrar cuotas (también con recargo: su venta lleva el e-CF firmado en el equipo) y anotar un
+        // mensaje esperan en la cola como un abono; hacer el fiado pide internet (número, enlace del cliente y revisión del cliente).
         is Op.FiadoOp -> Fiados.offline(op)
         // Vitrina Pedidos (81): aceptar, rechazar y la marca "en la app" esperan en la cola como "Empezar a preparar".
         is Op.AcceptShopOrder, is Op.RejectShopOrder, is Op.SetShopItems -> true
-        // Taller: entregar (uno o varios equipos juntos, 85) es una venta con su comprobante y mueve piezas: pide internet,
-        // como siempre. Si la conexión se corta a mitad, se reintenta con el mismo identificador y no se cobra dos veces.
-        is Op.DeliverRepair, is Op.DeliverRepairs -> false
+        // Taller: entregar (uno o varios equipos juntos, 85) espera en la cola como una venta: en el equipo queda con número
+        // provisional ("Venta pendiente P3") y su e-CF firmado aquí; si al llegar la orden ya se entregó en otro equipo, la venta
+        // queda (el dinero entró), no se mueve el inventario otra vez y queda "para revisar" (ver Repository.deliverRepairLocal).
+        is Op.DeliverRepair, is Op.DeliverRepairs -> true
         else -> false
     }
+
+    /**
+     * Ya se cobró sin internet (el dinero entró): la nube lo acepta aunque el plan haya vencido o la versión sea vieja,
+     * como una venta hecha sin internet.
+     */
+    fun alreadyCharged(op: Op): Boolean = when (op) {
+        is Op.RecordSale -> op.offline
+        is Op.DeliverRepair -> op.offline
+        is Op.DeliverRepairs -> op.offline
+        is Op.CollectFiado -> op.offline
+        is Op.ReceiveCreditPayment -> op.offline
+        else -> false
+    }
+
+    /** El e-CF que un equipo firmó sin internet y viaja con la operación (null = la nube o el principal firman). */
+    fun ecfOf(op: Op): com.vitrinapos.fiscal.EcfIssued? = when (op) {
+        is Op.RecordSale -> op.ecf
+        is Op.DeliverRepair -> op.ecf
+        is Op.DeliverRepairs -> op.ecf
+        is Op.CollectFiado -> op.feeEcf
+        else -> null
+    }
+
+    /**
+     * Lo que tiene que entender el principal de la red ([com.vitrinapos.net.NET_LEVEL_OFFLINE_MORE]): uno de antes rechazaría
+     * el saldo o los puntos que el cliente ya no tenía (y la venta quedaría aparte) o firmaría otro e-CF para la entrega del
+     * taller o el recargo del fiado. Espera en la cola hasta que lo actualicen.
+     */
+    fun needsNewPrincipal(op: Op): Boolean = when (op) {
+        is Op.RecordSale -> op.offline && (op.creditPay > 0 || op.pointsUsed > 0)
+        is Op.DeliverRepair -> op.offline
+        is Op.DeliverRepairs -> op.offline
+        is Op.CollectFiado -> op.offline && op.fee > 0
+        else -> false
+    }
+
+    fun oldPrincipalText(name: String) =
+        "El equipo principal ($name) tiene una versión vieja: actualízalo para enviar lo que se cobró sin internet (saldo a favor, puntos, entregas del taller y recargos de fiados)"
+
+    /** La notita de Cobrar cuando se usa saldo a favor o puntos sin internet. */
+    const val CONFIRM_TEXT = "Sin internet: se confirma al conectarse"
 
     /** ¿Nombra algo creado sin conexión que todavía no llegó a la nube? */
     fun mentionsProvisional(e: JsonElement): Boolean = when (e) {

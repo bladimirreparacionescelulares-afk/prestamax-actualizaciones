@@ -403,7 +403,8 @@ class FiadosTest {
         val pid = phone(r)
         val id = r.createFiado(op(pid, Fiados.firstDue(today, Fiados.WEEKLY, 5), count = 4, rate = 0.0, down = 250_000))
         assertTrue(OfflineQueue.allowed(Op.CollectFiado(id, 500_000, 0, PaymentMethods.CASH)))
-        assertFalse(OfflineQueue.allowed(Op.CollectFiado(id, 515_000, 15_000, PaymentMethods.CASH)), "el recargo es una venta: pide internet")
+        assertTrue(OfflineQueue.allowed(Op.CollectFiado(id, 515_000, 15_000, PaymentMethods.CASH)), "el recargo también espera en la cola (40)")
+        assertFalse(OfflineQueue.allowed(Op.CollectFiado(id, 500_000, 0, PaymentMethods.CASH, discount = 1_000)), "el descuento por saldar antes pide internet")
         assertFalse(OfflineQueue.allowed(op(pid, today)), "hacer el fiado es una venta: pide internet")
         // Sin conexión: se aplica aquí y queda en la cola marcado como cobrado sin internet.
         r.applyOffline(Op.CollectFiado(id, 500_000, 0, PaymentMethods.CASH, deviceId = r.deviceId, user = "Bladimir"), "op-1")
@@ -414,6 +415,47 @@ class FiadosTest {
         // Si al llegar ya se debía menos (otra caja cobró lo mismo), no se rechaza.
         r.applyLocal(back.copy(amount = 2_000_000))
         assertEquals(0, r.fiadoRow(id)!!.balance)
+        r.close()
+    }
+
+    @Test
+    fun recargoSinInternetEsperaEnLaColaConSuVenta(): Unit = runBlocking {
+        val r = repo("fiado-recargo-offline")
+        val pid = phone(r)
+        val id = r.createFiado(op(pid, Fiados.firstDue(today, Fiados.WEEKLY, 5), count = 8, rate = 0.0, down = 250_000))
+        backdate(r, id, 4)
+        assertEquals(15_000, r.fiadoRow(id)!!.feesDue)
+        // Sin conexión (40): el recargo se calcula aquí con las mismas reglas y su venta queda con número provisional.
+        val payId = r.applyOffline(Op.CollectFiado(id, 265_000, 15_000, PaymentMethods.CASH, deviceId = r.deviceId, user = "Bladimir"), "op-recargo")
+            .let { (it as kotlinx.serialization.json.JsonPrimitive).content.toLong() }
+        val feeSale = r.saleById(r.db.fiadoQueries.payById(payId).executeAsOne().feeSaleId!!)!!
+        assertTrue(feeSale.number < 0, "venta pendiente: ${feeSale.number}")
+        assertEquals(15_000, feeSale.total)
+        assertEquals(0, r.fiadoRow(id)!!.feesDue)
+        val back = Op.json.decodeFromString(Op.serializer(), r.db.syncQueries.outboxAll().executeAsList().single().payload) as Op.CollectFiado
+        assertTrue(back.offline)
+        assertNull(back.feeEcf, "sin facturación electrónica no hay e-CF que mandar")
+        assertTrue(OfflineQueue.needsNewPrincipal(back), "un principal viejo lo dejaría sin su e-CF: espera en la cola")
+        // Si al llegar el recargo ya estaba cobrado (otro equipo), el dinero entró igual: la venta queda y lo de más queda para revisar.
+        r.applyLocal(back)
+        assertTrue(r.db.auditQueries.between(0, Long.MAX_VALUE).executeAsList().any { it.action == "Recargo de más para revisar" && it.detail.contains("RD$150") })
+        assertEquals(0, r.fiadoRow(id)!!.feesDue)
+        r.close()
+    }
+
+    @Test
+    fun nuevoFiadoSinInternetDiceQueNecesitaInternet(): Unit = runBlocking {
+        val r = repo("fiado-nuevo-offline")
+        val pid = phone(r)
+        r.remote = object : com.vitrinapos.data.RemoteGateway {
+            override val knownOffline = true
+            override suspend fun execute(op: Op, opId: String): kotlinx.serialization.json.JsonElement = throw com.vitrinapos.data.OfflineException("Sin internet")
+            override suspend fun uploadImage(name: String, file: java.io.File) {}
+        }
+        val e = assertFailsWith<com.vitrinapos.data.OfflineException> { r.createFiado(op(pid, Fiados.firstDue(today, Fiados.WEEKLY, 5))) }
+        assertEquals(Fiados.NEW_OFFLINE_TEXT, e.message)
+        assertTrue(e.message!!.contains("el cobro de cuotas sí funciona sin internet"))
+        r.remote = null
         r.close()
     }
 

@@ -431,6 +431,9 @@ fun CheckoutPointsCard(p: PointsPay, client: Client?, due: Long) {
                 if (p.max >= p.cfg.minRedeem) PointsChip("Todos (${Loyalty.fmt(p.max)})", p.wanted == p.max, Modifier.testTag("puntos-chip-todos")) { p.wanted = p.max }
             }
             p.problemText(sym)?.takeIf { p.used > 0 }?.let { Text(it, fontSize = 13.sp, color = ex.danger, fontWeight = FontWeight.SemiBold) }
+            // Sin internet se usan hasta los que este equipo sabe que tiene; la nube lo confirma al llegar la venta.
+            if (p.pay > 0 && app.repo.offlineNow) Text(com.vitrinapos.data.OfflineQueue.CONFIRM_TEXT, fontSize = 12.sp, color = ex.warn,
+                modifier = Modifier.testTag("puntos-sin-internet"))
         }
     }
     if (p.pay > 0) Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {

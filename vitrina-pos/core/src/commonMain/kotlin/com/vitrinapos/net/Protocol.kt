@@ -54,8 +54,11 @@ const val PROTOCOL_VERSION = 1
  *   conocía o que tienen columnas nuevas ("changes" con [ApiRequest.tables]).
  * - 39: Dos equipos cambiando el mismo producto o cliente: la ficha manda lo que se veía al abrirla ("was") y el principal
  *   guarda solo lo que se cambió (ver [com.vitrinapos.data.EditMerge]). A uno de antes no se le manda (guarda todo, como antes).
+ * - 40: Menos cosas que piden internet: lo que se cobró sin internet con saldo a favor o puntos (si al llegar el cliente ya
+ *   tenía menos, la venta queda y lo de más queda "por revisar"), la entrega del taller hecha sin internet (con su e-CF
+ *   firmado en el equipo) y el recargo de un fiado cobrado sin internet.
  */
-const val NET_LEVEL = 39
+const val NET_LEVEL = 40
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -133,6 +136,8 @@ const val NET_LEVEL_DEVICE_CREDIT = 37
 const val NET_LEVEL_RESYNC = 38
 /** Desde este nivel el principal junta lo que cambiaron dos equipos en el mismo producto o cliente ([com.vitrinapos.data.EditMerge]). */
 const val NET_LEVEL_FIELD_MERGE = 39
+/** Desde este nivel el principal acepta lo cobrado sin internet con saldo a favor o puntos, la entrega del taller y el recargo de un fiado. */
+const val NET_LEVEL_OFFLINE_MORE = 40
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

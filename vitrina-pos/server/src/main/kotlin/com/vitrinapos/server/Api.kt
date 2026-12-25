@@ -1020,8 +1020,9 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 // Versión mínima obligatoria: desde la fecha, una versión vieja no cobra ni guarda (426: la app no deshace su cola
                 // con este código; lo hecho sin internet entra igual, ver versionBlock).
                 s.versionBlock(call.request.header("User-Agent"), r.op)?.let { throw ApiError(UPGRADE_REQUIRED, it) }
-                // Una venta hecha sin internet ya ocurrió (se cobró): entra aunque el plan haya vencido mientras tanto.
-                val offlineSale = (r.op as? Op.RecordSale)?.offline == true
+                // Una venta hecha sin internet ya ocurrió (se cobró): entra aunque el plan haya vencido mientras tanto. Lo mismo la
+                // entrega del taller y el cobro de un fiado hechos sin internet.
+                val offlineSale = com.vitrinapos.data.OfflineQueue.alreadyCharged(r.op) && r.op !is Op.ReceiveCreditPayment
                 if ((state == PlanState.READ_ONLY || state == PlanState.SUSPENDED) && !Rules.allowedReadOnly(r.op) && !offlineSale)
                     throw ApiError(HttpStatusCode.PaymentRequired,
                         if (state == PlanState.SUSPENDED) "Este negocio está suspendido. Comunícate con Vitrina POS." else "El plan venció: puedes consultar y respaldar, pero no registrar. Renueva para seguir vendiendo.")

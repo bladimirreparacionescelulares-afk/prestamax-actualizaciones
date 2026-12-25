@@ -51,9 +51,10 @@ internal fun Repository.expirePointsIfDue(clientId: Long, now: Long, user: Strin
 
 /**
  * Revisa los puntos con que se paga la venta (dentro de la transacción) y devuelve cuánto cubren (centavos). [left]: lo
- * que falta de la venta después de las tarjetas de regalo y el saldo a favor.
+ * que falta de la venta después de las tarjetas de regalo y el saldo a favor. Una venta sin internet ([Op.RecordSale.offline])
+ * que llega a la nube no se rechaza por los puntos que tiene ahora (ver [applySalePoints]).
  */
-internal fun Repository.checkPointsPay(op: Op.RecordSale, left: Long): Long {
+internal fun Repository.checkPointsPay(op: Op.RecordSale, left: Long, local: Boolean = false): Long {
     val s = currentSettings()
     val sym = s.currencySymbol
     if (op.pointsUsed <= 0) {
@@ -62,12 +63,19 @@ internal fun Repository.checkPointsPay(op: Op.RecordSale, left: Long): Long {
     }
     val client = op.clientId ?: throw RuleException("Para pagar con puntos elige el cliente")
     val c = Loyalty.of(s)
-    expirePointsIfDue(client, op.createdAt, op.userName, op.deviceId)
-    val has = pointsBalanceSync(client)
-    Loyalty.redeemProblem(c, op.pointsUsed, has, left, sym)?.let { throw RuleException(it) }
-    val money = Loyalty.value(c, op.pointsUsed)
-    // Lo que vio el cajero: si cambiaron lo que vale un punto mientras cobraba, que lo vuelva a elegir.
-    if (op.pointsPay != money) throw RuleException("Cambió lo que vale cada punto: vuelve a elegir los puntos")
+    // [local]: la venta sin internet se revisa en el equipo sin anotar nada (si se le vencieron, cuenta como 0).
+    val has = if (local) Loyalty.effective(c, pointsBalanceSync(client), pointsLastActivitySync(client), op.createdAt)
+        else { expirePointsIfDue(client, op.createdAt, op.userName, op.deviceId); pointsBalanceSync(client) }
+    // Sin internet ya se cobró con los puntos que el equipo conocía y lo que valían ahí: la venta no se rechaza por los
+    // puntos que tiene ahora ni por lo que vale un punto ahora (lo que no alcance queda "por revisar": ver applySalePoints).
+    val money = if (op.offline) op.pointsPay.coerceAtLeast(0) else Loyalty.value(c, op.pointsUsed)
+    if (op.offline) {
+        if (money > left) throw RuleException("Los puntos pagan más que lo que falta (${Money.format(left, sym)})")
+    } else {
+        Loyalty.redeemProblem(c, op.pointsUsed, has, left, sym)?.let { throw RuleException(it) }
+        // Lo que vio el cajero: si cambiaron lo que vale un punto mientras cobraba, que lo vuelva a elegir.
+        if (op.pointsPay != money) throw RuleException("Cambió lo que vale cada punto: vuelve a elegir los puntos")
+    }
     if (money == left && op.paymentMethod != Loyalty.METHOD && op.insurance == null && op.prepaid.isEmpty())
         throw RuleException("Toda la venta se paga con puntos: la forma de pago es Puntos")
     if (money < left && op.paymentMethod == Loyalty.METHOD) throw RuleException("Falta cobrar ${Money.format(left - money, sym)}")
@@ -90,11 +98,20 @@ internal fun Repository.applySalePoints(op: Op.RecordSale, lines: List<CartLine>
     if (!c.on && op.pointsUsed <= 0) return
     expirePointsIfDue(client, op.createdAt, op.userName, op.deviceId, exceptSale = saleId)
     if (op.pointsUsed > 0 && pointsPaid > 0) {
-        addPoints(client, -op.pointsUsed, Loyalty.USED, pointsPaid, saleId, number, "", op.userName, op.deviceId, op.createdAt)
+        // Sin internet: si otra caja usó sus puntos mientras tanto, se quita solo lo que tiene (nunca queda negativo).
+        val taken = -addPoints(client, -op.pointsUsed, Loyalty.USED, pointsPaid, saleId, number, "", op.userName, op.deviceId, op.createdAt, strict = !op.offline)
         val sym = currentSettings().currencySymbol
         val who = db.clientQueries.selectById(client).executeAsOneOrNull()?.name.orEmpty()
         db.auditQueries.insert("Cobró con puntos", listOf(who, "${Loyalty.fmt(op.pointsUsed)} puntos = ${Money.format(pointsPaid, sym)}", "venta #$number")
             .filter { it.isNotBlank() }.joinToString(" · ").take(400), op.userName.ifBlank { userName }, localDeviceName, op.createdAt)
+        if (taken < op.pointsUsed) {
+            val short = op.pointsUsed - taken
+            val money = if (op.pointsUsed > 0) pointsPaid * short / op.pointsUsed else 0L
+            db.auditQueries.insert("Puntos por revisar",
+                ("${who.ifBlank { op.clientName }} usó ${Loyalty.fmt(op.pointsUsed)} puntos sin internet pero solo tenía ${Loyalty.fmt(taken)}: " +
+                    "${Loyalty.fmt(short)} puntos (${Money.format(money, sym)}) por revisar (venta #$number).").take(400),
+                op.userName.ifBlank { userName }, localDeviceName, op.createdAt)
+        }
     }
     // Venta al por mayor (85): la venta por mayor no gana puntos; una línea que bajó a por mayor tampoco.
     if (!c.on || op.wholesale) return

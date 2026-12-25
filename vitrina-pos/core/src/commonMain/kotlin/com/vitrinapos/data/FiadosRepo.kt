@@ -191,12 +191,19 @@ internal fun Repository.collectFiadoLocal(op: Op.CollectFiado, now: Long, online
     // El recargo: una venta pequeña aparte ("Recargo por atraso"), con su comprobante y en la caja como cualquier venta.
     var feeSaleId: Long? = null
     if (op.fee > 0) {
+        // Cobrado sin internet: el recargo se calculó en el equipo con las mismas reglas. Si al llegar ya se debía menos
+        // (otro equipo lo cobró o lo perdonaron), el dinero entró igual: la venta queda y lo de más queda "para revisar".
+        if (op.offline && op.fee > r.feesDue) db.auditQueries.insert("Recargo de más para revisar",
+            ("${f.clientName} pagó ${Money.whole(op.fee - r.feesDue.coerceAtLeast(0), sym)} de recargo de más en el fiado $code (cobrado sin internet, " +
+                "ya se debía menos). Devuélveselo o anótalo a su favor.").take(400), by, localDeviceName, now)
         feeSaleId = fiadoSale(Op.RecordSale(
             listOf(CartLine(null, "Recargo por atraso · fiado $code", code, 1.0, op.fee, 0, false, null, false, service = true)),
             f.clientId, f.clientName, 0, op.method, op.fee, null, op.deviceId, op.userId, by, now,
             pays = listOf(PayPart(op.method, op.fee, if (op.method == PaymentMethods.CASH) op.fee else 0, op.accountId, op.ref.trim().take(40))),
+            // El e-CF que firmó el equipo sin internet (la nube no firma otro).
+            ecf = op.feeEcf, offline = op.offline,
         ), online)
-        db.fiadoQueries.setFees(f.feesPaid + op.fee, f.feesWaived, f.events, now, f.id)
+        db.fiadoQueries.setFees(f.feesPaid + if (op.offline) minOf(op.fee, r.feesDue.coerceAtLeast(0)) else op.fee, f.feesWaived, f.events, now, f.id)
     }
     // Saldar antes: la venta baja lo rebajado (devolución de parte del interés, con su nota de crédito si tiene e-CF).
     if (op.discount > 0) {
@@ -535,8 +542,14 @@ fun Repository.fiadoRemindersDue(today: LocalDate = Time.local(Time.now()).date)
 
 // ================= Operaciones (las piden las pantallas) =================
 
-suspend fun Repository.createFiado(op: Op.SaveFiado): Long = runOp(op.copy(user = op.user.ifBlank { userName }, deviceId = op.deviceId.ifBlank { deviceId },
-    userId = op.userId ?: currentUser.value?.id)).let { (it as JsonPrimitive).content.toLong() }
+suspend fun Repository.createFiado(op: Op.SaveFiado): Long = try {
+    runOp(op.copy(user = op.user.ifBlank { userName }, deviceId = op.deviceId.ifBlank { deviceId },
+        userId = op.userId ?: currentUser.value?.id)).let { (it as JsonPrimitive).content.toLong() }
+} catch (e: OfflineException) {
+    // Sin internet: el fiado necesita la nube (su número, el enlace del cliente y revisar al cliente). Cobrar cuotas sí espera en la cola.
+    if (e.maybeApplied || e.revoked) throw e
+    throw OfflineException(Fiados.NEW_OFFLINE_TEXT)
+}
 
 suspend fun Repository.collectFiado(fiadoId: Long, amount: Long, fee: Long, method: String, accountId: Long? = null, ref: String = "", note: String = "", discount: Long = 0): Long =
     runOp(Op.CollectFiado(fiadoId, amount, fee, method, accountId, ref, note, deviceId, currentUser.value?.id, userName, discount = discount)).let { (it as JsonPrimitive).content.toLong() }

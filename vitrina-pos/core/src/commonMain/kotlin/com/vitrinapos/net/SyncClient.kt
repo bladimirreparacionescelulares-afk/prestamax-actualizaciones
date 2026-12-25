@@ -475,6 +475,9 @@ class SyncClient(
             if (com.vitrinapos.data.Promotions.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_PROMOS) throw KeepInQueue(com.vitrinapos.data.Promotions.oldPrincipalText(principalName))
             // "No volver a pedir" sin conexión espera a que actualicen el principal (uno viejo perdería la marca).
             if (com.vitrinapos.data.SuperReports.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_NO_REORDER) throw KeepInQueue(com.vitrinapos.data.SuperReports.oldPrincipalText(principalName))
+            // Lo cobrado sin internet con saldo a favor o puntos, la entrega del taller y el recargo de un fiado esperan a que
+            // actualicen el principal (uno viejo rechazaría el saldo que ya no hay o firmaría otro e-CF).
+            if (com.vitrinapos.data.OfflineQueue.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_OFFLINE_MORE) throw KeepInQueue(com.vitrinapos.data.OfflineQueue.oldPrincipalText(principalName))
             val resp = try {
                 call(ApiRequest("op", opId = opId, op = forPrincipal(op), user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
             } catch (e: HttpStatusException) {

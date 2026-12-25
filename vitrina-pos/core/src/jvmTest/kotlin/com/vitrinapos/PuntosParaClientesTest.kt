@@ -276,7 +276,7 @@ class PuntosParaClientesTest {
         assertTrue(Loyalty.needsNewPrincipal(op))
         assertTrue(NET_LEVEL >= NET_LEVEL_LOYALTY)
         assertTrue("pointMove" in RowCodec.tables)
-        // Una venta pagada con puntos no se guarda sin conexión (como el saldo a favor).
+        // Una venta pagada con puntos no va por la cola general: sin conexión va por su propio camino (Repository.recordSaleOffline).
         val sale = Op.RecordSale(emptyList(), 1, "María", 0, PaymentMethods.CASH, 0, null, "d", null, "", 0, pointsUsed = 200, pointsPay = 20_000)
         assertTrue(!OfflineQueue.allowed(sale))
         assertTrue(Loyalty.needsNewPrincipal(sale))

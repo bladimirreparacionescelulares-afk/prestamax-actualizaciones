@@ -232,7 +232,7 @@ fun FiadosScreen() {
                     HeroStat("Atrasados", "${s.lateCount} · ${Money.whole(s.lateAmount, sym)}", Color(0xFFFF8A73)),
                 ), phone,
                 action = if (!canNew) null else ({
-                    Surface(onClick = { app.open(Screen.FiadoNew()) }, shape = RoundedCornerShape(14.dp), color = Color.White, shadowElevation = 6.dp,
+                    Surface(onClick = { openNewFiado(app) }, shape = RoundedCornerShape(14.dp), color = Color.White, shadowElevation = 6.dp,
                         modifier = Modifier.testTag("nuevo-fiado")) {
                         Text(if (phone) "＋" else "＋ Nuevo fiado", Modifier.padding(horizontal = 16.dp, vertical = 11.dp), color = FiadoColors.greenDark,
                             fontWeight = FontWeight.Black, fontSize = if (phone) 18.sp else 14.sp)
@@ -274,7 +274,7 @@ fun FiadosScreen() {
                     FiadoSegment(options, filter, Modifier.fillMaxWidth()) { filter = it }
                     if (rows.size > 4) SearchBox(query, { query = it }, "Buscar cliente, IMEI o F-0012", Modifier.fillMaxWidth())
                 }
-                if (rows.isEmpty()) FiadosEmpty(canNew) { app.open(Screen.FiadoNew()) }
+                if (rows.isEmpty()) FiadosEmpty(canNew) { openNewFiado(app) }
                 else if (shown.isEmpty()) Text(if (q.isNotEmpty()) "Ninguno con \"$query\"." else "No hay fiados aquí.", color = AppTheme.extra.muted, modifier = Modifier.padding(16.dp))
                 shown.forEach { r ->
                     ContractCard(r, sym, phone, onClick = { app.open(Screen.FiadoDetail(r.f.id)) }, onRemind = { app.remindFiadoSmart(r) },
@@ -303,6 +303,14 @@ fun FiadosScreen() {
         }
     }
     if (queue) board?.let { b -> RemindQueueDialog(b.rows.filter { it.active && (it.chip == Fiados.Chip.TODAY || it.lateDays > 0) && (manual?.contains(it.f.id) ?: true) }) { queue = false; manual = null } }
+}
+
+/**
+ * "Nuevo fiado": sin internet no se abre (el fiado necesita su número, el enlace del cliente y revisar al cliente en la nube);
+ * se dice por qué y que cobrar cuotas sí funciona sin internet.
+ */
+internal fun openNewFiado(app: com.vitrinapos.AppState, productId: Long? = null) {
+    if (app.repo.offlineNow) app.toastError(Fiados.NEW_OFFLINE_TEXT) else app.open(Screen.FiadoNew(productId))
 }
 
 @Composable

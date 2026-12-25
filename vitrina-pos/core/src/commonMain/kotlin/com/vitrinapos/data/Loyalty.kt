@@ -43,8 +43,6 @@ object Loyalty {
     /** Motivos rápidos del ajuste a mano. */
     val adjustReasons = listOf("Compensación", "Error en una venta", "Regalo", "Promoción")
 
-    const val OFFLINE_TEXT = "Sin conexión no se pueden usar puntos. Quítalos del cobro o espera a que vuelva el internet."
-
     /**
      * La configuración (Configuración → Puntos para clientes). Montos en centavos.
      * [doubleDays]: días de la semana con puntos dobles (1 = lunes … 7 = domingo).
