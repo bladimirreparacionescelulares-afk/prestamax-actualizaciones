@@ -774,6 +774,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         route("/v1") {
             reservasApi(s, reservas)
             tiendaApi(tienda)
+            avisosApi(tienda.avisos)
             // Vitrina Pedidos (fase 2): las cuentas de los clientes.
             clientesApi(tienda.clientes)
             pantallaApi(s, tv)
@@ -1084,6 +1085,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                     com.vitrinapos.data.OnlineCatalog.config(repo.currentSettings()).cover else ""
                 // Taller: el estado de antes (para "Equipo listo" por WhatsApp automático solo al pasar a lista).
                 val prevRepairStatus = (op as? Op.SetRepairStatus)?.let { repo.db.repairQueries.selectById(it.id).executeAsOneOrNull()?.status }
+                // Vitrina Pedidos: cómo estaban los pedidos de la app que toca (para "Avísame en este celular").
+                val shopBefore = s.tienda.avisos.before(repo, op)
                 // La operación es de la sucursal del equipo que la hizo (la decide el dueño, no el equipo).
                 val (result, repeated) = repo.applyLocalOnce(Rules.stamp(op2, user, ctx.device.id), user?.name ?: "Dueño", ctx.device.name, ctx.device.branchId, opId = r.opId)
                 // Vitrina Pedidos (fase 3): el directorio se pone al día con lo que guarda el negocio.
@@ -1110,6 +1113,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 // Taller: al quedar lista la orden, "Equipo listo" por WhatsApp automático (si el cliente aceptó).
                 if (op is Op.SetRepairStatus && !repeated && prevRepairStatus != null && s.whatsapp.becameReady(repo, prevRepairStatus, op.status))
                     runCatching { s.whatsapp.repairReady(biz, repo, op.id, user?.name ?: "Dueño") }.onFailure { log.warn("WhatsApp: no salió el aviso de la orden {}", op.id, it) }
+                // Vitrina Pedidos: el aviso al celular del cliente si su pedido cambió (se manda en otro hilo; nunca detiene la operación).
+                if (!repeated) s.tienda.avisos.after(biz, repo, shopBefore)
                 // Un usuario eliminado ya no tiene acceso con su correo ni sus celulares.
                 if (op is Op.DeleteUser && !repeated) runCatching { s.control.revokeMember(biz, op.id) }
                 call.respond(ApiResponse(result = result, last = repo.maxSeq(), orphanEncf = if (repeated) repo.voidOrphan(op) else ""))

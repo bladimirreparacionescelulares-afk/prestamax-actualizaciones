@@ -5,6 +5,9 @@
     <!-- "Usar mi ubicación" cuando la página abre dentro de la app (en Chrome, Chrome la pide). -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- "Avísame en este celular": en Android 13 o más nuevo, los avisos de la página los muestra la app (Chrome se los pasa)
+         y la app tiene que tener permiso de notificaciones. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Sin el permiso de cámara a propósito: la foto la toma la app de cámara del celular (no hace falta pedirlo). -->
 
     <queries>
@@ -53,16 +56,24 @@
             </intent-filter>
         </activity>
 
-        <!-- Chrome pregunta aquí por la ubicación: la da la app con su propio permiso (ver PedidosDelegationService). -->
+        <!-- Chrome pregunta aquí por la ubicación y por los avisos: los da la app con sus propios permisos (ver
+             PedidosDelegationService). SMALL_ICON: el ícono de los avisos en la barra de arriba. -->
         <service
             android:name=".PedidosDelegationService"
             android:enabled="true"
             android:exported="true">
+            <meta-data android:name="android.support.customtabs.trusted.SMALL_ICON" android:resource="@drawable/ic_aviso" />
             <intent-filter>
                 <action android:name="android.support.customtabs.trusted.TRUSTED_WEB_ACTIVITY_SERVICE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </service>
+
+        <!-- La ventana que pide el permiso de notificaciones cuando la página enciende "Avísame en este celular". -->
+        <activity
+            android:name="com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <activity
             android:name=".PedidosWebActivity"

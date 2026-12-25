@@ -122,6 +122,8 @@ class Tienda(private val s: VitrinaServer) {
     /** Fase 3: el directorio de negocios y "Tarjeta ahora", los puntos y el fiao en la app. */
     val directorio = TiendaDirectorio(s, this)
     val pagos = TiendaPagos(s, this)
+    /** "Avísame en este celular": los avisos push cuando el pedido cambia. */
+    val avisos = AvisosPush(s, this)
 
     /** Pedidos nuevos: pocos por hora por dirección y por teléfono (una persona no hace diez). */
     private val placeLimit = RateLimiter(6, 3_600_000)

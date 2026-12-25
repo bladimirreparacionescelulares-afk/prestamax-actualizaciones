@@ -247,6 +247,12 @@ hr{border:0;border-top:1px dashed var(--line);margin:10px 0}
 .hero2{margin-top:12px;border-radius:24px;padding:20px 16px;background:linear-gradient(150deg,#0E7C6B,#14A08A);color:#fff;text-align:center}
 .hero2 .e{font-size:52px;line-height:1.1}
 .hero2 .t{font-size:22px;font-weight:900;margin-top:2px}
+/* "Avísame en este celular" (avisos push) en el seguimiento */
+.pushc{display:flex;align-items:center;gap:12px}
+.pushc .bell{font-size:30px;line-height:1;flex:none}
+.pushc .sp{flex:1;min-width:0}
+.pushc .sp>b{font-size:15.5px}
+.pushc .pmsg{margin-top:6px;font-size:13px;font-weight:700;color:var(--oi)}
 .hero2 .l{opacity:.9;font-size:13.5px;margin-top:2px}
 .hero2 .w{font-size:30px;font-weight:900;letter-spacing:-.02em;line-height:1.15}
 .hero2 .s{opacity:.92;font-size:14px;margin-top:4px}

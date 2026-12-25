@@ -111,7 +111,7 @@
   function req(method, path, body, raw) { return call(method, api + path, body, raw); }
   function cli(method, path, body) { return call(method, '/v1/clientes' + path, body === undefined && method === 'POST' ? {} : body); }
 
-  function setSession(t, m) { token = t || ''; me = t ? m : null; gsave('ses', token || null); gsave('me', me); }
+  function setSession(t, m) { token = t || ''; me = t ? m : null; gsave('ses', token || null); gsave('me', me); if (!t) gsave('push.cuenta', null); }
   function setMe(m) { me = m; gsave('me', m); }
   function refreshMe() { if (!token) return Promise.resolve(null); return cli('GET', '/yo').then(function (m) { setMe(m); return m; }, function () { return me; }); }
   function isFav(s) { return !!(me && me.favorites && me.favorites.indexOf(s) >= 0); }
@@ -968,6 +968,7 @@
         function (e) { if (!status) app.innerHTML = '<div class="empty"><div style="font-size:44px">🧾</div><h2>' + esc(e.message) + '</h2><a class="btnl" href="' + T + esc(slug) + '" data-up="1">Ir a la tienda</a></div>'; });
     };
     app.innerHTML = '<div class="loading">Buscando tu pedido…</div>';
+    statusFetch = fetchIt;
     fetchIt();
     pollTimer = setInterval(fetchIt, 30000);
   }
@@ -999,11 +1000,95 @@
       '<div class="ln tot"><span>' + esc(s.totalLabel) + '</span><span>' + esc(whole(s.total)) + '</span></div>' +
       (s.points > 0 ? '<div class="ln"><span>Por pagar al recibir</span><b>' + esc(whole(s.due)) + '</b></div>' : '') + '</div>';
     app.innerHTML = header('Pedido #' + s.number, s.business, token ? '/pedidos#pedidos' : T + slug, s.done ? '' : '<span class="pill live">● En vivo</span>') +
-      hero + courier + actsHtml + summary +
+      hero + pushCard(s) + courier + actsHtml + summary +
       (!s.done ? '<div class="mut sm center" style="margin-top:12px">Esta pantalla se actualiza sola.' + (token ? ' La encuentras en <a href="/pedidos#pedidos"><b>Mis pedidos</b></a>.' : ' Guárdala para ver cómo va.') + '</div>'
         : '<a class="btn" href="' + T + esc(slug) + '" data-up="1">Hacer otro pedido</a>') + footer();
     dress('track');
+    pushAuto(s);
   }
+
+  // ---------- "Avísame en este celular" (avisos push) ----------
+  // Se enciende una sola vez: el navegador pide el permiso, se suscribe con la llave del servidor y los pedidos siguientes de
+  // este celular se suscriben solos (mientras no lo apague). Con cuenta, también quedan los avisos de todos sus pedidos.
+  var statusFetch = null, pushBusy = false, pushMsg = '', pushTried = {};
+  var PUSH_DENIED = 'Activa las notificaciones de Vitrina Pedidos en los ajustes del navegador';
+  var PUSH_TEXT = 'Cuando salga, cuando llegue o si falta algo. Aunque cierres la app.';
+  function pushOk() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+  function pushKey(code) { return slug + '/' + code; }
+  function pushOn(code) {
+    if (!pushOk() || Notification.permission !== 'granted') return false;
+    return code ? gload('push.pedidos', []).indexOf(pushKey(code)) >= 0 || !!(token && gload('push.cuenta', null)) : !!(token && gload('push.cuenta', null));
+  }
+  function pushCard(s) {
+    if (s.done) return '';
+    if (!pushOk()) return isIOS() && !standalone() ? '<div class="card pushc"><div class="bell">🔔</div><div class="sp"><b>Avísame en este celular</b><div class="mut sm">En iPhone, primero agrégala a la pantalla de inicio: toca <b>Compartir</b> y después <b>Agregar a inicio</b>.</div></div></div>' : '';
+    var on = pushOn(s.code), msg = pushMsg || (!on && Notification.permission === 'denied' ? PUSH_DENIED : '');
+    return '<div class="card pushc"><div class="bell">🔔</div><div class="sp"><b>Avísame en este celular</b><div class="mut sm">' + PUSH_TEXT + '</div>' +
+      (msg ? '<div class="pmsg">' + esc(msg) + '</div>' : '') + '</div><button class="toggle' + (on ? ' on' : '') + '" data-a="push" role="switch" aria-checked="' + on + '" aria-label="Avísame en este celular"' + (pushBusy ? ' disabled' : '') + '></button></div>';
+  }
+  function b64bytes(v) { v = v.replace(/-/g, '+').replace(/_/g, '/'); while (v.length % 4) v += '='; var r = atob(v), a = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) a[i] = r.charCodeAt(i); return a; }
+  function sameKey(sub, key) {
+    try { var a = new Uint8Array(sub.options.applicationServerKey), b = b64bytes(key); if (a.length !== b.length) return false; for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; } catch (e) { return true; }
+  }
+  // La suscripción del navegador (una por celular) con la llave del servidor: si era de otra llave, se hace otra.
+  function swReady() {
+    // Sin esperar para siempre: si el service worker no queda listo en 15 s, se dice y se puede volver a tocar.
+    return navigator.serviceWorker.register('/sw-pedidos.js', { scope: '/pedidos' }).then(function () {
+      return Promise.race([navigator.serviceWorker.ready, new Promise(function (ok, no) { setTimeout(function () { no(new Error('No se pudieron encender los avisos. Revisa tu internet e inténtalo otra vez.')); }, 15000); })]);
+    });
+  }
+  function pushSub() {
+    return swReady().then(function (reg) {
+      return call('GET', '/v1/avisos/llave').then(function (k) {
+        return reg.pushManager.getSubscription().then(function (sub) {
+          if (sub && sameKey(sub, k.key)) return sub;
+          return (sub ? sub.unsubscribe() : Promise.resolve()).then(function () { return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64bytes(k.key) }); });
+        });
+      });
+    });
+  }
+  function subBody(sub, code) { var j = sub.toJSON(), k = j.keys || {}; return { endpoint: j.endpoint, p256dh: k.p256dh || '', auth: k.auth || '', slug: code ? slug : '', code: code || '' }; }
+  function pushEnable(code) {
+    // El permiso se pide en el mismo toque (si no, el navegador no lo muestra).
+    var ask = Notification.permission === 'granted' ? Promise.resolve('granted') : new Promise(function (ok) { var r = Notification.requestPermission(ok); if (r && r.then) r.then(ok); });
+    return ask.then(function (p) { if (p !== 'granted') { var e = new Error(PUSH_DENIED); e.denied = true; throw e; } return pushSub(); })
+      .then(function (sub) { return call('POST', '/v1/avisos/suscribir', subBody(sub, code)); })
+      .then(function (r) {
+        gsave('push', 1);
+        if (code) gsave('push.pedidos', [pushKey(code)].concat(gload('push.pedidos', []).filter(function (k) { return k !== pushKey(code); })).slice(0, 20));
+        if (r.account) gsave('push.cuenta', 1);
+        return r;
+      });
+  }
+  function pushDisable(code) {
+    gsave('push', null); gsave('push.cuenta', null);
+    if (code) gsave('push.pedidos', gload('push.pedidos', []).filter(function (k) { return k !== pushKey(code); }));
+    return swReady().then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) {
+      return sub ? call('POST', '/v1/avisos/quitar', subBody(sub, code)) : { message: 'Listo: ya no te avisamos en este celular' };
+    });
+  }
+  function pushToggle(code, redraw) {
+    if (pushBusy) return;
+    pushBusy = true; pushMsg = '';
+    var p = pushOn(code) ? pushDisable(code) : pushEnable(code);
+    redraw();
+    p.then(function (r) { pushBusy = false; toast(r.message); redraw(); }, function (e) { pushBusy = false; pushMsg = e.message; if (!code) toast(e.message); redraw(); });
+  }
+  // Ya lo encendió antes en este celular: el pedido nuevo se suscribe solo (sin preguntar otra vez).
+  function pushAuto(s) {
+    if (s.done || pushBusy || !pushOk() || !gload('push', null) || Notification.permission !== 'granted' || pushOn(s.code) || pushTried[s.code]) return;
+    pushTried[s.code] = 1;
+    pushEnable(s.code).then(function () { if (status && status.code === s.code) renderStatus(); }, function () { });
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('[data-a=push],[data-a=pushacct]'); if (!t) return;
+    if (t.getAttribute('data-a') === 'push' && status) pushToggle(status.code, function () { if (status && /\/p\//.test(location.pathname)) renderStatus(); });
+    else if (t.getAttribute('data-a') === 'pushacct') pushToggle('', function () { if (location.hash === '#cuenta') showAccount(); });
+  });
+  // Llegó un aviso con la página del pedido abierta: se pone al día al momento.
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (e) {
+    if (e.data && e.data.vp === 'aviso' && statusFetch && status && e.data.url === location.pathname) statusFetch();
+  });
 
   // ---------- Fase 3: el resultado de "Tarjeta ahora" (/pedidos/t/<enlace>/pago/<clave>) ----------
   function showPayResult(code) {
@@ -1043,6 +1128,7 @@
         '<h2>Para qué se usan</h2><ul><li>Preparar y entregar tu pedido y llamarte o escribirte si hace falta.</li><li>Cobrar y hacer la factura.</li><li>Evitar pedidos falsos (por ejemplo, limitar los pedidos de un número nuevo).</li></ul>' +
         '<h2>Lo que no hacemos</h2><ul><li>No vendemos ni compartimos tus datos con otros negocios.</li><li>La página de seguimiento solo muestra tu primer nombre.</li><li>Tu ubicación solo se pide si tocas “Usar mi ubicación”.</li></ul>' +
         accountP + '<h2>En este celular</h2><p>Sin cuenta, si dejas marcado “Recordar mis datos”, tu nombre, teléfono y dirección se guardan solo en este celular para la próxima vez. “Mi RNC para facturas” también se guarda solo en este celular. Puedes quitarlo cuando quieras.</p>' +
+        '<h2>Avisos en este celular</h2><p>Si enciendes <b>Avísame en este celular</b>, guardamos la dirección que tu navegador nos da para mandarte avisos (la de Google, Mozilla, Microsoft o Apple, según tu celular), dos llaves para cifrarlos, el tipo de celular (por ejemplo “Android · Chrome”) y de qué pedido o de qué cuenta son. El aviso va cifrado: solo tu celular lo puede leer. Los de un pedido se borran cuando el pedido termina; los de tu cuenta, cuando sales de tu cuenta. Los apagas con el mismo interruptor o quitando el permiso de notificaciones en el navegador.</p>' +
         '<h2>Tus derechos</h2><p>Puedes ver, corregir o borrar tus datos (Ley 172-13 de protección de datos personales de la República Dominicana): los de tu cuenta, en <b>Cuenta</b>; los de un pedido, pidiéndoselo a ' + esc(biz) + ' por WhatsApp.</p>' +
         (inApp ? '<p><a href="/pedidos#terminos"><b>Ver los términos</b></a></p>' : '')],
       terminos: ['Términos', '<ul><li>Los precios, ofertas y promociones son los del negocio en el momento de hacer el pedido.</li><li>Lo que se vende por peso (carnes, frutas, etc.) se pesa al preparar: el total final puede ser un poco más o menos que el aproximado.</li>' +
@@ -1052,6 +1138,7 @@
       ayuda: ['Ayuda: cómo pedir', '<h2>¿Cómo pido?</h2><ol><li>Entra con el enlace o el QR de tu negocio, o búscalo en <b>Inicio</b> o en <b>Buscar</b>.</li><li>Toca <b>+</b> en lo que quieres, o toca el producto para verlo grande y elegir cuántas libras o unidades.</li><li>Toca <b>Ver carrito</b>, revisa las cantidades y elige qué hacemos <b>si algo se acabó</b>.</li><li>Toca <b>Continuar</b>, elige la dirección y cómo pagas, y toca <b>Hacer pedido</b>.</li></ol>' +
         '<h2>¿Para qué me sirve una cuenta?</h2><p>Con tu cuenta (correo y contraseña) guardas tus direcciones (Casa, Trabajo…), tus negocios favoritos (el ♡ arriba en la tienda), ves tus puntos y todos tus pedidos en <b>Mis pedidos</b>, con <b>🔁 Repetir</b>. Algunos negocios solo reciben pedidos de clientes con cuenta.</p>' +
         '<h2>¿Cómo sé cómo va?</h2><p>Después de pedir ves la hora en que llega (por ejemplo “Llega entre 4:50 – 5:05 p. m.”) y una barra con los pasos: Recibido, Preparando, En camino y Entregado. La pantalla se actualiza sola. También está en <b>Mis pedidos</b>.</p>' +
+        '<h2>¿Me pueden avisar en el celular?</h2><p>Sí: en la página de tu pedido enciende <b>🔔 Avísame en este celular</b> y acepta las notificaciones. Te llega un aviso cuando aceptan tu pedido, cuando sale, cuando llega y si algo no había, aunque cierres la app. Se enciende una sola vez: tus próximos pedidos en este celular también avisan. Con cuenta, lo apagas o enciendes en <b>Cuenta → Avisos en este celular</b>. En iPhone, primero agrega Vitrina Pedidos a la pantalla de inicio (<b>Compartir → Agregar a inicio</b>) y ábrela desde ahí.</p>' +
         '<h2>¿La instalo en mi celular?</h2><p>Sí, sin Play Store: en Android abre el menú ⋮ del navegador y toca <b>Instalar app</b> (o <b>Agregar a la pantalla principal</b>). En iPhone toca <b>Compartir</b> y después <b>Agregar a inicio</b>. Queda como una app con el ícono de Vitrina Pedidos.</p>' +
         '<h2>¿Cómo salgo de la app?</h2><p>Pulsa <b>atrás</b> dos veces seguidas en Inicio, Buscar, Mis pedidos o Cuenta: la primera vez sale el aviso <b>Pulsa atrás otra vez para salir</b>. Dentro de la app, atrás te devuelve a la pantalla de antes y quedas donde estabas en la lista.</p>' +
         '<h2>¿Qué guardan de mí?</h2><p>En <b>Cuenta → Lo que guardamos de ti</b> ves todo lo que guarda tu cuenta: tus datos, tus direcciones, tus pedidos, tus favoritos y los equipos donde la tienes abierta. Toca <b>📄 Guardar en PDF</b> para quedarte con una copia.</p>' +
@@ -1408,6 +1495,7 @@
       '<div id="pts"></div>' +
       '<div class="card menu">' + menuItem('/pedidos#direcciones', '📍', 'Mis direcciones', String((m.addresses || []).length)) +
       menuItem('/pedidos#favoritos', '♡', 'Negocios favoritos', String((m.favorites || []).length)) + menuItem('/pedidos#rnc', '🧾', 'Mi RNC para facturas', gload('rnc', null) ? '✓' : '') +
+      (pushOk() ? menuItem('', '🔔', 'Avisos en este celular', pushBusy ? '…' : pushOn('') ? 'Encendidos' : 'Apagados', 'data-a="pushacct"') : '') +
       menuItem('/pedidos#ayuda', '❓', 'Ayuda: cómo pedir') + menuItem('/pedidos#privacidad', '📜', 'Privacidad y términos') + '</div>' +
       '<div id="editme"></div>' + installCard(true) +
       '<div class="card menu">' + menuItem('', '✏️', 'Mis datos', 'Nombre y teléfono', 'data-a="editme"') + menuItem('/pedidos#mis-datos', '🔒', 'Lo que guardamos de ti', 'Ver') +

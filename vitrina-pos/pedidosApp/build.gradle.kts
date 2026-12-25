@@ -25,8 +25,9 @@ android {
         targetSdk = 35
         // Versión propia, aparte de la de Vitrina POS (AppInfo.kt). El flujo de GitHub la lee de aquí para la entrega
         // "pedidos-v<versión>": súbela solo cuando cambie algo de esta app (no de la página).
-        versionCode = 2
-        versionName = "1.0.1"
+        // 1.0.2: los avisos de "Avísame en este celular" (permiso de notificaciones y su ícono).
+        versionCode = 3
+        versionName = "1.0.2"
     }
     signingConfigs {
         if (ksFile != null && file(ksFile).exists()) create("release") {
