@@ -118,6 +118,12 @@ data class CartLine(
     val wholesale: Int = 0,
     /** Venta al por mayor: el precio de detalle de la línea (sale tachado y da "Ahorra"); 0 si no va por mayor. */
     val retailPrice: Long = 0,
+    /**
+     * Vitrina Pedidos: la nota del cliente para este producto ("Picado en presas, sin pellejo"). Va con la línea del pedido
+     * a domicilio (en el pedido, el papel para preparar y el mensajero); al cobrarlo pasa al detalle de la línea de la venta
+     * (ver [Delivery.withNotes]). Vacía en Vender.
+     */
+    val note: String = "",
 ) {
     /** El precio de detalle de la línea (el de siempre si no va por mayor): con él el carrito junta las líneas del mismo producto. */
     val basePrice: Long get() = if (wholesale > 0 && retailPrice > 0) retailPrice else price

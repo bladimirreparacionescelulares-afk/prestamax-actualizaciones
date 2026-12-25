@@ -31,6 +31,8 @@ fun deliveryPrepTicket(s: AppSettings, d: com.vitrinapos.db.Delivery): Ticket {
     d.lines().forEachIndexed { i, l ->
         val w = i in weigh
         t.left("[ ] ${l.qty.fmtQty()} ${l.name}" + if (w) " (SE PESA)" else "")
+        // Vitrina Pedidos: la nota del cliente para ese producto, en negrita y partida al ancho del papel ("» Picado en presas,").
+        if (l.note.isNotBlank()) Ticket.wrap(l.note.trim(), (t.width - NOTE_INDENT.length).coerceAtLeast(12)).forEach { t.raw(NOTE_INDENT + it, Ticket.Style.Bold) }
         t.pair("     ${if (w) "aprox. " else ""}${l.qty.fmtQty()} x ${Money.plain(l.price)}", (if (w) "~" else "") + Money.plain(Math.round(l.qty * l.price)))
     }
     if (d.fee > 0) t.pair("Envío" + d.zone.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty(), Money.plain(d.fee))
@@ -45,6 +47,9 @@ fun deliveryPrepTicket(s: AppSettings, d: com.vitrinapos.db.Delivery): Ticket {
     t.center("Este papel NO es factura.")
     return t
 }
+
+/** La sangría de la nota de un producto en el papel para preparar ("     » Picado en presas"). */
+private const val NOTE_INDENT = "    » "
 
 /** La forma de pago con su emoji (Mi cuadre y la lista de entregadas). */
 fun methodEmoji(method: String) = when (method) {

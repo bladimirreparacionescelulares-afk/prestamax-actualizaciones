@@ -31,7 +31,7 @@
   var viewSaved = null; // lo que tenía la pantalla al volver a ella (ver "Atrás y quedar donde estabas")
   var mineInfo = null; // fase 3: la cuenta en este negocio (vinculada, puntos, fiao)
   var dirState = sget('dir') || { cat: '', open: false }; // el filtro del directorio (se queda en esta pestaña)
-  var sheet = null; // la hoja del producto abierta: { id, q, other }
+  var sheet = null; // la hoja del producto abierta: { id, q, other, note }
   var KEY = 'vp.' + slug;
   function load(k, d) { try { var v = localStorage.getItem(KEY + '.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
   function save(k, v) { try { localStorage.setItem(KEY + '.' + k, JSON.stringify(v)); } catch (e) { } }
@@ -42,6 +42,8 @@
   function sset(k, v) { try { if (v == null) sessionStorage.removeItem('vp:' + k); else sessionStorage.setItem('vp:' + k, JSON.stringify(v)); } catch (e) { } }
 
   var cart = load('cart', {}); // id -> qty
+  var notes = load('notes', {}); // id -> la nota para la tienda de ese producto ("Picado en presas, sin pellejo")
+  var NOTE_MAX = 120;
   var form = Object.assign({ name: '', phone: '', address: '', reference: '', zone: '', remember: true }, load('form', {}) || {});
   var extra = { ifMissing: 'CAMBIAR', note: '', pay: '', changeFor: '', rnc: false, rncNum: '', rncName: '', lat: null, lng: null, photo: '', photoUrl: '', website: '',
     addr: null, otherAddr: false, saveAddr: true, saveLabel: 'Casa', editWho: false };
@@ -509,21 +511,25 @@
 
   // ---------- Carrito ----------
   function product(id) { if (!shop) return null; for (var i = 0; i < shop.products.length; i++) if (shop.products[i].id == id) return shop.products[i]; return null; }
-  function items() { return Object.keys(cart).filter(function (id) { return cart[id] > 0; }).map(function (id) { return { productId: +id, qty: cart[id] }; }); }
+  function items() { return Object.keys(cart).filter(function (id) { return cart[id] > 0; }).map(function (id) { return { productId: +id, qty: cart[id], note: noteOf(id) }; }); }
+  function noteOf(id) { return String(notes[id] || '').replace(/\s+/g, ' ').trim().slice(0, NOTE_MAX); }
+  function setNote(id, t) { t = String(t || '').replace(/\s+/g, ' ').trim().slice(0, NOTE_MAX); if (t) notes[id] = t; else delete notes[id]; save('notes', notes); }
   function count() { return items().reduce(function (n, i) { var p = product(i.productId); return n + (p && p.weighed ? 1 : Math.round(i.qty)); }, 0); }
   function estimate() { return items().reduce(function (t, i) { var p = product(i.productId); return t + (p ? Math.round(p.price * i.qty) : 0); }, 0); }
   function step(p) { return p.weighed ? 0.5 : 1; }
   function setQty(id, q) {
     var p = product(id); if (!p) return;
     q = Math.max(0, Math.min(p.max, Math.round(q / step(p)) * step(p)));
-    if (q <= 0) delete cart[id]; else cart[id] = q;
+    if (q <= 0) { delete cart[id]; if (notes[id]) { delete notes[id]; save('notes', notes); } } else cart[id] = q;
     save('cart', cart); quote = null;
   }
   function addOne(id) { var p = product(id); if (!p) return; setQty(id, (cart[id] || 0) + (cart[id] ? step(p) : 1)); }
-  function cleanCart() { Object.keys(cart).forEach(function (id) { if (!product(id)) delete cart[id]; }); save('cart', cart); }
+  function cleanCart() { Object.keys(cart).forEach(function (id) { if (!product(id)) { delete cart[id]; delete notes[id]; } }); save('cart', cart); save('notes', notes); }
+  function emptyCart() { cart = {}; notes = {}; save('cart', cart); save('notes', notes); quote = null; }
 
   function getQuote(force) {
-    var key = JSON.stringify([items(), form.zone]);
+    // La nota no cambia el precio: cambiarla no vuelve a calcular el carrito.
+    var key = JSON.stringify([items().map(function (i) { return [i.productId, i.qty]; }), form.zone]);
     if (!force && quote && key === quoteKey) return Promise.resolve(quote);
     return req('POST', '/cotizar', { items: items(), zone: form.zone || '' }).then(function (q) { quote = q; quoteKey = key; return q; });
   }
@@ -700,11 +706,29 @@
     var list = p.weighed ? [2, 4, 6] : [1, 2, 3, 6];
     return list.filter(function (v) { return v <= p.max; });
   }
-  function openSheet(id) {
+  // Las notas rápidas de la hoja según la categoría del producto (carnes, frutas y vegetales, o la de siempre).
+  var NOTE_CHIPS = [
+    [/carne|pollo|res\b|cerdo|chuleta|embutido|pescado|marisco|carnicer/, ['Picado en presas', 'Sin pellejo', 'Bien limpio']],
+    [/fruta|vegetal|verdura|viveres|legumbre|hortaliza|agricola|platano/, ['Maduro', 'Verde']],
+  ];
+  function plainText(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+  function noteChips(p) {
+    var c = plainText((shop.categories.filter(function (x) { return x.id === p.cat; })[0] || {}).name);
+    for (var i = 0; i < NOTE_CHIPS.length; i++) if (NOTE_CHIPS[i][0].test(c)) return NOTE_CHIPS[i][1];
+    return ['Bien empacado'];
+  }
+  /** Una nota rápida se suma a lo escrito: "Picado en presas" + "Sin pellejo" = "Picado en presas, sin pellejo". */
+  function addChip(t, chip) {
+    t = String(t || '').trim();
+    if (plainText(t).indexOf(plainText(chip)) >= 0) return t;
+    return (t ? t.replace(/[\s,.;]+$/, '') + ', ' + chip.charAt(0).toLowerCase() + chip.slice(1) : chip).slice(0, NOTE_MAX);
+  }
+  function openSheet(id, toNote) {
     var p = product(id); if (!p) return;
     var q = cart[id] || (p.weighed ? Math.min(2, p.max) : 1);
-    sheet = { id: p.id, q: q, other: sheetChips(p).indexOf(q) < 0 };
+    sheet = { id: p.id, q: q, other: sheetChips(p).indexOf(q) < 0, note: notes[p.id] || '' };
     renderSheet(); sheetStep();
+    if (toNote) { var n = document.getElementById('snote'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); n.scrollIntoView({ block: 'center' }); } }
   }
   function closeSheet() { sheet = null; var o = document.getElementById('ov'); if (o) o.remove(); }
   function renderSheet() {
@@ -728,8 +752,12 @@
       '<button class="chip' + (sheet.other ? ' on' : '') + '" data-a="sother">Otra</button></div>' +
       (sheet.other ? '<div class="other"><div class="qty"><button data-a="sminus" aria-label="Menos">−</button><span>' + esc(qtyText(q)) + (p.weighed ? ' ' + esc(p.unit) : '') + '</span><button data-a="splus" aria-label="Más">+</button></div>' +
         '<span class="mut sm">' + (p.weighed ? 'De media en media ' + esc(p.unit) : 'Hasta ' + esc(qtyText(p.max))) + '</span></div>' : '') +
+      '<div class="snote"><label for="snote"><b>Nota para la tienda</b> <span class="mut">(opcional)</span></label>' +
+      '<textarea id="snote" rows="2" maxlength="' + NOTE_MAX + '" placeholder="Ej.: ' + esc(noteChips(p)[0].toLowerCase()) + '">' + esc(sheet.note) + '</textarea>' +
+      '<div class="nchips">' + noteChips(p).map(function (c) { return '<button class="chip" data-a="snchip" data-v="' + esc(c) + '">' + esc(c) + '</button>'; }).join('') + '</div></div>' +
       '<button class="btn split" data-a="sadd"><span>' + (inCart ? 'Cambiar en el carrito' : 'Agregar al carrito') + '</span><span>' + (p.weighed ? '≈ ' : '') + esc(whole(amount)) + '</span></button>' +
       (inCart ? '<button class="lnk" style="display:block;margin:8px auto 0" data-a="sdel">Quitar del carrito</button>' : '') + '</div>';
+    var sn = document.getElementById('snote'); if (sn) sn.addEventListener('input', function () { sheet.note = sn.value; });
   }
 
   // ---------- El carrito ----------
@@ -769,8 +797,11 @@
     var sub = l.weighed ? '≈ ' + esc(whole(l.amount)) + ' · se pesa'
       : (l.qty > 1 ? esc(qtyText(l.qty)) + ' × ' + esc(whole(/^(Oferta|Descuento)/.test(l.label || '') ? l.price : l.regular)) : esc(whole(l.amount))) +
         (l.saving > 0 ? ' · <span class="save">ahorras ' + esc(whole(l.saving)) + '</span>' : '');
+    var n = noteOf(l.id);
+    var note = n ? '<button class="cnote" data-a="cnote" data-id="' + l.id + '" aria-label="Cambiar la nota">📝 ' + esc(n) + '</button>'
+      : '<button class="lnk addnote" data-a="cnote" data-id="' + l.id + '">+ Agregar nota</button>';
     return '<div class="crow"><div class="tile" style="background:' + pastel(p.emoji + p.id) + '">' + pimg(p) + '</div><div class="sp" style="min-width:0"><div class="cn">' + name + '</div>' +
-      '<div class="mut sm">' + sub + '</div></div>' + stepper(l.id, cart[l.id] || l.qty) + '</div>';
+      '<div class="mut sm">' + sub + '</div>' + note + '</div>' + stepper(l.id, cart[l.id] || l.qty) + '</div>';
   }
   function renderCart(q) {
     barMode();
@@ -782,7 +813,7 @@
     app.innerHTML = header('Tu carrito', shop.name + ' · ' + arts(n), '') + repeatNote() + miss + '<div class="card list">' + q.lines.map(cartRow).join('') + '</div>' +
       '<div class="card"><div class="ct">Si algo se acabó, ¿qué hacemos?</div><div class="miss3">' +
       [['CAMBIAR', '🔄', 'Uno parecido'], ['LLAMAR', '📞', 'Llámame'], ['QUITAR', '✖️', 'Quítalo']].map(function (o) { return '<button data-a="miss" data-v="' + o[0] + '" class="' + (extra.ifMissing === o[0] ? 'on' : '') + '"><i>' + o[1] + '</i>' + o[2] + '</button>'; }).join('') +
-      '</div><label class="f"><span>Nota para el negocio (opcional)</span><textarea id="note" rows="2" maxlength="300" placeholder="Ej.: el pollo picado en presas, sin piel">' + esc(extra.note) + '</textarea></label></div>' +
+      '</div><label class="f"><span>Nota para el negocio (opcional)</span><textarea id="note" rows="2" maxlength="300" placeholder="Ej.: toca el timbre del segundo piso">' + esc(extra.note) + '</textarea></label></div>' +
       '<div class="card sum">' + zoneSelect() + totals(q) + free + '</div>' + min +
       '<div class="actbar"><button class="btn" data-a="go" data-h="#pagar"' + (q.shortOfMinimum > 0 || !q.lines.length || !shop.open ? ' disabled' : '') + '>' +
       (shop.open ? 'Continuar · ' + esc(whole(q.total)) : esc(shop.openText)) + '</button></div>';
@@ -946,7 +977,7 @@
       if (r.pay) { sset('pago.' + slug, r.code); if (newAddr) cli('POST', '/direcciones', { label: extra.saveLabel, address: form.address, reference: form.reference, zone: form.zone || '', lat: extra.lat, lng: extra.lng }).then(setMe, function () { }); location.href = r.path; return; }
       var mine = load('orders', []).filter(function (o) { return o.code !== r.code; });
       mine.unshift({ code: r.code, number: r.number, at: Date.now() }); save('orders', mine.slice(0, 5));
-      cart = {}; save('cart', cart); quote = null; sset('repetir.' + slug, null);
+      emptyCart(); sset('repetir.' + slug, null);
       if (!form.remember || me) save('form', { remember: form.remember, zone: form.zone });
       var go = function () { busy = false; toTrack(r.path); };
       if (newAddr) cli('POST', '/direcciones', { label: extra.saveLabel, address: form.address, reference: form.reference, zone: form.zone || '', lat: extra.lat, lng: extra.lng })
@@ -988,11 +1019,13 @@
     var actsHtml = acts.length ? '<div class="acts" style="grid-template-columns:repeat(' + acts.length + ',1fr)">' + acts.join('') + '</div>' : '';
     var lines = s.lines.map(function (l) {
       var byUnit = l.unit && l.unit !== 'und';
-      return '<div class="ln"><span>' + esc(qtyText(l.qty)) + (byUnit ? ' ' + esc(l.unit) : ' ×') + ' ' + esc(l.name) + (l.weighed ? ' · se pesa' : '') + '</span><span>' + (l.weighed ? '≈ ' : '') + esc(whole(l.amount)) + '</span></div>';
+      return '<div class="ln"><span>' + esc(qtyText(l.qty)) + (byUnit ? ' ' + esc(l.unit) : ' ×') + ' ' + esc(l.name) + (l.weighed ? ' · se pesa' : '') +
+        (l.note ? '<span class="cnote">📝 ' + esc(l.note) + '</span>' : '') + '</span><span>' + (l.weighed ? '≈ ' : '') + esc(whole(l.amount)) + '</span></div>';
     }).join('') + (s.fee > 0 ? '<div class="ln"><span>Envío' + (s.zone ? ' a ' + esc(s.zone) : '') + '</span><span>' + esc(whole(s.fee)) + '</span></div>' : '');
     var times = s.steps.filter(function (st) { return st.detail; }).map(function (st) { return '<div class="ln"><span>' + esc(st.title) + '</span><span class="mut">' + esc(st.detail) + '</span></div>'; }).join('');
     var payIcon = /Efectivo/.test(s.pay) ? '💵 ' : /Tarjeta|tarjeta/.test(s.pay) ? '💳 ' : /Transferencia/.test(s.pay) ? '🏦 ' : /Fiao/.test(s.pay) ? '📒 ' : '';
-    var summary = '<div class="card osum"><details><summary><b>Tu pedido</b><span class="sp"></span><span class="mut sm">' + arts(s.lines.length) + ' ⌄</span></summary><hr>' + lines +
+    // Con notas, "Tu pedido" sale abierto (para ver lo que se le pidió a la tienda).
+    var summary = '<div class="card osum"><details' + (s.lines.some(function (l) { return l.note; }) ? ' open' : '') + '><summary><b>Tu pedido</b><span class="sp"></span><span class="mut sm">' + arts(s.lines.length) + ' ⌄</span></summary><hr>' + lines +
       (times ? '<hr><div class="tl2">' + times + '</div>' : '') + '</details><hr>' +
       '<div class="ln"><span>Pagas</span><span>' + payIcon + esc(s.pay) + '</span></div>' +
       (s.ifMissing ? '<div class="ln"><span>Si algo se acabó</span><span>' + esc(s.ifMissing) + '</span></div>' : '') +
@@ -1104,7 +1137,7 @@
     status = p; curSym = p.currency || curSym;
     if (p.state === 'pagado') {
       clearInterval(pollTimer);
-      if (sget('pago.' + slug) === p.code) { cart = {}; save('cart', cart); quote = null; sset('pago.' + slug, null); sset('repetir.' + slug, null); }
+      if (sget('pago.' + slug) === p.code) { emptyCart(); sset('pago.' + slug, null); sset('repetir.' + slug, null); }
       var mine = load('orders', []).filter(function (o) { return o.code !== p.code; });
       mine.unshift({ code: p.code, number: p.number, at: Date.now() }); save('orders', mine.slice(0, 5));
     }
@@ -1470,9 +1503,10 @@
     toast('Buscando los precios de hoy…');
     cli('POST', '/repetir', { id: +id }).then(function (r) {
       if (!r.items.length) { toast('Ya no hay nada de ese pedido: ' + r.missing.join(', ')); return; }
-      var c = {}; r.items.forEach(function (i) { c[i.productId] = i.qty; });
+      var c = {}, nn = {}; r.items.forEach(function (i) { c[i.productId] = i.qty; if (i.note) nn[i.productId] = i.note; });
       try {
         localStorage.setItem('vp.' + r.slug + '.cart', JSON.stringify(c));
+        localStorage.setItem('vp.' + r.slug + '.notes', JSON.stringify(nn));
         var f = JSON.parse(localStorage.getItem('vp.' + r.slug + '.form') || '{}') || {};
         if (r.zone) { f.zone = r.zone; localStorage.setItem('vp.' + r.slug + '.form', JSON.stringify(f)); }
       } catch (e) { }
@@ -1645,7 +1679,9 @@
     else if (a === 'sq') { sheet.q = +t.getAttribute('data-v'); sheet.other = false; renderSheet(); }
     else if (a === 'sother') { sheet.other = true; renderSheet(); }
     else if (a === 'sminus' || a === 'splus') { var sp = product(sheet.id); sheet.q = Math.max(step(sp), Math.min(sp.max, sheet.q + (a === 'splus' ? step(sp) : -step(sp)))); renderSheet(); }
-    else if (a === 'sadd') { var had = cart[sheet.id] > 0; setQty(sheet.id, sheet.q); dismissSheet(); after(); toast(had ? 'Listo: cambiado en el carrito' : 'Agregado al carrito'); }
+    else if (a === 'snchip') { var sn = document.getElementById('snote'); if (sn) sheet.note = sn.value; sheet.note = addChip(sheet.note, t.getAttribute('data-v')); renderSheet(); }
+    else if (a === 'sadd') { var had = cart[sheet.id] > 0; var sn2 = document.getElementById('snote'); if (sn2) sheet.note = sn2.value; setQty(sheet.id, sheet.q); setNote(sheet.id, sheet.note); dismissSheet(); after(); toast(had ? 'Listo: cambiado en el carrito' : 'Agregado al carrito'); }
+    else if (a === 'cnote') openSheet(id, true);
     else if (a === 'sdel') { setQty(sheet.id, 0); dismissSheet(); after(); toast('Quitado del carrito'); }
     else if (a === 'tab') pickTab(t.getAttribute('data-t'));
     else if (a === 'go') goUrl(t.getAttribute('data-h'), 'push');

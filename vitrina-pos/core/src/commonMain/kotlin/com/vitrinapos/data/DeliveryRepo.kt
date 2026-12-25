@@ -58,7 +58,8 @@ internal fun Repository.saveDeliveryLocal(op: Op.SaveDelivery, now: Long): Long 
     val acc = if (op.pay == DeliveryPay.PAID) (transferAccount(op.accountId)?.id ?: op.accountId) else null
     val phone = op.phone.trim().ifBlank { client?.phone.orEmpty() }.take(30)
     val by = op.user.ifBlank { userName }
-    val items = Delivery.encodeItems(op.lines)
+    // Vitrina Pedidos: la nota de cada producto, limpia (como la manda la página).
+    val items = Delivery.encodeItems(op.lines.map { if (it.note.isEmpty()) it else it.copy(note = Shop.cleanNote(it.note)) })
     val weigh = Delivery.encodeWeigh(op.weigh)
     if (op.id == null) {
         val number = db.deliveryQueries.nextNumber().executeAsOne()
@@ -173,6 +174,8 @@ internal fun Repository.chargeDeliveryLocal(op: Op.ChargeDelivery, now: Long): L
             op.photo.trim().take(200), null, null, now, now, d.id)
         return 0
     }
+    // Vitrina Pedidos: pidió factura con RNC (crédito fiscal ya elegido al cobrar). Sin la facturación electrónica, nada.
+    val fiscal = Delivery.fiscalFor(op.fiscal, s.fiscalEnabled)
     val pays = when (method) {
         PaymentMethods.CARD, PaymentMethods.TRANSFER -> if (due > 0) listOf(PayPart(method, due, accountId = accountId, ref = ref.take(40))) else emptyList()
         else -> emptyList()
@@ -180,8 +183,8 @@ internal fun Repository.chargeDeliveryLocal(op: Op.ChargeDelivery, now: Long): L
     // La venta: de quien tomó el pedido (sus comisiones), sin pedir la caja abierta ni frenar por existencias (ya salió de la
     // tienda); el límite del fiao ya se revisó arriba.
     val sale = Op.RecordSale(
-        Delivery.saleLines(lines, d.fee, d.zone, s.deliveryFeeTaxable), d.clientId, d.clientName, 0, method, if (method == PaymentMethods.CREDIT) 0 else received,
-        null, Delivery.saleDevice(d.courierId), d.userId, d.userName.ifBlank { op.user.ifBlank { userName } }, now, offline = true, allowNoStock = true, pays = pays,
+        Delivery.saleLines(Delivery.withNotes(lines), d.fee, d.zone, s.deliveryFeeTaxable), d.clientId, d.clientName, 0, method, if (method == PaymentMethods.CREDIT) 0 else received,
+        null, Delivery.saleDevice(d.courierId), d.userId, d.userName.ifBlank { op.user.ifBlank { userName } }, now, fiscal = fiscal, offline = true, allowNoStock = true, pays = pays,
         prepaid = listOfNotNull(app?.paymentId), pointsUsed = app?.points ?: 0, pointsPay = app?.pointsMoney ?: 0,
         // Venta al por mayor (86): el pedido que se tomó por mayor queda como venta por mayor (reportes, ticket, sin puntos).
         wholesale = d.wholesale == 1L, wholesaleBy = if (d.wholesale == 1L) "Pedido a domicilio #${d.number}" else "",
@@ -306,8 +309,8 @@ suspend fun Repository.moveDelivery(id: Long, status: String, courierId: Long? =
 
 /** Devuelve el id de la venta (0 si se guardó sin conexión: la venta se registra al llegar). */
 suspend fun Repository.chargeDelivery(id: Long, method: String, received: Long = 0, cardAuth: String = "", cardLast4: String = "", accountId: Long? = null,
-                                      payRef: String = "", photo: String = ""): Long =
-    deliveryOp(Op.ChargeDelivery(id, method, received, cardAuth, cardLast4, accountId, payRef, photo, me?.id, userName, deviceId, Time.now())).dId()
+                                      payRef: String = "", photo: String = "", fiscal: FiscalChoice? = null): Long =
+    deliveryOp(Op.ChargeDelivery(id, method, received, cardAuth, cardLast4, accountId, payRef, photo, me?.id, userName, deviceId, Time.now(), fiscal)).dId()
 
 suspend fun Repository.returnDelivery(id: Long, reason: String) { deliveryOp(Op.ReturnDelivery(id, reason, me?.id, userName, Time.now())) }
 

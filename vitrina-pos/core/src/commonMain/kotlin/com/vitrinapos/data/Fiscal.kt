@@ -341,6 +341,23 @@ class Fiscal(private val repo: Repository) {
             .filter { it.inEnv(envName) && (it.expiresAt == null || it.expiresAt >= now) }
             .sumOf { b -> b.toNo - maxOf(repo.metaGet(usedKey(b.id))?.toLongOrNull() ?: (b.fromNo - 1), usedInDocs(type, b)) }
 
+    /**
+     * Si se puede facturar con ese tipo ahora: este equipo tiene números libres o queda algo por repartir de un rango
+     * autorizado (vigente y del ambiente actual). Vitrina Pedidos lo usa para elegir solo el crédito fiscal al cobrar.
+     */
+    fun hasNumbers(type: EcfType, now: Long = Time.now()): Boolean {
+        // El E31 (y los demás menos el consumo) lleva la fecha de vencimiento de la secuencia: sin ella no se puede emitir.
+        val needsExpiry = type != EcfType.CONSUMO
+        val free = db.fiscalQueries.blocksFor(repo.deviceId, type.code.toLong()).executeAsList()
+            .filter { it.inEnv(envName) && (it.expiresAt == null || it.expiresAt >= now) && (!needsExpiry || it.expiresAt != null) }
+            .any { b -> b.toNo > maxOf(repo.metaGet(usedKey(b.id))?.toLongOrNull() ?: (b.fromNo - 1), usedInDocs(type, b)) }
+        if (free) return true
+        return db.fiscalQueries.ranges().executeAsList().any { r ->
+            r.type == type.code.toLong() && r.inEnv(envName) && (r.expiresAt == null || r.expiresAt >= now) && (!needsExpiry || r.expiresAt != null) &&
+                (db.fiscalQueries.blocksOfRange(r.id).executeAsList().maxOfOrNull { it.toNo } ?: (r.fromNo - 1)) < r.toNo
+        }
+    }
+
     // ---------------- Emisión ----------------
 
     private fun lineOf(l: CartLine) = EcfLine(l.name, l.code, l.qty, l.price, l.taxable, service = l.service || l.productId == null, rate = l.taxRate)

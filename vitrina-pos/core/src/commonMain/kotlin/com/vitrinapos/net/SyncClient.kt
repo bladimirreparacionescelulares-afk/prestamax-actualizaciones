@@ -278,6 +278,7 @@ class SyncClient(
         if (com.vitrinapos.data.RepairInfo.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_REPAIR_INFO) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.RepairInfo.oldPrincipalText(principalName))
         if (com.vitrinapos.data.RepairNews.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_REPAIR_NEWS) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.RepairNews.oldPrincipalText(principalName))
         if (com.vitrinapos.data.Delivery.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_DELIVERY) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Delivery.oldPrincipalText(principalName))
+        if (com.vitrinapos.data.Delivery.needsNotesPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_LINE_NOTES) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Delivery.oldNotesPrincipalText(principalName))
         if (com.vitrinapos.data.Shop.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SHOP) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Shop.oldPrincipalText(principalName))
         if (com.vitrinapos.data.Shop.needsCustomersPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_CUSTOMERS) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Shop.oldPrincipalText(principalName))
         if (com.vitrinapos.data.Shop.needsShopPayPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SHOP_PAY) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Shop.oldPrincipalText(principalName))
@@ -453,6 +454,8 @@ class SyncClient(
             if (com.vitrinapos.data.RepairNews.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_REPAIR_NEWS) throw KeepInQueue(com.vitrinapos.data.RepairNews.oldPrincipalText(principalName))
             // Lo de los pedidos a domicilio sin conexión espera a que actualicen el principal (uno viejo no lo entiende).
             if (com.vitrinapos.data.Delivery.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_DELIVERY) throw KeepInQueue(com.vitrinapos.data.Delivery.oldPrincipalText(principalName))
+            // Las notas de los productos y la factura con RNC de los pedidos esperan a que actualicen el principal (uno viejo las perdería).
+            if (com.vitrinapos.data.Delivery.needsNotesPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_LINE_NOTES) throw KeepInQueue(com.vitrinapos.data.Delivery.oldNotesPrincipalText(principalName))
             // Lo de Vitrina Pedidos sin conexión espera a que actualicen el principal (uno viejo no lo entiende).
             if (com.vitrinapos.data.Shop.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SHOP) throw KeepInQueue(com.vitrinapos.data.Shop.oldPrincipalText(principalName))
             if (com.vitrinapos.data.Shop.needsCustomersPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_CUSTOMERS) throw KeepInQueue(com.vitrinapos.data.Shop.oldPrincipalText(principalName))

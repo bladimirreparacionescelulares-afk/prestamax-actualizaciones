@@ -1430,6 +1430,11 @@ sealed class Op {
         val id: Long, val method: String, val received: Long = 0, val cardAuth: String = "", val cardLast4: String = "",
         val accountId: Long? = null, val payRef: String = "", val photo: String = "",
         override val userId: Long? = null, override val user: String = "", val deviceId: String = "", val at: Long? = null,
+        /**
+         * Vitrina Pedidos: el comprobante de la venta cuando el cliente pidió factura con RNC (crédito fiscal con su RNC y su
+         * nombre, ya elegido al cobrar). null = consumo, como siempre. Solo vale con la facturación electrónica encendida.
+         */
+        val fiscal: FiscalChoice? = null,
     ) : DeliveryOp()
 
     /** "No lo recibió · devolver a la tienda": vuelve a la tienda con el motivo (no hubo venta: la existencia no se tocó). */

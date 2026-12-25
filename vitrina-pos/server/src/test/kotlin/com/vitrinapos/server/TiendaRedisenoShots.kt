@@ -137,7 +137,7 @@ class TiendaRedisenoShots {
             // Dos pedidos entregados (Anteriores y "Pide otra vez") y uno en camino en el súper (el seguimiento).
             deliver(farmaRepo, order(farmaRepo, "farmacia-central", listOf(ShopItemReq(fp[0], 2.0), ShopItemReq(fp[1], 1.0))).second)
             deliver(colmadoRepo, order(colmadoRepo, "colmado-don-jose", listOf(ShopItemReq(cp[0], 4.0), ShopItemReq(cp[1], 1.0), ShopItemReq(cp[2], 1.0), ShopItemReq(cp[3], 2.0))).second)
-            val (trackCode, trackId) = order(superRepo, "super-la-esquina", listOf(ShopItemReq(sp[1], 1.0), ShopItemReq(sp[3], 3.0), ShopItemReq(sp[5], 4.0), ShopItemReq(sp[0], 1.0)), 200_000)
+            val (trackCode, trackId) = order(superRepo, "super-la-esquina", listOf(ShopItemReq(sp[1], 1.0), ShopItemReq(sp[3], 3.0), ShopItemReq(sp[5], 4.0, "Picado en presas, sin pellejo"), ShopItemReq(sp[0], 1.0)), 200_000)
             val junior = superRepo.applyLocal(Op.SaveUser(null, "Junior Batista", "5678", Roles.COURIER, true)).toString().toLong()
             superRepo.applyLocal(Op.SaveCourier(junior, 0, shareLocation = true))
             superRepo.applyLocal(Op.AcceptShopOrder(trackId, "40-60", "Ana"))
@@ -197,6 +197,9 @@ class TiendaRedisenoShots {
                       // 3 · La hoja del producto.
                       await p.click('.pc:has-text("Pollo entero") .im'); await p.waitForTimeout(400);
                       await p.click('[data-a=sq][data-v="4"]'); await p.waitForTimeout(250);
+                      // La nota para la tienda con las notas rápidas de las carnes.
+                      await p.click('[data-a=snchip][data-v="Picado en presas"]'); await p.waitForTimeout(200);
+                      await p.click('[data-a=snchip][data-v="Sin pellejo"]'); await p.waitForTimeout(250);
                       await shot(p, '3-producto');
                       await p.click('[data-a=sadd]'); await p.waitForTimeout(3000);
                       // 4 · El carrito.
@@ -219,7 +222,10 @@ class TiendaRedisenoShots {
                       // 6 · El seguimiento.
                       await p.goto(base + '/pedidos/t/super-la-esquina/p/' + track); await p.waitForTimeout(1500);
                       await shot(p, '6-seguimiento');
-                      await p.click('.osum summary'); await p.waitForTimeout(300);
+                      await p.evaluate(() => { const d = document.querySelector('.osum details'); if (d) d.open = true; }); await p.waitForTimeout(300);
+                      // "Tu pedido" con la nota de cada producto.
+                      await p.evaluate(() => document.querySelector('.osum').scrollIntoView({ block: 'end' })); await p.waitForTimeout(300);
+                      await shot(p, '6b-seguimiento-tu-pedido');
                       await shot(p, '6-seguimiento-completo', true);
                       // 7 · Mis pedidos.
                       await p.goto(base + '/pedidos#pedidos'); await p.waitForTimeout(1500);

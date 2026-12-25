@@ -57,8 +57,10 @@ const val PROTOCOL_VERSION = 1
  * - 40: Menos cosas que piden internet: lo que se cobró sin internet con saldo a favor o puntos (si al llegar el cliente ya
  *   tenía menos, la venta queda y lo de más queda "por revisar"), la entrega del taller hecha sin internet (con su e-CF
  *   firmado en el equipo) y el recargo de un fiado cobrado sin internet.
+ * - 42: Vitrina Pedidos: la nota de cada producto en las líneas del pedido a domicilio y el comprobante con RNC (crédito
+ *   fiscal) que se elige al cobrarlo.
  */
-const val NET_LEVEL = 40
+const val NET_LEVEL = 42
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -138,6 +140,8 @@ const val NET_LEVEL_RESYNC = 38
 const val NET_LEVEL_FIELD_MERGE = 39
 /** Desde este nivel el principal acepta lo cobrado sin internet con saldo a favor o puntos, la entrega del taller y el recargo de un fiado. */
 const val NET_LEVEL_OFFLINE_MORE = 40
+/** Desde este nivel el principal guarda la nota de cada producto del pedido y la factura con RNC elegida al cobrarlo. */
+const val NET_LEVEL_LINE_NOTES = 42
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

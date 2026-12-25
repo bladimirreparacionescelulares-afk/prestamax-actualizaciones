@@ -106,6 +106,54 @@ class TiendaTest {
             photo = photo, website = website, token = token)
 
     @Test
+    fun notaPorProductoEnElPedido() = testApplication {
+        val c = api()
+        val s = c.business("carnes@esquina.com", "Súper La Esquina", "SUPER")
+        fun id(r: HttpResponse) = kotlinx.coroutines.runBlocking { r.body<ApiResponse>().result.jsonPrimitive.long }
+        fun p(n: String, price: Long, unit: String = "und") = ProductDraft(null, n, "", null, null, price / 2, price, 50.0, 0.0, unit, false, true, null, "")
+        val pollo = id(c.op(s, Op.SaveProduct(p("Pollo entero", 9_500, "lb"), "Dueño")))
+        val res = id(c.op(s, Op.SaveProduct(p("Res para guisar", 26_000), "Dueño")))
+        val arroz = id(c.op(s, Op.SaveProduct(p("Arroz Selecto 10 lb", 59_000), "Dueño")))
+        val settings = mapOf("bookingSlug" to "super-la-esquina", "shopConfig" to Shop.encode(allDay), "modDelivery" to "true", "deliveryFee" to "10000",
+            "deliveryZones" to Delivery.encodeZones(listOf(DeliveryZone("Los Mina", 10_000))))
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(settings)).status)
+        // La página trae la nota de cada producto (la hoja, el carrito y el seguimiento).
+        val js = c.get("/tienda-app/app.js").bodyAsText()
+        for (t in listOf("Nota para la tienda", "(opcional)", "+ Agregar nota", "Picado en presas", "Sin pellejo", "Bien limpio", "Maduro", "Verde", "Bien empacado", "📝 "))
+            assertTrue(t in js, t)
+        // Cotizar devuelve la nota limpia de cada línea.
+        val items = listOf(ShopItemReq(pollo, 4.0, "Picado en presas,\n\tsin pellejo\u0007"), ShopItemReq(res, 2.0, "  En cuadritos  "), ShopItemReq(arroz, 1.0))
+        val q: PubShopQuote = c.postJson("/v1/tienda/super-la-esquina/cotizar", PubShopQuoteReq(items, "Los Mina")).body()
+        assertEquals(listOf("Picado en presas, sin pellejo", "En cuadritos", ""), q.lines.map { it.note })
+        // El pedido: la nota queda en cada línea del pedido (limpia y hasta 120 letras).
+        val tok = Tienda(server).token("super-la-esquina", System.currentTimeMillis() - 10_000)
+        val long = items + ShopItemReq(arroz, 0.0)
+        val r = c.postJson("/v1/tienda/super-la-esquina/pedido", order(long.map { if (it.productId == arroz) it.copy(note = "x".repeat(400)) else it }, "809-555-0142", tok))
+        assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
+        val placed: PubShopPlaced = r.body()
+        val repo = server.tenants.repo(s.biz)
+        val d = repo.db.deliveryQueries.byId(repo.shopOrderByCode(placed.code)!!.deliveryId).executeAsOne()
+        val lines = Delivery.items(d.items)
+        assertEquals("Picado en presas, sin pellejo", lines.single { it.productId == pollo }.note)
+        assertEquals("En cuadritos", lines.single { it.productId == res }.note)
+        assertEquals(Shop.NOTE_MAX, lines.single { it.productId == arroz }.note.length)
+        // Llega a los equipos con el pedido (en sus líneas).
+        val changes: ApiResponse = c.get("/v1/cambios?desde=0") { header("Authorization", "Bearer ${s.token}"); header("X-Usuario", s.user) }.body()
+        assertTrue(changes.changes.any { it.t == "delivery" && it.row!!["items"]?.jsonPrimitive?.content?.contains("En cuadritos") == true })
+        // El seguimiento muestra la nota de cada producto.
+        val st: PubShopOrder = c.get("/v1/tienda/super-la-esquina/p/${placed.code}").body()
+        assertEquals("Picado en presas, sin pellejo", st.lines.single { it.id == pollo }.note)
+        assertEquals("En cuadritos", st.lines.single { it.id == res }.note)
+        // Al cobrarlo, la nota pasa al detalle de la línea de la venta (sin la facturación electrónica, el RNC no cambia nada).
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.WeighDelivery(d.id, mapOf(Delivery.parseWeigh(d.weigh).single() to 4.2))).status)
+        val charged = c.op(s, Op.ChargeDelivery(d.id, PaymentMethods.CASH, 0, fiscal = com.vitrinapos.data.FiscalChoice(31, "131456782", "Colmado Méndez SRL")))
+        assertEquals(HttpStatusCode.OK, charged.status, charged.bodyAsText())
+        val sale = repo.db.deliveryQueries.byId(d.id).executeAsOne().saleId!!
+        assertEquals("En cuadritos", repo.db.saleQueries.itemsBySale(sale).executeAsList().single { it.productId == res }.detail)
+        assertTrue(repo.db.fiscalQueries.docBySale(sale).executeAsList().isEmpty())
+    }
+
+    @Test
     fun paginaCarritoPedidoYSeguimiento() = testApplication {
         val c = api()
         val s = c.business("super@esquina.com", "Súper La Esquina", "SUPER")

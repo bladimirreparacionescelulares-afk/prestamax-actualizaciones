@@ -81,6 +81,8 @@ import javax.crypto.spec.SecretKeySpec
 @Serializable data class PubShopLine(
     val id: Long, val name: String, val qty: Double, val unit: String, val weighed: Boolean, val price: Long, val regular: Long, val amount: Long,
     val saving: Long, val label: String,
+    /** La nota del cliente para la tienda ("Picado en presas, sin pellejo"; vacía = sin nota). */
+    val note: String = "",
 )
 @Serializable data class PubShopQuote(
     val lines: List<PubShopLine>, val products: Long, val savings: Long, val fee: Long, val freeShipping: Boolean, val taxAdded: Long, val total: Long,
@@ -295,7 +297,7 @@ class Tienda(private val s: VitrinaServer) {
                 (q.fee to false), 0, Time.now()) else 0
         val cardNote = com.vitrinapos.data.ShopPay.cardNowProblem(b.cfg, b.settings, q.approx)
         return PubShopQuote(
-            q.lines.map { PubShopLine(it.productId, it.name, it.qty, it.unit, it.weighed, it.price, it.regular, it.amount, it.saving, it.label) },
+            q.lines.map { PubShopLine(it.productId, it.name, it.qty, it.unit, it.weighed, it.price, it.regular, it.amount, it.saving, it.label, it.note) },
             q.products, q.savings, q.fee, q.freeShipping, q.taxAdded, q.total, q.approx, q.missing, q.shortOfMinimum, Shop.eta(b.cfg, z), z,
             earn, cardNote == null, cardNote.orEmpty(),
         )
@@ -354,7 +356,9 @@ class Tienda(private val s: VitrinaServer) {
             com.vitrinapos.data.ShopPay.pointsToUse(lc, b.repo.shopPointsAvailable(client.id), total).takeIf { it > 0 }
                 ?: throw ApiError(HttpStatusCode.UnprocessableEntity, "Todavía no tienes puntos suficientes para usar (desde ${com.vitrinapos.data.Loyalty.fmt(lc.minRedeem)})")
         } else 0L
-        val op = Op.PlaceShopOrder(code, r.items.take(80), r.name, r.phone, r.address, r.reference, map, r.zone, r.pay, r.changeFor, r.ifMissing, r.note,
+        // La nota de cada producto llega limpia (sin saltos ni caracteres de control, hasta 120 letras).
+        val items = r.items.take(80).map { if (it.note.isEmpty()) it else it.copy(note = Shop.cleanNote(it.note)) }
+        val op = Op.PlaceShopOrder(code, items, r.name, r.phone, r.address, r.reference, map, r.zone, r.pay, r.changeFor, r.ifMissing, r.note,
             r.rnc, r.rncName, photo, customerId = me?.id, verified = me?.verified == true, clientId = client?.id, points = points)
         // "Tarjeta ahora": el pedido espera el pago (no llega al negocio hasta que el banco apruebe).
         if (r.pay == Shop.PAY_CARD_NOW) return pagos.start(b, op, me)
@@ -414,7 +418,8 @@ class Tienda(private val s: VitrinaServer) {
         val change = if (d.pay == com.vitrinapos.data.DeliveryPay.CASH) Delivery.changeToCarry(d.changeFor, d.total).takeIf { it > 0 }?.let { "Lleva tu cambio de ${Money.whole(d.changeFor, sym)}" } else null
         val outLines = lines.mapIndexed { i, l ->
             val amount = Math.round(l.qty * l.price)
-            PubShopLine(l.productId ?: 0, l.name, l.qty, l.productId?.let { products[it]?.unit }.orEmpty(), i in pending, l.price, maxOf(l.listPrice, l.price), amount, l.offerSaving, "")
+            PubShopLine(l.productId ?: 0, l.name, l.qty, l.productId?.let { products[it]?.unit }.orEmpty(), i in pending, l.price, maxOf(l.listPrice, l.price), amount, l.offerSaving, "",
+                Shop.cleanNote(l.note))
         }
         return PubShopOrder(
             o.code, d.number, st.bookingSlug, b.name, whatsappNumber(st.phone, st.whatsappCountry) ?: "", sym, d.status, emoji, title, sub, Shop.firstName(d.clientName),

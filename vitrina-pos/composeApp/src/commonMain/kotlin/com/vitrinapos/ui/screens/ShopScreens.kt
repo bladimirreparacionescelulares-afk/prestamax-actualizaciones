@@ -555,7 +555,10 @@ fun ShopOrderBody(d: com.vitrinapos.db.Delivery, dialog: Boolean, onClose: () ->
                     else -> ""
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
-                    Text("${l.qty.fmtQty()} × ${l.name}$tag", fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text("${l.qty.fmtQty()} × ${l.name}$tag", fontSize = 16.sp)
+                        LineNoteChip(l.note)
+                    }
                     Text((if (i in weigh) "~" else "") + Money.plain(Math.round(l.qty * l.price)), fontSize = 16.sp)
                 }
                 HorizontalDivider(color = ex.line)
@@ -583,7 +586,8 @@ fun ShopOrderBody(d: com.vitrinapos.db.Delivery, dialog: Boolean, onClose: () ->
         ShopLinkBox(d, o)
         if (o != null && o.rnc.isNotBlank()) ShopField("Factura con RNC (crédito fiscal)", Modifier.fillMaxWidth()) {
             Text("${o.rnc}${o.rncName.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}", fontSize = 17.sp)
-            Text("Al cobrarlo, elige este cliente con su RNC para el comprobante fiscal.", fontSize = 12.sp, color = ex.muted)
+            Text(if (app.settings.fiscalEnabled) "Al cobrarlo, el crédito fiscal con este RNC ya sale elegido." else "La facturación electrónica no está encendida: la factura con RNC se hace aparte.",
+                fontSize = 12.sp, color = ex.muted)
         }
         if (o != null && o.payPhoto.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
             var viewing by remember { mutableStateOf(false) }

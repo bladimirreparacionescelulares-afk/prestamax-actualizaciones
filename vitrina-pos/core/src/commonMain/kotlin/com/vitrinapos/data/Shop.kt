@@ -71,9 +71,12 @@ data class ShopConfig(
     val featuredText: String = "",
 )
 
-/** Lo que pide el cliente de un producto (la cantidad; lo que se pesa, en su unidad: "4" lb). */
+/**
+ * Lo que pide el cliente de un producto (la cantidad; lo que se pesa, en su unidad: "4" lb) y su nota para la tienda
+ * ("Picado en presas, sin pellejo"; vacía = sin nota). La nota se limpia con [Shop.cleanNote].
+ */
 @Serializable
-data class ShopItemReq(val productId: Long, val qty: Double)
+data class ShopItemReq(val productId: Long, val qty: Double, val note: String = "")
 
 /** Una línea del carrito ya calculada (lo que ve el cliente). */
 @Serializable
@@ -85,6 +88,8 @@ data class ShopQuoteLine(
     val amount: Long, val regularAmount: Long, val saving: Long,
     /** "Oferta · ahorras RD$65", "Lleva 3, paga 2 · −RD$45" (vacío = sin rebaja). */
     val label: String = "",
+    /** La nota del cliente para la tienda (ya limpia). */
+    val note: String = "",
 )
 
 /** El carrito calculado como lo cobraría la tienda. */
@@ -313,9 +318,16 @@ object Shop {
         val c = config(s)
         val sym = s.currencySymbol
         val missing = ArrayList<String>()
-        // Un producto una sola vez (si viene repetido, se suma).
+        // Un producto una sola vez (si viene repetido, se suma y sus notas se juntan).
         val merged = LinkedHashMap<Long, Double>()
-        items.forEach { i -> if (i.qty > 0 && !i.qty.isNaN()) merged[i.productId] = (merged[i.productId] ?: 0.0) + i.qty }
+        val notes = HashMap<Long, String>()
+        items.forEach { i ->
+            if (i.qty > 0 && !i.qty.isNaN()) {
+                merged[i.productId] = (merged[i.productId] ?: 0.0) + i.qty
+                val n = cleanNote(i.note)
+                if (n.isNotEmpty()) notes[i.productId] = cleanNote(listOfNotNull(notes[i.productId], n).distinct().joinToString(", "))
+            }
+        }
         val cart = ArrayList<CartLine>()
         val weighedIds = HashSet<Long>()
         for ((id, q0) in merged) {
@@ -329,7 +341,10 @@ object Shop {
             cart += CartLine.of(p, if (w) q + NUDGE else q, now = now)
         }
         val r = Promotions.apply(cart.mapIndexed { i, l -> Promotions.itemOf(i, l, l.productId?.let(products::get)) }, promos, now)
-        val sale = Promotions.saleLines(cart, r).map { if (it.productId in weighedIds) it.copy(qty = Math.round((it.qty - NUDGE) * 1000) / 1000.0) else it }
+        val sale0 = Promotions.saleLines(cart, r).map { if (it.productId in weighedIds) it.copy(qty = Math.round((it.qty - NUDGE) * 1000) / 1000.0) else it }
+        // La nota va en la primera línea de cada producto (si la promoción lo partió en dos, no se repite en el papel).
+        val noted = HashSet<Long>()
+        val sale = sale0.map { l -> val n = l.productId?.let(notes::get); if (n != null && noted.add(l.productId)) l.copy(note = n) else l }
         val weigh = sale.indices.filter { sale[it].productId in weighedIds }
         // Lo que ve el cliente: una línea por producto (las partes de una misma línea se juntan).
         val lines = cart.map { base ->
@@ -348,7 +363,8 @@ object Shop {
                 Offers.discountActive(p, now) -> "Descuento ${p.discountPct} % · ahorras ${Money.whole(saving, sym)}"
                 else -> "Oferta · ahorras ${Money.whole(saving, sym)}"
             }
-            ShopQuoteLine(pid, p.fullName, qty, p.unit, pid in weighedIds, if (qty > 0) Math.round(amount / qty) else base.price, regular, amount, regularAmount, saving, label)
+            ShopQuoteLine(pid, p.fullName, qty, p.unit, pid in weighedIds, if (qty > 0) Math.round(amount / qty) else base.price, regular, amount, regularAmount, saving, label,
+                notes[pid].orEmpty())
         }
         val products0 = lines.sumOf { it.regularAmount }
         val savings = lines.sumOf { it.saving }
@@ -359,6 +375,20 @@ object Shop {
         val taxAdded = (total - net - fee).coerceAtLeast(0)
         return ShopQuote(lines, sale, weigh, products0, savings, fee, free, taxAdded, total, weigh.isNotEmpty(), missing,
             if (c.minimum > 0 && net < c.minimum) c.minimum - net else 0)
+    }
+
+    // ---------------- La nota de cada producto ----------------
+
+    /** Lo largo de la nota de un producto ("Picado en presas, sin pellejo"). */
+    const val NOTE_MAX = 120
+
+    /**
+     * La nota del cliente para un producto, limpia: sin saltos de línea ni caracteres de control (ni invisibles), sin
+     * espacios de más y hasta [NOTE_MAX] letras. Lo que pase de ahí se corta.
+     */
+    fun cleanNote(text: String): String {
+        val t = text.replace(Regex("[\\p{Cc}\\u2028\\u2029]+"), " ").replace(Regex("[\\p{Cf}&&[^\\u200D]]+"), "").replace(Regex("\\s{2,}"), " ").trim().take(NOTE_MAX)
+        return (if (t.isNotEmpty() && t.last().isHighSurrogate()) t.dropLast(1) else t).trim()
     }
 
     // ---------------- Teléfonos y reglas contra abusos ----------------

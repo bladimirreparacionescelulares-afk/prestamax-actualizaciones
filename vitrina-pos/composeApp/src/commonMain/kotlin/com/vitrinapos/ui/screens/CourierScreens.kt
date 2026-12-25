@@ -74,6 +74,7 @@ import com.vitrinapos.data.lines
 import com.vitrinapos.data.moveDelivery
 import com.vitrinapos.data.returnDelivery
 import com.vitrinapos.data.sendDeliveryLocation
+import com.vitrinapos.data.shopOrderOf
 import com.vitrinapos.data.toWeigh
 import com.vitrinapos.data.whatsappNumber
 import com.vitrinapos.platform.PlatformBackHandler
@@ -325,6 +326,15 @@ fun ChargePanel(d: com.vitrinapos.db.Delivery, courier: CourierRules?, onDone: (
     val client = d.clientId?.let { id -> app.repo.clients.collectAsState().value.firstOrNull { it.id == id } }
     val owed = remember(d.clientId) { d.clientId?.let { app.repo.db.saleQueries.balanceOfClient(it).executeAsOne() } ?: 0L }
     val problem = Delivery.chargeProblem(method, due, received ?: 0, courier, client?.id, client?.name ?: d.clientName, client?.creditLimit ?: 0, owed, sym)
+    // Vitrina Pedidos: pidió factura con RNC. El crédito fiscal (E31) con su RNC y su nombre ya sale elegido (se puede cambiar).
+    val askedRnc = remember(d.id) { if (d.origin == com.vitrinapos.data.DeliveryOrigin.APP) app.repo.shopOrderOf(d.id)?.takeIf { it.rnc.isNotBlank() } else null }
+    val fiscalOn = app.settings.fiscalEnabled
+    val hasE31 = remember(d.id, fiscalOn) { fiscalOn && askedRnc != null && runCatching { app.repo.fiscal.hasNumbers(com.vitrinapos.fiscal.EcfType.CREDITO_FISCAL) }.getOrDefault(false) }
+    var rncNum by remember(d.id) { mutableStateOf(askedRnc?.rnc.orEmpty()) }
+    val rncName = askedRnc?.rncName?.ifBlank { null } ?: d.clientName
+    var consumo by remember(d.id) { mutableStateOf(false) }
+    val rnc = askedRnc?.let { Delivery.rncPlan(rncNum, rncName, fiscalOn, hasE31) }
+    val fiscal = rnc?.takeIf { it.credit && !consumo }?.let { com.vitrinapos.data.FiscalChoice(com.vitrinapos.fiscal.EcfType.CREDITO_FISCAL.code, it.rnc, it.name) }
     val picker = rememberImagePicker { temp ->
         if (temp == null) return@rememberImagePicker
         scope.launch { runCatching { app.repo.importImage(temp, "t") }.onSuccess { photo = it.orEmpty(); if (it != null) app.toast("Foto del comprobante guardada") }; temp.delete() }
@@ -346,10 +356,16 @@ fun ChargePanel(d: com.vitrinapos.db.Delivery, courier: CourierRules?, onDone: (
             Text(if (showItems) "Ocultar artículos ‹" else "Ver artículos ›", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
                 modifier = Modifier.fillMaxWidth().clickable { showItems = !showItems }.padding(4.dp), textAlign = TextAlign.Center)
             if (showItems) {
-                d.lines().forEach { l -> Row { Text("${l.qty.fmtQty()}  ${l.name}", modifier = Modifier.weight(1f), fontSize = 14.sp); Text(Money.plain(Math.round(l.qty * l.price)), fontSize = 14.sp) } }
+                d.lines().forEach { l ->
+                    Row {
+                        Column(Modifier.weight(1f)) { Text("${l.qty.fmtQty()}  ${l.name}", fontSize = 14.sp); LineNoteChip(l.note, fontSize = 12.sp) }
+                        Text(Money.plain(Math.round(l.qty * l.price)), fontSize = 14.sp)
+                    }
+                }
                 if (d.fee > 0) Row { Text("Envío", modifier = Modifier.weight(1f), fontSize = 14.sp); Text(Money.plain(d.fee), fontSize = 14.sp) }
             }
         }
+        if (rnc != null) RncChargeBanner(rnc, consumo, rncNum, fixable = fiscalOn && hasE31 && !com.vitrinapos.fiscal.TaxId.check(askedRnc!!.rnc).valid, onRnc = { rncNum = it.filter(Char::isDigit).take(11) }, onConsumo = { consumo = it })
         AppCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)) {
             Text("¿Cómo pagó?", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Spacer(Modifier.height(10.dp))
@@ -419,7 +435,7 @@ fun ChargePanel(d: com.vitrinapos.db.Delivery, courier: CourierRules?, onDone: (
                 scope.launch {
                     runCatching {
                         app.repo.chargeDelivery(d.id, when { d.pay == DeliveryPay.PAID -> PaymentMethods.TRANSFER; d.pay == DeliveryPay.ONLINE -> PaymentMethods.CARD; paid -> PaymentMethods.CASH; else -> method },
-                            if (method == PaymentMethods.CASH && !paid) received ?: due else 0, auth, last4, accountId, ref, photo)
+                            if (method == PaymentMethods.CASH && !paid) received ?: due else 0, auth, last4, accountId, ref, photo, fiscal)
                     }.onSuccess { app.toast("Pedido #${d.number} entregado y cobrado"); onDone() }.onFailure { app.toast(cloudError(it)) }
                     busy = false
                 }
@@ -434,6 +450,44 @@ fun ChargePanel(d: com.vitrinapos.db.Delivery, courier: CourierRules?, onDone: (
         back = false
         scope.launch {
             runCatching { app.repo.returnDelivery(d.id, reason) }.onSuccess { app.toast("Pedido #${d.number}: vuelve a la tienda"); onDone() }.onFailure { app.toast(cloudError(it)) }
+        }
+    }
+}
+
+/**
+ * Vitrina Pedidos: el cartel azul de "Pidió factura con RNC" al cobrar (maqueta D): el nombre y el RNC que puso el cliente y
+ * el comprobante que queda elegido (crédito fiscal E31, o consumo si no se puede, con el porqué). Se puede cambiar a consumo
+ * y corregir un RNC que no es válido.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RncChargeBanner(plan: Delivery.RncPlan, consumo: Boolean, rncNum: String, fixable: Boolean, onRnc: (String) -> Unit, onConsumo: (Boolean) -> Unit) {
+    val (fg, bg) = com.vitrinapos.ui.components.infoColors()
+    val state = plan.state
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(bg).padding(horizontal = 16.dp, vertical = 12.dp).testTag("cobrar-rnc")) {
+        Text("🧾", fontSize = 20.sp, modifier = Modifier.padding(end = 10.dp, top = 2.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Pidió factura con RNC", color = fg, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text(plan.who, color = fg, fontSize = 14.sp)
+            val line = Delivery.rncText(state, consumo)
+            if (state == Delivery.RncState.READY) Text(buildAnnotatedString {
+                val bold = if (consumo) "Consumo (E32)" else "Crédito fiscal (E31)"
+                val i = line.indexOf(bold)
+                if (i < 0) append(line) else {
+                    append(line.substring(0, i)); withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(bold) }; append(line.substring(i + bold.length))
+                }
+            }, color = fg, fontSize = 14.sp, modifier = Modifier.testTag("cobrar-rnc-comprobante"))
+            else Text(line, color = if (state == Delivery.RncState.NO_FISCAL) fg else AppTheme.extra.warn, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.testTag("cobrar-rnc-comprobante"))
+            if (state == Delivery.RncState.READY) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                FlatFilterChip(!consumo, { onConsumo(false) }, { Text("Crédito fiscal") }, modifier = Modifier.testTag("rnc-credito"))
+                FlatFilterChip(consumo, { onConsumo(true) }, { Text("Consumo") }, modifier = Modifier.testTag("rnc-consumo"))
+            }
+            if (fixable) {
+                val chk = com.vitrinapos.fiscal.TaxId.check(rncNum)
+                TextInput(rncNum, onRnc, "RNC o cédula del cliente", Modifier.fillMaxWidth().padding(top = 6.dp).testTag("rnc-corregir"), keyboard = KeyboardType.Number,
+                    error = if (!chk.valid) chk.message.ifBlank { "Escribe el RNC (9 números) o la cédula (11)" } else null)
+            }
         }
     }
 }

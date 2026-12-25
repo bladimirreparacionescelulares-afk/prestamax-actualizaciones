@@ -115,7 +115,9 @@ object DeliveryPreview {
     var couriers = false
     var chargeId: Long? = null
     var courierTab: Int = 0
-    fun reset() { detailId = null; tab = null; couriers = false; chargeId = null; courierTab = 0 }
+    /** "Llegó · cobrar aquí" ya abierto en el detalle de ese pedido (la tienda). */
+    var chargeHere: Long? = null
+    fun reset() { detailId = null; tab = null; couriers = false; chargeId = null; courierTab = 0; chargeHere = null }
 }
 
 /** Los pedidos de la tienda, al día con cada cambio (de este equipo o de otro). */
@@ -398,6 +400,15 @@ fun DeliveryDetailScreen(id: Long) {
     }
 }
 
+/** Vitrina Pedidos: la nota del cliente para un producto ("📝 Picado en presas, sin pellejo"), en amarillo debajo del producto. */
+@Composable
+internal fun LineNoteChip(note: String, modifier: Modifier = Modifier, fontSize: androidx.compose.ui.unit.TextUnit = 14.sp) {
+    if (note.isBlank()) return
+    val ex = AppTheme.extra
+    Text("📝 $note", modifier.padding(top = 4.dp).clip(RoundedCornerShape(8.dp)).background(ex.warnSoft).padding(horizontal = 8.dp, vertical = 3.dp).testTag("nota-producto"),
+        color = ex.warn, fontWeight = FontWeight.Bold, fontSize = fontSize)
+}
+
 /** Un campo de solo lectura con su título chiquito ("Dirección", "Paga", "Mensajero"). */
 @Composable
 private fun Field(label: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
@@ -426,7 +437,7 @@ fun DeliveryDetailBody(d: com.vitrinapos.db.Delivery, dialog: Boolean, onClose: 
     var pickCourier by remember { mutableStateOf(false) }
     var weighing by remember { mutableStateOf<Int?>(null) }
     var voiding by remember { mutableStateOf(false) }
-    var charging by remember { mutableStateOf(false) }
+    var charging by remember { mutableStateOf(DeliveryPreview.chargeHere == d.id && d.status == DeliveryStatus.OUT) }
     var busy by remember { mutableStateOf(false) }
     fun act(block: suspend () -> Unit) = scope.launch { busy = true; runCatching { block() }.onFailure { app.toast(cloudError(it)) }; busy = false }
     /** "🛵 Salió · avisar al cliente": sale con el mensajero y se abre el WhatsApp del cliente con el mensaje. */
@@ -457,10 +468,13 @@ fun DeliveryDetailBody(d: com.vitrinapos.db.Delivery, dialog: Boolean, onClose: 
             lines.forEachIndexed { i, l ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(l.qty.fmtQty(), fontWeight = FontWeight.Bold, color = ex.muted, modifier = Modifier.width(50.dp), fontSize = 16.sp)
-                    Text(buildAnnotatedString {
-                        append(l.name)
-                        if (i in weigh) withStyle(SpanStyle(color = ex.muted, fontSize = 14.sp)) { append(" · se pesa al preparar") }
-                    }, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text(buildAnnotatedString {
+                            append(l.name)
+                            if (i in weigh) withStyle(SpanStyle(color = ex.muted, fontSize = 14.sp)) { append(" · se pesa al preparar") }
+                        }, fontSize = 16.sp)
+                        LineNoteChip(l.note)
+                    }
                     if (i in weigh && canSell && DeliveryStatus.editable(d.status)) TextButton(onClick = { weighing = i }, modifier = Modifier.testTag("pesar-$i")) { Text("Pesar") }
                     Text((if (i in weigh) "~" else "") + Money.plain(Math.round(l.qty * l.price)), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
@@ -828,6 +842,7 @@ fun DeliveryFormScreen(id: Long?) {
                         Column(Modifier.weight(1f)) {
                             Text(l.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             if (i in weigh) Text("se pesa al preparar · aprox.", fontSize = 12.sp, color = ex.muted)
+                            LineNoteChip(l.note, fontSize = 12.sp)
                             WholesaleLineTag(app, l, wholesale.on)
                         }
                         Text((if (i in weigh) "~" else "") + Money.plain(Math.round(l.qty * l.price)), fontWeight = FontWeight.Bold)

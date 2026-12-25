@@ -155,6 +155,17 @@ object Delivery {
     fun saleLines(lines: List<CartLine>, fee: Long, zone: String, feeTaxable: Boolean): List<CartLine> =
         if (fee > 0) lines + feeLine(fee, zone, feeTaxable) else lines
 
+    /**
+     * Vitrina Pedidos: al registrar la venta del pedido, la nota de cada producto ("Picado en presas") pasa al detalle de la
+     * línea de la venta (sale debajo del producto en el ticket y en la venta; el e-CF lleva solo el nombre del producto). Una
+     * línea que ya trae detalle lo conserva y le suma la nota.
+     */
+    fun withNotes(lines: List<CartLine>): List<CartLine> = lines.map { l ->
+        val n = Shop.cleanNote(l.note)
+        if (n.isEmpty()) l.copy(note = "")
+        else l.copy(detail = SaleDetail.clean(listOf(l.detail.trim(), n).filter { it.isNotEmpty() }.joinToString(" · ")), note = "")
+    }
+
     /** Lo que se cobra (productos + envío) con el ITBIS del negocio. */
     fun total(lines: List<CartLine>, fee: Long, zone: String, s: AppSettings): Long =
         Totals.compute(saleLines(lines, fee, zone, s.deliveryFeeTaxable).map { it.input }, 0, s.taxRate, s.pricesIncludeTax).total
@@ -347,6 +358,69 @@ object Delivery {
 
     /** Lo de los pedidos a domicilio: el principal de la red del local debe entenderlo. */
     fun needsNewPrincipal(op: Op): Boolean = op is Op.DeliveryOp
+
+    /**
+     * Vitrina Pedidos (red del local nivel 42): las notas de los productos dentro del pedido y la factura con RNC elegida al
+     * cobrar. Un principal de antes las perdería (las líneas sin la nota, la venta con consumo).
+     */
+    fun needsNotesPrincipal(op: Op): Boolean = (op is Op.SaveDelivery && op.lines.any { it.note.isNotBlank() }) || (op is Op.ChargeDelivery && op.fiscal != null)
+
+    fun oldNotesPrincipalText(name: String) =
+        "El equipo principal ($name) tiene una versión vieja: actualízalo para las notas de los productos y la factura con RNC de los pedidos"
+
+    // ---------------- Vitrina Pedidos: la factura con RNC al cobrar ----------------
+
+    /** Cómo queda el comprobante de un pedido que pidió factura con RNC (lo que dice el cartel azul de Cobrar). */
+    enum class RncState { READY, NO_NUMBERS, BAD_RNC, NO_FISCAL }
+
+    /**
+     * El comprobante que se elige solo al cobrar un pedido con "factura con RNC": crédito fiscal (E31) con su RNC y su nombre
+     * si la facturación electrónica está encendida, el RNC es válido (como en Cobrar) y quedan números E31; si no, consumo.
+     */
+    data class RncPlan(val rnc: String, val name: String, val state: RncState) {
+        /** Crédito fiscal ya elegido. */
+        val credit: Boolean get() = state == RncState.READY
+        /** "Colmado Méndez SRL · RNC 131-45678-2". */
+        val who: String get() = listOf(name.trim(), "RNC " + com.vitrinapos.fiscal.TaxId.format(rnc)).filter { it.isNotBlank() }.joinToString(" · ")
+    }
+
+    fun rncPlan(rnc: String, name: String, fiscalEnabled: Boolean, hasCreditNumbers: Boolean): RncPlan {
+        val d = com.vitrinapos.fiscal.TaxId.digits(rnc)
+        val state = when {
+            !fiscalEnabled -> RncState.NO_FISCAL
+            !com.vitrinapos.fiscal.TaxId.check(d).valid -> RncState.BAD_RNC
+            !hasCreditNumbers -> RncState.NO_NUMBERS
+            else -> RncState.READY
+        }
+        return RncPlan(d, name.trim().take(120), state)
+    }
+
+    /** La línea del comprobante en el cartel azul. */
+    fun rncText(state: RncState, consumo: Boolean = false): String = when {
+        state == RncState.NO_FISCAL -> "La facturación electrónica no está encendida: si le das la factura con RNC, hazla aparte."
+        state == RncState.NO_NUMBERS -> "No tienes comprobantes de crédito fiscal disponibles: se cobra con consumo"
+        state == RncState.BAD_RNC -> "El RNC no es válido: corrígelo para el crédito fiscal o se cobra con consumo"
+        consumo -> "Comprobante: Consumo (E32) — lo cambiaste. Puedes volver al crédito fiscal."
+        else -> "Comprobante: Crédito fiscal (E31) — ya elegido. Puedes cambiarlo."
+    }
+
+    /**
+     * El comprobante que llega con "Entregado y cobrado" (dentro de la transacción): solo con la facturación electrónica,
+     * crédito fiscal con un RNC o cédula válida y un nombre; consumo sin datos. Lo demás no se acepta.
+     */
+    fun fiscalFor(choice: FiscalChoice?, fiscalEnabled: Boolean): FiscalChoice? {
+        if (choice == null || !fiscalEnabled) return null
+        return when (choice.type) {
+            com.vitrinapos.fiscal.EcfType.CREDITO_FISCAL.code -> {
+                val chk = com.vitrinapos.fiscal.TaxId.check(choice.rnc)
+                if (!chk.valid) throw RuleException(chk.message.ifBlank { "Escribe el RNC del cliente para el crédito fiscal" })
+                val name = choice.name.trim().take(120).ifBlank { throw RuleException("Escribe la razón social o el nombre del cliente para el crédito fiscal") }
+                FiscalChoice(choice.type, chk.digits, name)
+            }
+            com.vitrinapos.fiscal.EcfType.CONSUMO.code -> null
+            else -> throw RuleException("Elige crédito fiscal o consumo")
+        }
+    }
 
     fun oldPrincipalText(name: String) = "El equipo principal ($name) tiene una versión vieja: actualízalo para usar los pedidos a domicilio"
 
