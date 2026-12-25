@@ -100,3 +100,35 @@ SELECT * FROM promoUse WHERE saleId = ? ORDER BY id;
 -- Para que las pantallas se actualicen al cambiar algo (la cantidad y la última hora).
 version:
 SELECT (SELECT COUNT(*) + COALESCE(MAX(updatedAt), 0) FROM promo) + (SELECT COUNT(*) + COALESCE(MAX(id), 0) FROM promoUse);
+
+-- ---------- Reportes → Promociones: lo que rebajaron (por la fecha de la venta; sin las anuladas) ----------
+
+-- Todas, también las borradas (el reporte dice el nombre de las que ya se usaron).
+selectEvery:
+SELECT * FROM promo;
+
+reportUses:
+SELECT u.promoId, u.saleId, u.amount FROM promoUse u JOIN sale s ON s.id = u.saleId
+WHERE s.status = 'OK' AND s.createdAt >= ? AND s.createdAt < ? ORDER BY u.id;
+
+reportSales:
+SELECT s.id, s.number, s.createdAt, s.branchId, s.total, s.tax, s.costTotal, s.giftPaid, s.clientName FROM sale s
+WHERE s.status = 'OK' AND s.createdAt >= ? AND s.createdAt < ? AND s.id IN (SELECT saleId FROM promoUse);
+
+-- Lo cobrado en las líneas con promoción de cada venta.
+reportPromoItems:
+SELECT i.saleId, CAST(COALESCE(SUM(ROUND(i.qty * i.price)), 0) AS INTEGER) AS amount FROM saleItem i JOIN sale s ON s.id = i.saleId
+WHERE i.promo != '' AND s.status = 'OK' AND s.createdAt >= ? AND s.createdAt < ? GROUP BY i.saleId;
+
+-- Lo devuelto de cada venta (de cuando sea).
+reportReturns:
+SELECT r.saleId, CAST(COALESCE(SUM(r.total), 0) AS INTEGER) AS total, CAST(COALESCE(SUM(r.tax), 0) AS INTEGER) AS tax,
+  CAST(COALESCE(SUM(r.cost), 0) AS INTEGER) AS cost
+FROM saleReturn r JOIN sale s ON s.id = r.saleId
+WHERE s.status = 'OK' AND s.createdAt >= ? AND s.createdAt < ? GROUP BY r.saleId;
+
+-- Lo devuelto de las líneas con promoción.
+reportPromoReturned:
+SELECT r.saleId, CAST(COALESCE(SUM(ri.amount), 0) AS INTEGER) AS amount
+FROM saleReturnItem ri JOIN saleReturn r ON r.id = ri.returnId JOIN saleItem i ON i.id = ri.saleItemId JOIN sale s ON s.id = r.saleId
+WHERE i.promo != '' AND s.status = 'OK' AND s.createdAt >= ? AND s.createdAt < ? GROUP BY r.saleId;

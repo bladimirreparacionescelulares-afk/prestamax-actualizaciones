@@ -573,6 +573,8 @@ fun ReportsScreen() {
                     Text("Ver ›", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
             }
+            // Promociones (74): lo que rebajó cada una (con las promociones encendidas o ya en uso).
+            PromoReportEntry()
             // Fiados de equipos (88): cartera, cobrado, atrasos y ganancia por interés.
             FiadoReportCard()
             // Taller (65): piezas usadas por mes y la ganancia del taller.

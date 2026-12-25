@@ -58,7 +58,7 @@ object HelpLinks {
         Screen.MoneyFlow -> "3.10"
         Screen.Reports -> "3.11"
         is Screen.ProductForm, Screen.Categories -> "4.1"
-        Screen.Promotions -> "4.17"
+        Screen.Promotions, Screen.PromoReport -> "4.17"
         Screen.ImportProducts, Screen.ExportProducts -> "4.4"
         Screen.ScanCreate -> "4.9"
         is Screen.LoadTemplate -> "4.10"

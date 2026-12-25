@@ -137,3 +137,32 @@ suspend fun Repository.promoUsage(clientId: Long?): Promotions.Usage = withConte
 
 /** Las promociones que usó una venta (para la ficha de la venta y los reportes). */
 suspend fun Repository.promoUsesOfSale(saleId: Long): List<com.vitrinapos.db.PromoUse> = withContext(platform.io) { db.promoQueries.usesOfSale(saleId).executeAsList() }
+
+// ---------------- Reportes → Promociones ----------------
+
+/**
+ * "Lo que rebajaron las promociones" de [from] a [to] (ver [PromoReport]): [branch] = solo esa sucursal (null = todas);
+ * [area] = solo la parte de cada venta que es de esa área (null = todo el negocio).
+ */
+suspend fun Repository.promoReport(from: Long, to: Long, branch: Long? = null, area: Long? = null): PromoReport.Result = withContext(platform.io) {
+    val q = db.promoQueries
+    val uses = q.reportUses(from, to).executeAsList().map { PromoReport.Use(it.promoId, it.saleId, it.amount) }
+    if (uses.isEmpty()) return@withContext PromoReport.Result.EMPTY
+    val items = q.reportPromoItems(from, to).executeAsList().associate { it.saleId to it.amount }
+    val rets = q.reportReturns(from, to).executeAsList().associateBy { it.saleId }
+    val promoRet = q.reportPromoReturned(from, to).executeAsList().associate { it.saleId to it.amount }
+    val rows = q.reportSales(from, to).executeAsList()
+    val sales = rows.map { s ->
+        val r = rets[s.id]
+        PromoReport.SaleInfo(s.id, s.number, s.createdAt, s.branchId, s.total, s.tax, s.costTotal, s.giftPaid, r?.total ?: 0, r?.tax ?: 0, r?.cost ?: 0,
+            items[s.id] ?: 0, promoRet[s.id] ?: 0, s.clientName)
+    }
+    val promos = q.selectEvery().executeAsList().associate {
+        it.id to PromoReport.PromoInfo(it.id, it.name, it.kind, PromoReport.chip(it.kind, it.buy.toInt(), it.pay.toInt()))
+    }
+    val share = if (area == null) null else {
+        val ids = rows.map { it.id }.toSet()
+        areaShares(salesBetween(from, to).filter { it.id in ids }, area, from, to)
+    }
+    PromoReport.build(uses, sales, promos, branch, share)
+}

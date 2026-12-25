@@ -243,6 +243,8 @@ sealed interface Screen {
     data object Categories : Screen
     /** Catálogo → Promociones (74): 3x2, combos, % a una categoría, la segunda a %, cupones y por horario. */
     data object Promotions : Screen
+    /** Reportes → Promociones: lo que rebajó cada promoción (74). */
+    data object PromoReport : Screen
     /** Nueva compra. Desde una factura recibida (2.4b) llega con el RNC, el NCF, la fecha y el ITBIS del suplidor. */
     data class StockEntry(
         val supplierId: Long? = null, val rnc: String = "", val ncf: String = "", val date: Long? = null, val tax: Long? = null, val note: String = "",
@@ -2065,7 +2067,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard -> listOf(Permission.SELL, Permission.CLIENTS)
         is Screen.CreditReceipt -> listOf(Permission.COLLECT, Permission.SALES_HISTORY)
         is Screen.SaleDetail -> listOf(Permission.SALES_HISTORY, Permission.SELL)
-        Screen.Reports, Screen.DgiiReports, is Screen.Dgii606 -> listOf(Permission.REPORTS)
+        Screen.Reports, Screen.DgiiReports, is Screen.Dgii606, Screen.PromoReport -> listOf(Permission.REPORTS)
         Screen.PayOnline -> listOf(Permission.SETTINGS)
         Screen.ScaleLabels -> listOf(Permission.SETTINGS, Permission.CATALOG_EDIT)
         // Enviar a la báscula de etiquetas: quien imprime etiquetas o edita productos (traer de la báscula pide editar productos).

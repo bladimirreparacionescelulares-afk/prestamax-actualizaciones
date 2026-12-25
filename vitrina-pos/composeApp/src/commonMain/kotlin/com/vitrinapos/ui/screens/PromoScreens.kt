@@ -72,6 +72,7 @@ import com.vitrinapos.data.Time
 import com.vitrinapos.data.deletePromo
 import com.vitrinapos.data.fullName
 import com.vitrinapos.data.promoList
+import com.vitrinapos.data.promoReport
 import com.vitrinapos.data.savePromo
 import com.vitrinapos.data.setPromoPaused
 import com.vitrinapos.db.Product
@@ -157,7 +158,14 @@ fun PromotionsScreen() {
     val version by app.repo.promosVersion.collectAsState()
     val categories by app.repo.categories.collectAsState()
     val catName = categories.associate { it.id to it.name }
-    val list by produceState<List<Promotions.Promo>?>(null, version) { value = app.repo.promoList() }
+    // La lista y lo de este mes se leen aquí (fuera de BoxWithConstraints): así se dibujan en cuanto llegan.
+    val list = produceState<List<Promotions.Promo>?>(null, version) { value = app.repo.promoList() }.value
+    // Lo de este mes de cada una (veces y lo rebajado, con las devoluciones), como en Reportes → Promociones.
+    val recent by app.repo.recentSales.collectAsState()
+    val month = produceState<com.vitrinapos.data.PromoReport.Result?>(null, version, recent) {
+        val (f, t) = com.vitrinapos.data.PromoReport.range(com.vitrinapos.data.PromoReport.Period.MONTH, Time.now())
+        value = app.repo.promoReport(f, t)
+    }.value
     val canEdit = app.can(Permission.CATALOG_EDIT)
     var editing by remember { mutableStateOf<Promotions.Promo?>(null) }
     var creating by remember { mutableStateOf(PromoPreview.formOpen) }
@@ -186,7 +194,7 @@ fun PromotionsScreen() {
                 AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
                     promos.forEachIndexed { i, p ->
                         if (i > 0) Divider()
-                        PromoRow(p, Promotions.summary(p, sym, { catName[it] }, now), canEdit, onEdit = { editing = p },
+                        PromoRow(p, Promotions.summary(p, sym, { catName[it] }, now), month?.row(p.id), sym, canEdit, onEdit = { editing = p },
                             onPause = { scope.launch { runCatching { app.repo.setPromoPaused(p.id, !p.paused) }
                                 .onSuccess { app.toast(if (p.paused) "Promoción activa otra vez" else "Promoción pausada") }.onFailure { app.toast(it.message ?: "No se pudo") } } },
                             onDelete = { deleting = p })
@@ -206,7 +214,7 @@ fun PromotionsScreen() {
 }
 
 @Composable
-private fun PromoRow(p: Promotions.Promo, summary: String, canEdit: Boolean, onEdit: () -> Unit, onPause: () -> Unit, onDelete: () -> Unit) {
+private fun PromoRow(p: Promotions.Promo, summary: String, month: com.vitrinapos.data.PromoReport.Row?, sym: String, canEdit: Boolean, onEdit: () -> Unit, onPause: () -> Unit, onDelete: () -> Unit) {
     val st = Promotions.state(p, Time.now())
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().clickable(enabled = canEdit, onClick = onEdit).padding(vertical = 10.dp).testTag("promo-${p.id}"), verticalAlignment = Alignment.CenterVertically) {
@@ -215,12 +223,19 @@ private fun PromoRow(p: Promotions.Promo, summary: String, canEdit: Boolean, onE
         Column(Modifier.weight(1f)) {
             Text(p.name, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(summary, fontSize = 12.5.sp, color = AppTheme.extra.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // "Usada 48 veces · rebajó RD$1,042 este mes" (Reportes → Promociones tiene el detalle).
+            val line = month?.let { com.vitrinapos.data.PromoReport.monthLine(it.times, it.saved, sym) }
+            val orange = if (AppTheme.extra.isDark) Color(0xFFFF8A5C) else Color(0xFFC2410C)
+            if (line != null) Text(androidx.compose.ui.text.buildAnnotatedString {
+                append(line.first)
+                pushStyle(androidx.compose.ui.text.SpanStyle(color = orange, fontWeight = FontWeight.Bold)); append(line.second); pop()
+                append(" este mes")
+            }, fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp).testTag("promo-mes-${p.id}"), maxLines = 2)
+            else Text(if (p.uses == 0) "Todavía no se ha usado" else "Este mes no se ha usado · ${if (p.uses == 1) "1 uso" else "${p.uses} usos"} en total",
+                fontSize = 12.5.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 3.dp))
         }
         Spacer(Modifier.width(8.dp))
-        Column(horizontalAlignment = Alignment.End) {
-            StatePill(st)
-            Text(if (p.uses == 0) "—" else if (p.uses == 1) "1 uso" else "${p.uses} usos", fontSize = 12.5.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 2.dp))
-        }
+        StatePill(st)
         if (canEdit) Box {
             IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp).testTag("promo-menu-${p.id}")) { Icon(Icons.Rounded.MoreVert, "Más opciones", tint = AppTheme.extra.muted) }
             DropdownMenu(menu, { menu = false }) {
