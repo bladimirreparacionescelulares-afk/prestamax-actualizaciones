@@ -132,10 +132,18 @@ actual fun rememberPlatformKioskCamera(qr: Boolean, onQr: (String) -> Unit): Kio
 /** La ventana pide pantalla completa mientras el ponchador está a la vista (la escucha main.kt). */
 object DesktopKiosk {
     val full = MutableStateFlow(false)
+
+    /**
+     * La ventana pidió cerrarse (Alt+F4, la ✕): con el ponchador a la vista y "Pedir el PIN para cerrar" no se cierra y el
+     * ponchador pide el PIN ([KioskExit]); si no, se cierra como siempre con [exit].
+     */
+    fun closeRequest(s: com.vitrinapos.data.AppSettings, exit: () -> Unit) {
+        if (com.vitrinapos.data.Ponchador.closeNeedsPin(full.value, s)) KioskExit.asked.value = true else exit()
+    }
 }
 
 @Composable
-actual fun KioskWindowMode() {
+actual fun KioskWindowMode(lockTask: Boolean, onPinned: () -> Unit, onLeaveTry: () -> Unit) {
     DisposableEffect(Unit) {
         DesktopKiosk.full.value = true
         val awake = KeepAwake.start()

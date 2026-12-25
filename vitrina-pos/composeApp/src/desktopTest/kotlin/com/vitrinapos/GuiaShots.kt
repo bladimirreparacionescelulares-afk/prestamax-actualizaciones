@@ -585,8 +585,15 @@ class GuiaShots {
         // El PIN del administrador puesto en el teclado: salir del ponchador o ponchar.
         val owner = r.db.appUserQueries.selectAll().executeAsList().first { it.role == com.vitrinapos.data.Roles.ADMIN }
         kiosk("ponchador-salir-tableta", 1280, 800, com.vitrinapos.ui.screens.KioskState.Admin(owner, canPunch = true))
+        // Alt+F4 o la ✕ en la computadora con el ponchador abierto: pide el PIN de un administrador.
+        com.vitrinapos.ui.screens.PonchadorPreview.closeDialog = true
+        kiosk("ponchador-cerrar-pc", 1280, 800, null)
+        com.vitrinapos.ui.screens.PonchadorPreview.closeDialog = false
         com.vitrinapos.ui.screens.PonchadorPreview.state = null; com.vitrinapos.ui.screens.PonchadorPreview.now = null; com.vitrinapos.ui.screens.PonchadorPreview.pin = ""
-        shoot(g, "ponchador-config-celular", 412, 900, 0..780) { it.kiosk = false; it.open(Screen.Settings); it.open(Screen.PonchadorSettings) }
+        // Como en la tableta Android (con "Abrir los ajustes de la tableta"), hasta "Que no se pueda salir".
+        com.vitrinapos.ui.screens.PonchadorScreensPreview.android = true
+        shoot(g, "ponchador-config-celular", 412, 1300, 0..1180) { it.kiosk = false; it.open(Screen.Settings); it.open(Screen.PonchadorSettings) }
+        com.vitrinapos.ui.screens.PonchadorScreensPreview.android = null
         shoot(g, "ponchador-ficha-celular", 412, 1000, 0..940) { it.kiosk = false; it.open(Screen.Employees); it.open(Screen.EmployeeFile(x.pedro, 5)) }
         shoot(g, "ponchador-fotos-pc", 1280, 800, 0..760) { it.kiosk = false; it.open(Screen.Employees); it.open(Screen.PunchPhotos) }
         com.vitrinapos.platform.KioskCameras.fake = null

@@ -483,6 +483,10 @@ class AndroidPlatform(private val context: Context) : Platform {
         context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }.isSuccess
 
+    override fun openSecuritySettings(): Boolean = listOf(android.provider.Settings.ACTION_SECURITY_SETTINGS, android.provider.Settings.ACTION_SETTINGS).any { action ->
+        runCatching { context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+    }
+
     override val updateExtension = "apk"
 
     override val updateDir: File get() = File(context.cacheDir, "actualizaciones")

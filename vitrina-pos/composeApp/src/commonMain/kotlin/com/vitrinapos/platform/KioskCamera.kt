@@ -44,6 +44,24 @@ fun rememberKioskCamera(qr: Boolean, onQr: (String) -> Unit): KioskCamera {
 /**
  * Mientras se muestra el ponchador: la pantalla no se apaga y ocupa toda la pantalla (sin barras del sistema en Android;
  * pantalla completa en la computadora).
+ *
+ * [lockTask] ("Fijar la app en la pantalla", solo Android): la app se fija (screen pinning) y no deja ir a otras apps ni a la
+ * pantalla de inicio; al salir del ponchador se suelta. Sin ser "propietario del equipo", Android puede mostrar su propio
+ * aviso o pregunta al fijarla. [onPinned]: ya quedó fijada. [onLeaveTry]: alguien salió a otra app o al inicio sin estar
+ * fijada (al volver se fija otra vez). En la computadora estos tres no hacen nada (ahí cerrar la ventana pide el PIN: [KioskExit]).
  */
 @Composable
-expect fun KioskWindowMode()
+expect fun KioskWindowMode(lockTask: Boolean = false, onPinned: () -> Unit = {}, onLeaveTry: () -> Unit = {})
+
+/**
+ * Cerrar Vitrina con el ponchador abierto (computadora, "Pedir el PIN para cerrar"): la ventana (Alt+F4, la ✕) no se
+ * cierra, avisa aquí y el ponchador pide el PIN de un administrador ("Este equipo es el ponchador"). Apagar la computadora
+ * o cerrar la sesión de Windows no pasa por aquí.
+ */
+object KioskExit {
+    /** Se pidió cerrar la ventana con el ponchador a la vista. */
+    val asked = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    /** Cierra la app de verdad (lo pone main.kt; en las pruebas, uno de mentira). */
+    var close: () -> Unit = {}
+}

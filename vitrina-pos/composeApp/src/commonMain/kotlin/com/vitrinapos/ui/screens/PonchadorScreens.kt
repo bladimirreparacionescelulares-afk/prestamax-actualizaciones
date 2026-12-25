@@ -25,7 +25,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +63,8 @@ object PonchadorScreensPreview {
     /** Para las capturas: el día de "Revisar fotos" y abrir el diálogo de anular. */
     var day: LocalDate? = null
     var voidDialog: Long? = null
+    /** Para las capturas del celular: "Que no se pueda salir" como en Android (null = el equipo de verdad). */
+    var android: Boolean? = null
 }
 
 private val PG = Color(0xFF11796A)
@@ -108,38 +113,61 @@ fun PonchadorSettingsScreen() {
     var photo by remember { mutableStateOf(if (mine == null) true else s.punchPhoto) }
     var name by remember { mutableStateOf(mine ?: "Entrada principal") }
     var showWorking by remember { mutableStateOf(s.kioskShowWorking) }
+    var lockTask by remember { mutableStateOf(s.kioskLockTask) }
+    var closePin by remember { mutableStateOf(s.kioskClosePin) }
     var ask by remember { mutableStateOf(false) }
     val authorizers = remember(app.repo.users.collectAsState().value) { app.repo.kioskAuthorizers() }
     val others = Ponchador.stations(s.ponchadores).filterKeys { it != app.repo.deviceId }.values.toList()
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Ponchador", onBack = { app.back() })
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 560.dp).fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+        @Composable fun Basics() {
+            AppCard {
+                PunchSwitch("Usar este equipo como ponchador", "Solo sirve para marcar entrada y salida", use) { use = it }
+            }
+            AppCard {
+                Text("Cómo ponchan", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, modifier = Modifier.padding(bottom = 4.dp))
+                PunchSwitch("PIN de ponchar (4 números)", checked = pinOn) { pinOn = it }
+                PunchSwitch("Carnet con QR (por la cámara)", checked = qrOn) { qrOn = it }
+                PunchSwitch("Foto obligatoria al ponchar", "Para ver quién ponchó de verdad: sin foto no se anota", photo) { photo = it }
+                if (!pinOn && !qrOn) Text("Elige al menos una forma de ponchar.", color = AppTheme.extra.danger, fontSize = 12.5.sp)
+            }
+        }
+        @Composable fun NameCard() {
+            AppCard {
+                Text("Nombre de este ponchador", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                TextInput(name, { name = it.take(40) }, "Nombre", Modifier.fillMaxWidth().padding(top = 6.dp), placeholder = "Entrada principal")
+                PunchSwitch("Mostrar quién está trabajando", checked = showWorking) { showWorking = it }
+            }
+        }
+        @Composable fun Footer() {
+            if (others.isNotEmpty()) Text("Otros ponchadores del negocio: ${others.joinToString(", ")}", fontSize = 12.5.sp, color = AppTheme.extra.muted)
+            Text("Para salir del modo ponchador hay que poner el PIN de alguien con permiso de Recursos Humanos. Sin internet sigue ponchando y lo envía después. " +
+                "Las fotos se guardan ${Ponchador.PHOTO_DAYS} días y solo las ve Recursos Humanos.", fontSize = 12.5.sp, color = AppTheme.extra.muted, lineHeight = 18.sp)
+            if (authorizers.isEmpty()) Text("Para encender el ponchador hace falta un administrador (o alguien de Recursos Humanos) que entre con su PIN. Créalo en Usuarios.",
+                fontSize = 13.sp, color = AppTheme.extra.danger)
+            Button(
+                onClick = { ask = true }, enabled = authorizers.isNotEmpty() && (pinOn || qrOn || !use) && (use || mine != null),
+                modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp),
+            ) { Text(if (use) "Encender el ponchador" else "Apagar el ponchador en este equipo", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp) }
+        }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            // En la computadora, a dos columnas (como la maqueta): lo de siempre a la izquierda y "Que no se pueda salir" a la derecha.
+            if (maxWidth >= 1000.dp) Row(
+                Modifier.widthIn(max = 1160.dp).fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { Basics(); NameCard() }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    KioskLockCard(app, lockTask, closePin, { lockTask = it }, { closePin = it })
+                    Footer()
+                }
+            }
+            else Column(Modifier.widthIn(max = 560.dp).fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                AppCard {
-                    PunchSwitch("Usar este equipo como ponchador", "Solo sirve para marcar entrada y salida", use) { use = it }
-                }
-                AppCard {
-                    Text("Cómo ponchan", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, modifier = Modifier.padding(bottom = 4.dp))
-                    PunchSwitch("PIN de ponchar (4 números)", checked = pinOn) { pinOn = it }
-                    PunchSwitch("Carnet con QR (por la cámara)", checked = qrOn) { qrOn = it }
-                    PunchSwitch("Foto obligatoria al ponchar", "Para ver quién ponchó de verdad: sin foto no se anota", photo) { photo = it }
-                    if (!pinOn && !qrOn) Text("Elige al menos una forma de ponchar.", color = AppTheme.extra.danger, fontSize = 12.5.sp)
-                }
-                AppCard {
-                    Text("Nombre de este ponchador", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
-                    TextInput(name, { name = it.take(40) }, "Nombre", Modifier.fillMaxWidth().padding(top = 6.dp), placeholder = "Entrada principal")
-                    PunchSwitch("Mostrar quién está trabajando", checked = showWorking) { showWorking = it }
-                }
-                if (others.isNotEmpty()) Text("Otros ponchadores del negocio: ${others.joinToString(", ")}", fontSize = 12.5.sp, color = AppTheme.extra.muted)
-                Text("Para salir del modo ponchador hay que poner el PIN de alguien con permiso de Recursos Humanos. Sin internet sigue ponchando y lo envía después. " +
-                    "Las fotos se guardan ${Ponchador.PHOTO_DAYS} días y solo las ve Recursos Humanos.", fontSize = 12.5.sp, color = AppTheme.extra.muted, lineHeight = 18.sp)
-                if (authorizers.isEmpty()) Text("Para encender el ponchador hace falta un administrador (o alguien de Recursos Humanos) que entre con su PIN. Créalo en Usuarios.",
-                    fontSize = 13.sp, color = AppTheme.extra.danger)
-                Button(
-                    onClick = { ask = true }, enabled = authorizers.isNotEmpty() && (pinOn || qrOn || !use) && (use || mine != null),
-                    modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp),
-                ) { Text(if (use) "Encender el ponchador" else "Apagar el ponchador en este equipo", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp) }
+                Basics()
+                KioskLockCard(app, lockTask, closePin, { lockTask = it }, { closePin = it })
+                NameCard()
+                Footer()
             }
         }
     }
@@ -152,10 +180,60 @@ fun PonchadorSettingsScreen() {
         scope.launch {
             runCatching {
                 app.repo.setPonchador(use, name, pinOn, qrOn, photo, who, pin)
-                app.repo.updateSettings { it.copy(kioskShowWorking = showWorking) }
+                app.repo.updateSettings { it.copy(kioskShowWorking = showWorking, kioskLockTask = lockTask, kioskClosePin = closePin) }
             }.onFailure { app.toast(it.message ?: "No se pudo"); return@launch }
             if (use) app.enterKiosk() else { app.toast("Este equipo ya no es ponchador"); app.back() }
         }
+    }
+}
+
+/**
+ * "Que no se pueda salir" (Configuración → Ponchador): fijar la app en Android y pedir el PIN para cerrar la ventana en la
+ * computadora, con los consejos para que sea a prueba de todo (el PIN de bloqueo de la tableta y una cuenta de Windows
+ * solo para el ponchador). Los dos vienen encendidos y son de este equipo (como el ponchador).
+ */
+@Composable
+private fun KioskLockCard(app: AppState, lockTask: Boolean, closePin: Boolean, onLockTask: (Boolean) -> Unit, onClosePin: (Boolean) -> Unit) {
+    val dark = AppTheme.extra.isDark
+    AppCard {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
+            Text("Que no se pueda salir", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+            Spacer(Modifier.width(8.dp))
+            Chip("Nuevo", toneFg(PG), soft(PG, 0xFFE2F3EE))
+        }
+        PunchSwitch("Fijar la app en la pantalla", "Android: no deja ir a otras apps ni a la pantalla de inicio", lockTask, onChange = onLockTask)
+        HorizontalDivider(color = AppTheme.extra.line, modifier = Modifier.padding(vertical = 4.dp))
+        PunchSwitch("Pedir el PIN para cerrar", "Windows y Mac: Alt+F4 y la ✕ piden el PIN del administrador", closePin, onChange = onClosePin)
+        val link = SpanStyle(color = toneFg(PG), fontWeight = FontWeight.ExtraBold)
+        @Composable fun Tip(icon: String, bgc: Color, fg: Color, text: androidx.compose.ui.text.AnnotatedString, onLink: (() -> Unit)?, tag: String) {
+            Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bgc)
+                .then(if (onLink != null) Modifier.clickable(onClick = onLink) else Modifier).testTag(tag).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Text(icon, fontSize = 15.sp, modifier = Modifier.padding(end = 10.dp))
+                Text(text, color = fg, fontSize = 13.5.sp, lineHeight = 19.sp)
+            }
+        }
+        val android = PonchadorScreensPreview.android ?: !app.platform.isDesktop
+        val blue = @Composable {
+            Tip("💡", if (dark) PB.copy(alpha = 0.16f) else Color(0xFFEEF5FF), if (dark) Color(0xFFD6E4FA) else Color(0xFF1F3550), androidx.compose.ui.text.buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) { append("En Android, para que sea a prueba de todo: ") }
+                append("ponle un PIN de bloqueo a la tableta y en sus Ajustes enciende ")
+                withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) { append("\"Pedir PIN para no fijar\"") }
+                append(".")
+                // El enlace solo en Android (en la computadora no hay ajustes de la tableta que abrir).
+                if (android) { append(" "); withStyle(link) { append("Abrir los ajustes de la tableta ›") } }
+            }, if (android) ({ if (!app.platform.openSecuritySettings()) app.toast("Ábrelos en Ajustes → Seguridad → Fijar apps") }) else null, "ponchador-consejo-android")
+        }
+        val amber = @Composable {
+            Tip("⚠️", if (dark) PW.copy(alpha = 0.16f) else Color(0xFFFFF7E6), if (dark) Color(0xFFF5DDB0) else Color(0xFF5A3B00), androidx.compose.ui.text.buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) { append("En Windows") }
+                append(" el sistema no deja bloquear Ctrl+Alt+Supr ni la tecla de Windows. Lo más seguro: una ")
+                withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) { append("cuenta de Windows solo para el ponchador") }
+                append(", sin permiso de administrador. ")
+                withStyle(link) { append("Ver cómo en la guía ›") }
+            }, { com.vitrinapos.ui.HelpLinks.open(app, "8.4") }, "ponchador-consejo-windows")
+        }
+        // Los dos consejos, primero el del equipo donde se está.
+        if (android) { blue(); amber() } else { amber(); blue() }
     }
 }
 

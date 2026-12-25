@@ -37,6 +37,17 @@ class MemberPrivacyTest {
     }
 
     @Test
+    fun cerrarElPonchadorNoLlegaAlCelularDelEmpleado() {
+        // Como encender o apagar un ponchador: es de Recursos Humanos (quién lo cerró y cuándo).
+        val out = MemberPrivacy.filter(listOf(
+            Change("auditLog", "1", buildJsonObject { put("id", 1); put("action", com.vitrinapos.data.Ponchador.CLOSED_ACTION); put("detail", "Bladimir · Entrada principal") }),
+            Change("auditLog", "2", buildJsonObject { put("id", 2); put("action", "Encendió un ponchador"); put("detail", "Entrada principal") }),
+            Change("auditLog", "3", buildJsonObject { put("id", 3); put("action", "Vendió"); put("detail", "#12") }),
+        ), me = 2)
+        assertEquals(listOf("3"), out.map { it.k })
+    }
+
+    @Test
     fun lasDeudasPersonalesSoloLleganAQuienTieneElPermiso() {
         val all = listOf(
             Change("debt", "1", buildJsonObject { put("id", 1); put("kind", "PERSONAL"); put("clientName", "Juan Pérez") }),

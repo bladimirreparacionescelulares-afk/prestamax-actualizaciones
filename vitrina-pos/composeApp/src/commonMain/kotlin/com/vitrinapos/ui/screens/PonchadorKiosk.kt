@@ -43,8 +43,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
@@ -101,8 +99,10 @@ object PonchadorPreview {
     var state: KioskState? = null
     var now: Long? = null
     var pin: String = ""
-    /** Con la ventana "Salir del ponchador" (el PIN para salir) abierta. */
-    var exitDialog: Boolean = false
+    /** Con la ventana "Este equipo es el ponchador" (cerrar Vitrina en la computadora) abierta. */
+    var closeDialog: Boolean = false
+    /** El aviso de abajo en Android: 1 = "quedó fijada", 2 = "no se puede ir a otras apps" (0 = ninguno). */
+    var pinToast: Int = 0
 }
 
 // Colores de la maqueta.
@@ -139,19 +139,26 @@ fun PonchadorKiosk() {
     val s = app.settings
     val scope = rememberCoroutineScope()
     val users by app.repo.users.collectAsState()
-    KioskWindowMode()
+    // El aviso de abajo (Android): "quedó fijada" o "no se puede ir a otras apps". No dice cómo salir: eso lo sabe el administrador.
+    var pinToast by remember { mutableIntStateOf(PonchadorPreview.pinToast) }
+    var pinToastAt by remember { mutableIntStateOf(0) }
+    KioskWindowMode(s.kioskLockTask, onPinned = { pinToast = 1; pinToastAt++ }, onLeaveTry = { pinToast = 2; pinToastAt++ })
+    LaunchedEffect(pinToastAt) { if (pinToastAt > 0) { delay(4_000); pinToast = 0 } }
     // Atrás no saca del ponchador (se sale con el PIN del administrador).
     PlatformBackHandler(enabled = true) {}
+    // Cerrar la ventana (Alt+F4, la ✕) en la computadora: pide el PIN de un administrador.
+    val closeAsked by com.vitrinapos.platform.KioskExit.asked.collectAsState()
+    val closing = closeAsked || PonchadorPreview.closeDialog
     var state by remember { mutableStateOf(PonchadorPreview.state ?: KioskState.Waiting) }
     var pin by remember { mutableStateOf(PonchadorPreview.pin) }
     var now by remember { mutableLongStateOf(PonchadorPreview.now ?: Time.now()) }
-    var adminFor by remember { mutableStateOf(if (PonchadorPreview.exitDialog) "salir" else null) }
+    var adminFor by remember { mutableStateOf<String?>(null) }
     var allowUntil by remember { mutableLongStateOf(0L) }
     var allowBy by remember { mutableStateOf("") }
     var lastQr by remember { mutableStateOf("" to 0L) }
     val station = Ponchador.stationName(s, app.repo.deviceId) ?: "Ponchador"
     val lock = remember { app.repo.kioskLockout() }
-    // La pausa del PIN del administrador: la misma de "Para salir" y "Permitir sin foto".
+    // La pausa del PIN del administrador: la misma de "Permitir sin foto" y de cerrar la ventana.
     val adminLock = remember { app.repo.kioskAdminLockout() }
     // Cambia con cada número escrito o borrado: la revisión del PIN que llega tarde (ya cambió) no hace nada.
     var typed by remember { mutableIntStateOf(0) }
@@ -213,7 +220,7 @@ fun PonchadorKiosk() {
         val t = Time.now()
         val (until, left) = lock.fail(t)
         // Un PIN del teclado que no es de nadie también pudo ser un intento de adivinar el del administrador: cuenta en su
-        // pausa (la que solo quita el PIN bueno de un administrador), para que adivinarlo aquí no sea más fácil que en "Para salir".
+        // pausa (la que solo quita el PIN bueno de un administrador), para que adivinarlo aquí no sea más fácil que en su ventana.
         if (!carnet) adminLock.fail(t)
         state = if (until > 0) KioskState.Paused(until) else KioskState.Unknown(left, carnet)
     }
@@ -315,7 +322,7 @@ fun PonchadorKiosk() {
     Box(
         Modifier.fillMaxSize().background(Ink).focusRequester(focus).focusable()
             .onPreviewKeyEvent { e ->
-                if (e.type != KeyEventType.KeyDown || state != KioskState.Waiting || !s.punchPinOn || adminFor != null) return@onPreviewKeyEvent false
+                if (e.type != KeyEventType.KeyDown || state != KioskState.Waiting || !s.punchPinOn || adminFor != null || closing) return@onPreviewKeyEvent false
                 val d = when (e.key) {
                     Key.Zero, Key.NumPad0 -> '0'; Key.One, Key.NumPad1 -> '1'; Key.Two, Key.NumPad2 -> '2'; Key.Three, Key.NumPad3 -> '3'
                     Key.Four, Key.NumPad4 -> '4'; Key.Five, Key.NumPad5 -> '5'; Key.Six, Key.NumPad6 -> '6'; Key.Seven, Key.NumPad7 -> '7'
@@ -331,8 +338,7 @@ fun PonchadorKiosk() {
     ) {
         when (val st = state) {
             KioskState.Waiting -> WaitingScreen(app, users, station, now, pin, camera, allowUntil, allowBy,
-                onDigit = { d -> digit(d) }, onDelete = { erase() }, onDone = { check(pin, true) },
-                onExit = { adminFor = "salir" })
+                onDigit = { d -> digit(d) }, onDelete = { erase() }, onDone = { check(pin, true) })
             is KioskState.Camera -> CameraScreen(st, camera)
             is KioskState.Saving -> BigScreen(bg(0xFF16353C, 0xFF0B171B)) { f ->
                 Avatar(st.user, null, 150.dp * f, f)
@@ -406,19 +412,23 @@ fun PonchadorKiosk() {
                 Text("Inténtalo de nuevo o avisa al encargado", color = Color.White.copy(alpha = 0.75f), fontSize = 19.sp * f, modifier = Modifier.padding(top = 18.dp * f))
             }
         }
-        adminFor?.let { why ->
+        adminFor?.let {
             KioskAdminDialog(
-                title = if (why == "salir") "Salir del ponchador" else "Permitir ponchar sin foto",
-                message = if (why == "salir") "Pon el PIN de un administrador o de alguien con permiso de Recursos Humanos." else
-                    "Por una hora se podrá ponchar solo con el PIN, sin foto. Cada marca queda anotada con tu nombre.",
+                title = "Permitir ponchar sin foto",
+                message = "Por una hora se podrá ponchar solo con el PIN, sin foto. Cada marca queda anotada con tu nombre.",
                 onDismiss = { adminFor = null },
             ) { who ->
                 adminFor = null
-                if (why == "salir") app.leaveKiosk()
-                else {
-                    allowUntil = Time.now() + Ponchador.ALLOW_NO_PHOTO_MS; allowBy = who.name
-                    (state as? KioskState.NoCamera)?.let { nc -> scope.launch { record(nc.user, nc.kind, Ponchador.ADMIN, "", null, who.name) } }
-                }
+                allowUntil = Time.now() + Ponchador.ALLOW_NO_PHOTO_MS; allowBy = who.name
+                (state as? KioskState.NoCamera)?.let { nc -> scope.launch { record(nc.user, nc.kind, Ponchador.ADMIN, "", null, who.name) } }
+            }
+        }
+        if (pinToast != 0) PinToast(pinToast, Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp, start = 16.dp, end = 16.dp))
+        if (closing) KioskCloseDialog(onDismiss = { com.vitrinapos.platform.KioskExit.asked.value = false }) { who, adminPin ->
+            scope.launch {
+                app.repo.logKioskClose(who, adminPin)
+                com.vitrinapos.platform.KioskExit.asked.value = false
+                com.vitrinapos.platform.KioskExit.close()
             }
         }
     }
@@ -429,7 +439,7 @@ fun PonchadorKiosk() {
 @Composable
 private fun WaitingScreen(
     app: AppState, users: List<AppUser>, station: String, now: Long, pin: String, camera: KioskCamera?, allowUntil: Long, allowBy: String,
-    onDigit: (Char) -> Unit, onDelete: () -> Unit, onDone: () -> Unit, onExit: () -> Unit,
+    onDigit: (Char) -> Unit, onDelete: () -> Unit, onDone: () -> Unit,
 ) {
     val s = app.settings
     val day = Time.startOfDay(now)
@@ -455,19 +465,8 @@ private fun WaitingScreen(
                     Text(s.businessName.ifBlank { "Mi negocio" }, color = Color.White, fontWeight = FontWeight.Black, fontSize = if (compact) 21.sp else 28.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("Ponchador · $station", color = Soft, fontSize = if (compact) 14.sp else 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                // Se ve como un botón (antes era un texto y no se notaba que se tocaba).
-                if (!compact) Row(
-                    Modifier.testTag("ponchador-salir").pointerHoverIcon(PointerIcon.Hand).clip(RoundedCornerShape(99.dp)).background(Color.White.copy(alpha = 0.07f))
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(99.dp)).clickable(onClick = onExit).padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.Lock, null, tint = Color(0xFFF2B649), modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Para salir: PIN del administrador", color = Color.White.copy(alpha = 0.88f), fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-                else Box(Modifier.testTag("ponchador-salir").size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.07f)).clickable(onClick = onExit), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Lock, "Salir del ponchador", tint = Color(0xFFF2B649), modifier = Modifier.size(22.dp))
-                }
+                // Sin botón ni aviso de cómo salir (lo pidió el dueño): a los empleados no se les dice. El administrador sale
+                // poniendo su PIN de entrar en el mismo teclado ("Hola, …" → "Salir del ponchador").
             }
         }
         @Composable fun Notices() {
@@ -504,8 +503,6 @@ private fun WaitingScreen(
                 Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { Notices() }
                 PadCard(s, pin, keyH, onDigit, onDelete, onDone, Modifier.padding(top = 16.dp).widthIn(max = 480.dp).fillMaxWidth(), compact = true)
                 if (s.kioskShowWorking && working.isNotEmpty()) WorkingCard(working, Modifier.padding(top = 14.dp).widthIn(max = 480.dp).fillMaxWidth(), maxRows = 8, compact = true)
-                Text("Para salir: toca el candado (o pon el PIN del administrador en el teclado)", color = Soft.copy(alpha = 0.8f), fontSize = 13.sp, textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 14.dp))
             }
         }
     }
@@ -724,5 +721,114 @@ private fun KioskAdminDialog(title: String, message: String, onDismiss: () -> Un
         },
         confirmButton = { com.vitrinapos.ui.components.EnterTextButton(enabled = pin.length >= 4, onClick = { check() }, modifier = Modifier.testTag("ponchador-admin-aceptar")) { Text("Aceptar") } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+// ---------- Que no se pueda salir ----------
+
+/** El aviso de abajo en Android: 1 = la app quedó fijada; 2 = alguien quiso ir a otra app. No dice cómo salir. */
+@Composable
+private fun PinToast(kind: Int, modifier: Modifier) {
+    val warn = kind == 2
+    Row(
+        modifier.testTag("ponchador-aviso-fijada").widthIn(max = 720.dp).clip(RoundedCornerShape(16.dp))
+            .background(if (warn) Color(0xFFFFF4DC) else Color.White).padding(horizontal = 20.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(if (warn) "🔒" else "📌", fontSize = 18.sp)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            buildAnnotatedString {
+                if (warn) {
+                    append("Esta tableta es el ")
+                    withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) { append("ponchador") }
+                    append(": no se puede ir a otras apps.")
+                } else withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) { append("Vitrina quedó fijada en esta tableta.") }
+            },
+            color = Ink, fontSize = 16.sp,
+        )
+    }
+}
+
+/**
+ * "Este equipo es el ponchador" (computadora, "Pedir el PIN para cerrar"): Alt+F4 o la ✕ con el ponchador abierto. Cierra
+ * solo con el PIN de entrar de quien autoriza (los mismos que encienden y apagan el ponchador) y con la misma pausa de 1
+ * minuto tras 5 PIN malos. [onOk] recibe quién y su PIN (para anotarlo en la actividad).
+ */
+@Composable
+private fun KioskCloseDialog(onDismiss: () -> Unit, onOk: (AppUser, String) -> Unit) {
+    val app = LocalAppState.current
+    val users by app.repo.users.collectAsState()
+    val authorizers = remember(users) { app.repo.kioskAuthorizers().sortedBy { if (it.role == Roles.ADMIN) 0 else 1 } }
+    var who by remember(authorizers) { mutableStateOf(authorizers.firstOrNull()) }
+    var open by remember { mutableStateOf(false) }
+    var pin by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val lock = remember { app.repo.kioskAdminLockout() }
+    // Si ya no queda nadie que autorice (no debería pasar: sin ellos no se enciende), no se deja la computadora trancada.
+    LaunchedEffect(authorizers) { if (authorizers.isEmpty() && !PonchadorPreview.closeDialog) com.vitrinapos.platform.KioskExit.close() }
+    val field = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(150); runCatching { field.requestFocus() } }
+    fun check() {
+        val u = who ?: return
+        if (busy || pin.length < 4) return
+        val t = Time.now()
+        if (lock.pausedUntil(t) > 0) { error = "Demasiados intentos. Espera un minuto."; pin = ""; return }
+        if (app.repo.checkPin(u, pin)) { lock.ok(); busy = true; onOk(u, pin) }
+        else { val (until, left) = lock.fail(t); error = if (until > 0) "Demasiados intentos. Espera un minuto." else "PIN incorrecto. Quedan $left intentos."; pin = "" }
+    }
+    val red = Color(0xFFC94432)
+    com.vitrinapos.ui.components.AppAlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("ponchador-cerrar").widthIn(max = 480.dp),
+        icon = {
+            Box(Modifier.size(64.dp).clip(CircleShape).background(Color(0xFFFFF1CF)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Lock, null, tint = Color(0xFFB86E00), modifier = Modifier.size(32.dp))
+            }
+        },
+        title = { Text("Este equipo es el ponchador", fontWeight = FontWeight.Black, textAlign = TextAlign.Center) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    buildAnnotatedString {
+                        append("Para cerrar Vitrina hace falta el PIN de un administrador.\nSi solo quieres marcar, toca ")
+                        withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) { append("Cancelar") }
+                        append(".")
+                    },
+                    textAlign = TextAlign.Center, fontSize = 15.sp, lineHeight = 21.sp,
+                )
+                Box(Modifier.fillMaxWidth()) {
+                    com.vitrinapos.ui.components.SelectField("Quién autoriza", who?.let { "${it.name} (${if (it.role == Roles.ADMIN) Roles.label(it.role) else "Recursos Humanos"})" } ?: "Nadie") {
+                        if (authorizers.size > 1) open = true
+                    }
+                    androidx.compose.material3.DropdownMenu(open, { open = false }) {
+                        authorizers.forEach { u ->
+                            androidx.compose.material3.DropdownMenuItem(text = { Text(u.name) }, onClick = { open = false; who = u; pin = ""; error = null })
+                        }
+                    }
+                }
+                com.vitrinapos.ui.components.TextInput(pin, { pin = it.filter(Char::isDigit).take(Ponchador.MAX_ADMIN_PIN); error = null }, "PIN",
+                    Modifier.fillMaxWidth().testTag("ponchador-cerrar-pin").focusRequester(field).onPreviewKeyEvent { e ->
+                        if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter)) { check(); true } else false
+                    },
+                    keyboard = androidx.compose.ui.text.input.KeyboardType.NumberPassword, visual = androidx.compose.ui.text.input.PasswordVisualTransformation(), error = error)
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    androidx.compose.material3.Button(onClick = onDismiss, modifier = Modifier.weight(1f).height(48.dp).testTag("ponchador-cerrar-cancelar"),
+                        shape = RoundedCornerShape(14.dp), colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = com.vitrinapos.ui.theme.AppTheme.extra.line, contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurface)) {
+                        Text("Cancelar", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                    }
+                    androidx.compose.material3.Button(onClick = { check() }, enabled = who != null && pin.length >= 4 && !busy,
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("ponchador-cerrar-ok"), shape = RoundedCornerShape(14.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = red, contentColor = Color.White)) {
+                        Text("Cerrar Vitrina", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                    }
+                }
+                Text("Queda anotado en la actividad: quién cerró el ponchador y a qué hora.", fontSize = 12.5.sp, textAlign = TextAlign.Center,
+                    color = com.vitrinapos.ui.theme.AppTheme.extra.muted)
+            }
+        },
+        confirmButton = {},
     )
 }

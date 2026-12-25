@@ -55,6 +55,15 @@ object Ponchador {
     const val PHOTO_PREFIX = "pc"
     /** Permiso de un administrador para ponchar sin foto (cámara dañada): dura esto. */
     const val ALLOW_NO_PHOTO_MS = 60 * 60_000L
+
+    /** Lo que queda en la actividad cuando un administrador cierra Vitrina (Alt+F4, la ✕) con el ponchador abierto. */
+    const val CLOSED_ACTION = "Cerró el ponchador"
+
+    /**
+     * Si cerrar la ventana (Alt+F4, la ✕) pide el PIN de un administrador: con el ponchador a la vista y "Pedir el PIN para
+     * cerrar" encendido. Apagar la computadora o cerrar la sesión de Windows no pasa por aquí: eso la cierra siempre.
+     */
+    fun closeNeedsPin(kioskShowing: Boolean, s: AppSettings): Boolean = kioskShowing && s.kioskClosePin
     /**
      * Vueltas de la huella del PIN de ponchar. Es la misma huella con sal del PIN de entrar ("p2$vueltas$sal$huella"), con
      * menos vueltas: el ponchador busca de quién es el PIN entre todos los empleados y no puede tardar segundos.
@@ -437,6 +446,20 @@ fun Repository.kioskAuthorizers(): List<AppUser> = db.appUserQueries.selectAll()
 
 /** El administrador (o de Recursos Humanos) de ese PIN, o null. */
 fun Repository.kioskAuthorizer(pin: String): AppUser? = kioskAuthorizers().firstOrNull { checkPin(it, pin) }
+
+/**
+ * Anota en la actividad que [by] cerró Vitrina con el ponchador abierto ([Ponchador.CLOSED_ACTION]: quién, qué ponchador
+ * y la hora). A su nombre con su [pin] (la nube lo revisa); sin internet queda en la cola y se envía al volver. Nunca
+ * tarda más de unos segundos: la app se cierra igual.
+ */
+suspend fun Repository.logKioskClose(by: AppUser, pin: String) {
+    val station = Ponchador.stationName(currentSettings(), deviceId) ?: "Ponchador"
+    val op = Op.LogEvent(Ponchador.CLOSED_ACTION, "${by.name} · $station")
+    // Sin nube ni equipo principal (trabaja solo): se anota aquí, a su nombre (en el ponchador no hay nadie adentro).
+    if (remote == null) { runCatching { withContext(io) { applyLocal(op, by.name) } }; return }
+    val sent = runCatching { kotlinx.coroutines.withTimeout(6_000) { runOpAs(op, by.id, pin) } }
+    if (sent.isFailure && sent.exceptionOrNull() !is kotlinx.coroutines.TimeoutCancellationException) logEvent(op.action, op.detail)
+}
 
 /**
  * Enciende o apaga este equipo como ponchador (con su nombre y cómo se poncha), a nombre de [by] con su [pin]

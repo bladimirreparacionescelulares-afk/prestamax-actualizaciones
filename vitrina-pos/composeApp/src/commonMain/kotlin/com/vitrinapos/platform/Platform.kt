@@ -118,6 +118,12 @@ interface Platform : CorePlatform {
     fun openUrl(url: String): Boolean
 
     /**
+     * Abre los ajustes de seguridad del equipo (Android: donde se pone el PIN de bloqueo y "Pedir PIN para no fijar"; si no
+     * abren, los ajustes generales). false si no se pudo o el equipo no los tiene (la computadora).
+     */
+    fun openSecuritySettings(): Boolean = false
+
+    /**
      * Abre la página a pantalla completa en el otro monitor (la pantalla para clientes en la computadora de la caja).
      * Devuelve un aviso para la persona (null si abrió sin novedad). En el celular solo abre el navegador.
      */

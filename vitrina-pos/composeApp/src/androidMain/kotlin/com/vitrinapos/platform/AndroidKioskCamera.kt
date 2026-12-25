@@ -36,7 +36,9 @@ import com.google.mlkit.vision.common.InputImage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.cancel
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
@@ -148,10 +150,26 @@ actual fun rememberPlatformKioskCamera(qr: Boolean, onQr: (String) -> Unit): Kio
     return cam
 }
 
+/**
+ * El ponchador fijado en la pantalla (screen pinning). MainActivity avisa aquí cuando alguien se va a otra app o al inicio
+ * (onUserLeaveHint): con la app fijada Android no deja irse (muestra su propio aviso) y eso no llega.
+ */
+object AndroidKiosk {
+    /** Cambia cada vez que la persona sale de la app (la casita o las apps recientes). */
+    val leaves = MutableStateFlow(0)
+
+    fun pinned(activity: android.app.Activity): Boolean = runCatching {
+        val am = activity.getSystemService(android.app.ActivityManager::class.java)
+        am.lockTaskModeState != android.app.ActivityManager.LOCK_TASK_MODE_NONE
+    }.getOrDefault(false)
+}
+
 @Composable
-actual fun KioskWindowMode() {
+actual fun KioskWindowMode(lockTask: Boolean, onPinned: () -> Unit, onLeaveTry: () -> Unit) {
     val context = LocalContext.current
-    DisposableEffect(context) {
+    val pinnedNow by rememberUpdatedState(onPinned)
+    val leftNow by rememberUpdatedState(onLeaveTry)
+    DisposableEffect(context, lockTask) {
         var c: android.content.Context? = context
         while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
         val activity = c as? android.app.Activity
@@ -160,9 +178,46 @@ actual fun KioskWindowMode() {
         val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller?.hide(WindowInsetsCompat.Type.systemBars())
+        // "Fijar la app en la pantalla": se fija al encender el ponchador, al abrir la app ya en el ponchador y al volver
+        // a ella (si alguien la soltó o no estaba fijada). Se avisa cuando Android ya la fijó (puede preguntar antes).
+        val main = Handler(Looper.getMainLooper())
+        var checks = 0
+        val watch = object : Runnable {
+            override fun run() {
+                if (activity == null) return
+                if (AndroidKiosk.pinned(activity)) { pinnedNow(); return }
+                if (++checks < 30) main.postDelayed(this, 500)
+            }
+        }
+        fun pin() {
+            if (!lockTask || activity == null || AndroidKiosk.pinned(activity)) return
+            runCatching { activity.startLockTask() }.onSuccess { checks = 0; main.removeCallbacks(watch); main.postDelayed(watch, 400) }
+        }
+        var away = false
+        val seen = AndroidKiosk.leaves.value
+        val owner = activity as? LifecycleOwner
+        // ON_START (no ON_RESUME): la pregunta de Android al fijar pausa la pantalla, y fijar otra vez al volver de ella
+        // la volvería a preguntar sin parar.
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_START) {
+                pin()
+                if (away) { away = false; leftNow() }
+            }
+        }
+        owner?.lifecycle?.addObserver(observer)
+        val leaveJob = kotlinx.coroutines.MainScope().let { scope ->
+            scope.launch { AndroidKiosk.leaves.collect { n -> if (n != seen && lockTask) away = true } }
+            scope
+        }
+        pin()
         onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             controller?.show(WindowInsetsCompat.Type.systemBars())
+            owner?.lifecycle?.removeObserver(observer)
+            leaveJob.cancel()
+            main.removeCallbacks(watch)
+            // Al salir del ponchador (con el PIN del administrador) la app se suelta.
+            if (activity != null && AndroidKiosk.pinned(activity)) runCatching { activity.stopLockTask() }
         }
     }
 }

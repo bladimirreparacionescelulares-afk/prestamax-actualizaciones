@@ -2,6 +2,10 @@ package com.vitrinapos
 
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -14,7 +18,9 @@ import com.vitrinapos.data.Ponchador
 import com.vitrinapos.data.Roles
 import com.vitrinapos.data.saveEmployee
 import com.vitrinapos.data.setPunchPin
+import com.vitrinapos.platform.DesktopKiosk
 import com.vitrinapos.platform.KioskCameras
+import com.vitrinapos.platform.KioskExit
 import com.vitrinapos.ui.ScanWedge
 import com.vitrinapos.ui.TypingFocus
 import com.vitrinapos.ui.screens.PonchadorPreview
@@ -30,7 +36,8 @@ import kotlin.test.assertTrue
 /**
  * Salir del ponchador (el dueño en una iMac puso el PIN del administrador en el teclado y salía "Ese PIN no es de nadie"):
  * el PIN de entrar de un administrador en el teclado ofrece "Salir del ponchador" (y "Ponchar" si también poncha) sin
- * contar como intento malo; "Para salir: PIN del administrador" se toca y pide el PIN; un PIN de nadie sigue contando para
+ * contar como intento malo; la pantalla no dice cómo salir (ni "Para salir: PIN del administrador" ni el candado); cerrar
+ * la ventana (Alt+F4, la ✕) pide el PIN de un administrador y queda en la actividad; un PIN de nadie sigue contando para
  * la pausa y el PIN de ponchar de un empleado sigue marcando.
  */
 @OptIn(ExperimentalTestApi::class)
@@ -52,7 +59,7 @@ class PonchadorSalirUiTest {
     }
 
     @AfterTest
-    fun clean() { KioskCameras.fake = null; ScanWedge.reset(); TypingFocus.reset() }
+    fun clean() { KioskCameras.fake = null; ScanWedge.reset(); TypingFocus.reset(); KioskExit.asked.value = false; KioskExit.close = {}; DesktopKiosk.full.value = false }
 
     private fun ComposeUiTest.settle(n: Int = 4) { repeat(n) { mainClock.advanceTimeBy(100) } }
 
@@ -145,21 +152,140 @@ class PonchadorSalirUiTest {
     }
 
     @Test
-    fun elCandadoAbreElPinParaSalir() = runDesktopComposeUiTest(width = 1440, height = 900) {
-        val k = sample("ponchador-salir-candado")
+    fun noDiceComoSalir() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        // Lo pidió el dueño: ni el botón "Para salir: PIN del administrador" ni el candado; a los empleados no se les dice.
+        val k = sample("ponchador-sin-pista")
+        start(k)
+        onNodeWithTag("ponchador-salir").assertDoesNotExist()
+        onAllNodesWithText("Para salir", substring = true).assertCountEquals(0)
+        onAllNodesWithText("PIN del administrador", substring = true).assertCountEquals(0)
+        k.r.close()
+    }
+
+    @Test
+    fun noDiceComoSalirEnElCelular() = runDesktopComposeUiTest(width = 412, height = 915) {
+        val k = sample("ponchador-sin-pista-celular")
+        start(k)
+        onNodeWithTag("ponchador-salir").assertDoesNotExist()
+        onAllNodesWithText("Para salir", substring = true).assertCountEquals(0)
+        k.r.close()
+    }
+
+    /** Alt+F4 o la ✕ con el ponchador abierto: "Este equipo es el ponchador" y solo cierra con el PIN de un administrador. */
+    @Test
+    fun cerrarLaVentanaPideElPin() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        val k = sample("ponchador-cerrar")
+        var closed = 0
+        KioskExit.close = { closed++ }
         val app = start(k)
-        onNodeWithTag("ponchador-salir").performClick()
+        assertTrue(DesktopKiosk.full.value, "el ponchador está a la vista")
+        DesktopKiosk.closeRequest(k.r.settings.value) { closed += 100 }
         settle()
-        onNodeWithText("Pon el PIN de un administrador o de alguien con permiso de Recursos Humanos.").assertExists()
-        // Un PIN de empleado no sirve para salir.
-        onNodeWithTag("ponchador-admin-pin").performTextInput("8642")
-        onNodeWithTag("ponchador-admin-aceptar").performClick(); settle()
+        assertTrue(KioskExit.asked.value, "no se cierra: pide el PIN")
+        onNodeWithText("Este equipo es el ponchador").assertExists()
+        onNodeWithText("Queda anotado en la actividad: quién cerró el ponchador y a qué hora.").assertExists()
+        // El PIN de ponchar de un empleado no sirve.
+        onNodeWithTag("ponchador-cerrar-pin").performTextInput("8642")
+        onNodeWithTag("ponchador-cerrar-ok").performClick(); settle()
         onNodeWithText("PIN incorrecto. Quedan 4 intentos.").assertExists()
-        assertTrue(app.kiosk)
-        onNodeWithTag("ponchador-admin-pin").performTextInput("2468")
-        onNodeWithTag("ponchador-admin-aceptar").performClick(); settle()
-        assertFalse(app.kiosk, "salió con el PIN del administrador")
+        assertEquals(0, closed)
+        assertEquals(1, adminFails(k))
+        // El del administrador cierra y queda en la actividad (quién y qué ponchador).
+        onNodeWithTag("ponchador-cerrar-pin").performTextInput("2468")
+        onNodeWithTag("ponchador-cerrar-ok").performClick()
+        waitFor("cerró la app") { closed == 1 }
+        assertFalse(KioskExit.asked.value)
         assertEquals(0, adminFails(k))
+        val a = runBlocking { k.r.activity(0, Long.MAX_VALUE) }.first { it.action == Ponchador.CLOSED_ACTION }
+        assertTrue(a.detail.startsWith("Bladimir"), a.detail)
+        assertTrue(app.kiosk, "el ponchador sigue encendido: al abrir vuelve a la pantalla de marcar")
+        k.r.close()
+    }
+
+    @Test
+    fun cancelarSigueEnElPonchador() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        val k = sample("ponchador-cerrar-cancelar")
+        var closed = false
+        KioskExit.close = { closed = true }
+        val app = start(k)
+        DesktopKiosk.closeRequest(k.r.settings.value) { closed = true }
+        settle()
+        onNodeWithTag("ponchador-cerrar-cancelar").performClick(); settle()
+        assertFalse(KioskExit.asked.value)
+        onNodeWithText("Este equipo es el ponchador").assertDoesNotExist()
+        assertFalse(closed)
+        assertTrue(app.kiosk)
+        onNodeWithText("Pon tu PIN de ponchar").assertExists()
+        k.r.close()
+    }
+
+    @Test
+    fun cincoPinMalosParaCerrarPausan() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        val k = sample("ponchador-cerrar-pausa")
+        var closed = false
+        KioskExit.close = { closed = true }
+        start(k)
+        DesktopKiosk.closeRequest(k.r.settings.value) { closed = true }
+        settle()
+        repeat(Ponchador.MAX_TRIES) {
+            onNodeWithTag("ponchador-cerrar-pin").performTextInput("1111")
+            onNodeWithTag("ponchador-cerrar-ok").performClick(); settle(2)
+        }
+        onNodeWithText("Demasiados intentos. Espera un minuto.").assertExists()
+        // Ni el PIN bueno sirve durante la pausa (la misma de "Permitir sin foto").
+        onNodeWithTag("ponchador-cerrar-pin").performTextInput("2468")
+        onNodeWithTag("ponchador-cerrar-ok").performClick(); settle()
+        onNodeWithText("Demasiados intentos. Espera un minuto.").assertExists()
+        assertFalse(closed)
+        k.r.close()
+    }
+
+    /** Configuración → Ponchador: "Que no se pueda salir" con los dos encendidos; lo que se cambia se guarda al encender. */
+    @Test
+    fun queNoSePuedaSalirEnConfiguracion() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        val k = sample("ponchador-config-salir")
+        KioskCameras.fake = { _ -> FakeKioskCamera(PonchadorShots.anaFace) }
+        var app: AppState? = null
+        mainClock.autoAdvance = false
+        setContent {
+            App(k.g) { a ->
+                a.kiosk = false
+                a.repo.currentUser.value = a.repo.db.appUserQueries.selectById(k.admin).executeAsOne()
+                app = a
+                a.open(Screen.Settings); a.open(Screen.PonchadorSettings)
+            }
+        }
+        settle(6)
+        onNodeWithText("Que no se pueda salir").assertExists()
+        onNodeWithText("Fijar la app en la pantalla").assertExists()
+        onNodeWithTag("ponchador-consejo-windows").assertExists()
+        onNodeWithTag("ponchador-consejo-android").assertExists()
+        // En la computadora no hay ajustes de la tableta que abrir.
+        onAllNodesWithText("Abrir los ajustes de la tableta", substring = true).assertCountEquals(0)
+        onNodeWithText("Pedir el PIN para cerrar").performClick(); settle()
+        onNodeWithText("Encender el ponchador").performClick(); settle()
+        onAllNodes(hasSetTextAction()).onLast().performTextInput("2468")
+        onNodeWithText("Aceptar").performClick()
+        waitFor("encendió el ponchador") { app!!.kiosk }
+        waitFor("guardó los ajustes") { !k.r.settings.value.kioskClosePin }
+        assertTrue(k.r.settings.value.kioskLockTask)
+        k.r.close()
+    }
+
+    @Test
+    fun sinPonchadorOSinElAjusteCierraComoSiempre() = runDesktopComposeUiTest(width = 1440, height = 900) {
+        val k = sample("ponchador-cerrar-libre")
+        var closed = 0
+        // Sin el ponchador a la vista, cierra.
+        DesktopKiosk.full.value = false
+        DesktopKiosk.closeRequest(k.r.settings.value) { closed++ }
+        assertEquals(1, closed); assertFalse(KioskExit.asked.value)
+        // Con el ponchador a la vista pero "Pedir el PIN para cerrar" apagado, también.
+        runBlocking { k.r.updateSettings { it.copy(kioskClosePin = false) } }
+        start(k)
+        assertTrue(DesktopKiosk.full.value)
+        DesktopKiosk.closeRequest(k.r.settings.value) { closed++ }
+        assertEquals(2, closed); assertFalse(KioskExit.asked.value)
         k.r.close()
     }
 
@@ -177,7 +303,7 @@ class PonchadorSalirUiTest {
             if (i < Ponchador.MAX_TRIES) backToKeypad()
         }
         onNodeWithText("Espera un minuto").assertExists()
-        // También cuentan para la pausa del PIN del administrador (adivinarlo en el teclado no es más fácil que en "Para salir").
+        // También cuentan para la pausa del PIN del administrador (adivinarlo en el teclado no es más fácil que en su ventana).
         assertNotNull(k.r.metaGet("kiosk.adminFail"))
         assertTrue(k.r.metaGet("kiosk.adminFail")!!.substringAfter(':').toLong() > 0)
         assertTrue(app.kiosk)

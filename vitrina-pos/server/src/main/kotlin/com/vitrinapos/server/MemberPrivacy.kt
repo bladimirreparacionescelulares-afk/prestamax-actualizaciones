@@ -34,7 +34,7 @@ object MemberPrivacy {
         "Dio permiso", "Aprobó ", "No aprobó ", "Quitó vacaciones", "Quitó licencia", "Quitó permiso",
         // Modo ponchador (60)
         "Ponchó en el ponchador", "Ponchó sin foto", "Anuló una marca", "Volvió a contar una marca", "Cambió el PIN de ponchar", "Quitó el PIN de ponchar",
-        "Imprimió un carnet de ponchar", "Encendió un ponchador", "Apagó un ponchador",
+        "Imprimió un carnet de ponchar", "Encendió un ponchador", "Apagó un ponchador", "Cerró el ponchador",
     )
     private val hrNotes = listOf("Nómina ", "Avance a ", "Préstamo a ", "Pago de préstamo de ", "Pago de avance de ", "Liquidación de ", "Comisión · ", "Regalía pascual · ", "Pago TSS", "Pago INFOTEP", "Pago IR-3")
 

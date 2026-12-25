@@ -92,8 +92,13 @@ fun main() {
             if (kioskFull && !full) { delay(300); enterFull(tell = false); kioskEntered = true }
             else if (!kioskFull && kioskEntered) { kioskEntered = false; if (full) leaveFull() }
         }
+        // Con el ponchador a la vista y "Pedir el PIN para cerrar", Alt+F4 y la ✕ no cierran: el ponchador pide el PIN de un
+        // administrador ("Este equipo es el ponchador") y, con el PIN bueno, cierra por aquí. Apagar la computadora o cerrar
+        // la sesión de Windows no pasa por onCloseRequest: la app se cierra igual. (En la Mac, Cmd+Q sale por el menú de la
+        // app sin pasar por aquí: no se toca, porque también es lo que usa macOS al apagar o cerrar la sesión.)
+        com.vitrinapos.platform.KioskExit.close = { graph.repo.close(); exitApplication() }
         Window(
-            onCloseRequest = { graph.repo.close(); exitApplication() },
+            onCloseRequest = { com.vitrinapos.platform.DesktopKiosk.closeRequest(graph.repo.settings.value) { graph.repo.close(); exitApplication() } },
             title = "Vitrina POS",
             icon = remember { BitmapPainter(Thread.currentThread().contextClassLoader.getResourceAsStream("icono.png")!!.use { it.readAllBytes() }.decodeToImageBitmap()) },
             state = state,

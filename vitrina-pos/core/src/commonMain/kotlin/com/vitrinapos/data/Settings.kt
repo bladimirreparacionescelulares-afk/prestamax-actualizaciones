@@ -262,6 +262,8 @@ class AppSettings internal constructor(
     val ponchadores: String get() = operations.ponchadores
     val kioskOn: Boolean get() = operations.kioskOn
     val kioskShowWorking: Boolean get() = operations.kioskShowWorking
+    val kioskLockTask: Boolean get() = operations.kioskLockTask
+    val kioskClosePin: Boolean get() = operations.kioskClosePin
     val loyalty: String get() = operations.loyalty
     val staffCardOn: Boolean get() = operations.staffCardOn
     val staffCardPinActions: String get() = operations.staffCardPinActions
@@ -717,6 +719,8 @@ class AppSettings internal constructor(
         ponchadores: String = this.ponchadores,
         kioskOn: Boolean = this.kioskOn,
         kioskShowWorking: Boolean = this.kioskShowWorking,
+        kioskLockTask: Boolean = this.kioskLockTask,
+        kioskClosePin: Boolean = this.kioskClosePin,
         loyalty: String = this.loyalty,
         staffCardOn: Boolean = this.staffCardOn,
         staffCardPinActions: String = this.staffCardPinActions,
@@ -764,6 +768,8 @@ class AppSettings internal constructor(
             ponchadores = ponchadores,
             kioskOn = kioskOn,
             kioskShowWorking = kioskShowWorking,
+            kioskLockTask = kioskLockTask,
+            kioskClosePin = kioskClosePin,
             loyalty = loyalty,
             staffCardOn = staffCardOn,
             staffCardPinActions = staffCardPinActions,
@@ -956,6 +962,8 @@ class AppSettings internal constructor(
         "ponchadores" to ponchadores,
         "kioskOn" to kioskOn.toString(),
         "kioskShowWorking" to kioskShowWorking.toString(),
+        "kioskLockTask" to kioskLockTask.toString(),
+        "kioskClosePin" to kioskClosePin.toString(),
         "tvArea" to tvArea.toString(),
         "modImei" to modImei.toString(),
         "modVariants" to modVariants.toString(),
@@ -1072,6 +1080,8 @@ class AppSettings internal constructor(
             "scaleAutoSend", "scaleNameMax",
             // Modo ponchador (60): si este equipo está de ponchador y si muestra quién está trabajando.
             "kioskOn", "kioskShowWorking",
+            // Que no se pueda salir del ponchador: fijar la app (Android) y pedir el PIN para cerrar la ventana (computadora).
+            "kioskLockTask", "kioskClosePin",
         )
 
         /**
@@ -1318,6 +1328,8 @@ class AppSettings internal constructor(
                     ponchadores = s("ponchadores", d.ponchadores),
                     kioskOn = b("kioskOn", d.kioskOn),
                     kioskShowWorking = b("kioskShowWorking", d.kioskShowWorking),
+                    kioskLockTask = b("kioskLockTask", d.kioskLockTask),
+                    kioskClosePin = b("kioskClosePin", d.kioskClosePin),
                     loyalty = s("loyalty", d.loyalty).take(2_000),
                     staffCardOn = b("staffCardOn", d.staffCardOn),
                     staffCardPinActions = s("staffCardPinActions", d.staffCardPinActions),
@@ -1713,6 +1725,10 @@ internal data class OperationSettings(
     val kioskOn: Boolean = false,
     /** En la pantalla del ponchador: "Hoy en el trabajo" (de este equipo). */
     val kioskShowWorking: Boolean = true,
+    /** "Fijar la app en la pantalla" (de este equipo): en Android, el ponchador fija la app (no deja ir a otras apps ni al inicio). */
+    val kioskLockTask: Boolean = true,
+    /** "Pedir el PIN para cerrar" (de este equipo): en la computadora, Alt+F4 y la ✕ piden el PIN del administrador en el ponchador. */
+    val kioskClosePin: Boolean = true,
     /** Puntos para clientes (74): la configuración en una sola clave (ver Loyalty.Config). Vacío = apagado. */
     val loyalty: String = "",
     // ---------- Carnet de permisos (87) ----------

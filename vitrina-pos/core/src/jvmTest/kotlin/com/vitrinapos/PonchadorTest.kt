@@ -12,6 +12,7 @@ import com.vitrinapos.data.RuleException
 import com.vitrinapos.data.Time
 import com.vitrinapos.data.WorkSchedule
 import com.vitrinapos.data.kioskPunch
+import com.vitrinapos.data.logKioskClose
 import com.vitrinapos.data.printCarnet
 import com.vitrinapos.data.saveEmployee
 import com.vitrinapos.data.setPunchPin
@@ -319,5 +320,37 @@ class PonchadorTest {
         r.applyLocal(Op.SetPonchador(r.deviceId, "", false))
         assertNull(Ponchador.stationName(r.currentSettings(), r.deviceId))
         assertFailsWith<RuleException> { r.kioskPunch(Op.KioskPunch(pedro, Attendance.OUT, now + 120_000L, Ponchador.PIN, photo = "pc_${now}_2.jpg")) }
+    }
+
+    @Test
+    fun queNoSePuedaSalirVieneEncendidoYSeGuardaEnEsteEquipo(): Unit = runBlocking {
+        val r = repo("ponchador-salir")
+        // De fábrica, los dos encendidos ("Fijar la app en la pantalla" y "Pedir el PIN para cerrar").
+        val d = com.vitrinapos.data.AppSettings()
+        assertTrue(d.kioskLockTask); assertTrue(d.kioskClosePin)
+        assertTrue(r.currentSettings().kioskLockTask && r.currentSettings().kioskClosePin)
+        // Se guardan (con el copy de su grupo) y vuelven igual; son de este equipo, como "kioskOn".
+        r.updateSettings { it.copy(kioskLockTask = false, kioskClosePin = false) }
+        assertTrue(!r.currentSettings().kioskLockTask && !r.currentSettings().kioskClosePin)
+        val back = com.vitrinapos.data.AppSettings.fromMap(r.currentSettings().toMap())
+        assertTrue(!back.kioskLockTask && !back.kioskClosePin)
+        assertTrue("kioskLockTask" in com.vitrinapos.data.AppSettings.LOCAL_KEYS && "kioskClosePin" in com.vitrinapos.data.AppSettings.LOCAL_KEYS)
+        // Cerrar la ventana pide el PIN solo con el ponchador a la vista y el ajuste encendido.
+        assertTrue(Ponchador.closeNeedsPin(true, d))
+        assertTrue(!Ponchador.closeNeedsPin(false, d))
+        assertTrue(!Ponchador.closeNeedsPin(true, d.copy(kioskClosePin = false)))
+    }
+
+    @Test
+    fun cerrarElPonchadorQuedaEnLaActividad(): Unit = runBlocking {
+        val r = repo("ponchador-cerrar")
+        r.station()
+        val admin = r.currentUser.value!!
+        // En el ponchador no hay nadie adentro: queda a nombre de quien puso su PIN.
+        r.currentUser.value = null
+        r.logKioskClose(admin, "2468")
+        val a = r.activity(0, Long.MAX_VALUE).first { it.action == Ponchador.CLOSED_ACTION }
+        assertEquals("Bladimir Sánchez", a.userName)
+        assertEquals("Bladimir Sánchez · Entrada principal", a.detail)
     }
 }

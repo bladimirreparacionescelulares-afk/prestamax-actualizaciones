@@ -99,6 +99,12 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    /** Se va a otra app o al inicio (la casita, las apps recientes): el ponchador lo avisa al volver (ver KioskWindowMode). */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        com.vitrinapos.platform.AndroidKiosk.leaves.value++
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
