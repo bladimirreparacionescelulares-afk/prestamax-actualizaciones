@@ -23,8 +23,12 @@ sealed class Op {
     @Serializable @SerialName("categoryDel")
     data class DeleteCategory(val id: Long, val onlyIfEmpty: Boolean = false) : Op()
 
+    /**
+     * Crear o cambiar un producto. [was]: el producto como se veía al abrir su ficha (null al crearlo y en equipos de antes).
+     * Con él solo se guarda lo que se cambió; lo que otro equipo cambió mientras tanto se queda (ver [EditMerge]).
+     */
     @Serializable @SerialName("product")
-    data class SaveProduct(val draft: ProductDraft, val user: String) : Op()
+    data class SaveProduct(val draft: ProductDraft, val user: String, val was: ProductDraft? = null) : Op()
 
     /** Asigna un código interno a los productos que no tienen. Devuelve {id: código}. */
     @Serializable @SerialName("ensureCodes")
@@ -113,6 +117,8 @@ sealed class Op {
         val wholesale: Boolean? = null,
         /** WhatsApp automático (89): "Acepta recibir avisos por WhatsApp" (null = no se cambia; se manda solo si cambió). */
         val waOptIn: Boolean? = null,
+        /** El cliente como se veía al abrir su ficha (null en equipos de antes): solo se guarda lo que se cambió ([EditMerge]). */
+        val was: ClientWas? = null,
     ) : Op()
 
     @Serializable @SerialName("clientDel")

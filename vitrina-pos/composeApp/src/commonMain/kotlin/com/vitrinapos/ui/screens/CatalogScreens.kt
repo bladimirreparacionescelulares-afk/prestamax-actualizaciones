@@ -693,7 +693,40 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     val packProblem = if (sellsByPack) com.vitrinapos.data.Packs.problem(packs, price ?: 0) else null
     var baseline by remember { mutableStateOf<List<Any?>?>(null) }
     androidx.compose.runtime.SideEffect { if (loaded && baseline == null) baseline = snapshot }
+    // Lo que se veía al abrir la ficha: al guardar solo cuenta lo que se cambió (lo que otro equipo cambió mientras tanto se queda).
+    var wasDraft by remember { mutableStateOf<ProductDraft?>(null) }
     com.vitrinapos.ui.components.TrackUnsaved(baseline != null && snapshot != baseline && !saved)
+
+    /** El producto como queda con lo que hay en la ficha (al guardar; y al abrirla, lo que se veía). */
+    fun draft(): ProductDraft = ProductDraft(
+        id = id, name = name, code = code, categoryId = categoryId, supplierId = supplierId,
+        cost = recipeCost ?: cost ?: 0, price = price ?: 0, initialStock = if (id == null) stock ?: 0.0 else 0.0,
+        minStock = minStock ?: 0.0, unit = unit, taxable = com.vitrinapos.data.Itbis.draftOf(taxChoice).first,
+        taxRate = com.vitrinapos.data.Itbis.draftOf(taxChoice).second, trackStock = (if (recipeOn) recipeForm.trackStock(trackStock) else trackStock) && !isService,
+        imagePath = imagePath, description = description, isService = isService,
+        serialized = serialized && !isService, variantGroup = if (isService) "" else variantGroup,
+        variantName = if (isService) "" else variantName.trim(),
+        sessions = if (isService) (sessions ?: 0.0).toInt() else 0, sessionDays = if (isService) (if (membership) 30 else (sessionDays ?: 0.0).toInt()) else 0,
+        membership = isService && membership, rollover = isService && membership && rollover,
+        packs = if (sellsByPack) packs.toList() else emptyList(),
+        scale = com.vitrinapos.data.ScaleInfo(
+            if (!isService && com.vitrinapos.data.Scale.isWeight(unit)) scaleCode.trim() else "",
+            shelfDays.toIntOrNull() ?: 0,
+        ),
+        drug = if (app.pharmaOn(s) && !isService) drug else null,
+        weigh = if (!isService && com.vitrinapos.data.Scale.isWeight(unit)) weigh else com.vitrinapos.data.WeighInfo(),
+        // Con las áreas apagadas no se toca (0 = sin área).
+        areaId = if (app.areasOn()) areaId ?: 0 else null,
+        // Uno u otro: el que no está elegido se guarda vacío (y en el núcleo, guardar uno borra el otro).
+        offer = if (asks || cutMode != PriceCut.OFFER) com.vitrinapos.data.OfferInfo(0, "") else offer,
+        discount = if (asks || cutMode != PriceCut.DISCOUNT || discountPct !in 1..com.vitrinapos.data.Offers.MAX_PCT) com.vitrinapos.data.DiscountInfo(0, "")
+            else com.vitrinapos.data.DiscountInfo(discountPct, discountDay?.toString() ?: ""),
+        askPrice = com.vitrinapos.data.AskPrice(asks, if (asks) askDetail else ""),
+        meat = if (!isService && com.vitrinapos.data.Scale.isWeight(unit)) com.vitrinapos.data.MeatInfo(buyUnit, carcass && trackStock) else com.vitrinapos.data.MeatInfo(),
+        // Venta al por mayor (85): solo con la venta al por mayor encendida (si no, no se toca).
+        wholesale = if (app.settingsNow.wholesaleOn && !asks) wholesale.let { w -> if (w.mode == com.vitrinapos.data.Wholesale.FIXED && w.price >= (price ?: 0)) w.copy(mode = com.vitrinapos.data.Wholesale.GENERAL, price = 0) else w } else null,
+    )
+    androidx.compose.runtime.SideEffect { if (loaded && id != null && wasDraft == null) wasDraft = draft() }
 
     var saving by remember { mutableStateOf(false) }
     fun save(another: Boolean, belowOk: Boolean = false) {
@@ -708,36 +741,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
         if (belowCost && !belowOk && (app.can(com.vitrinapos.data.Permission.COST_EDIT) || app.can(com.vitrinapos.data.Permission.REPORTS)) && !asks) { belowAsk = another; return }
         saving = true
         scope.launch {
-            val newId = try { app.repo.saveProduct(
-                ProductDraft(
-                    id = id, name = name, code = code, categoryId = categoryId, supplierId = supplierId,
-                    cost = recipeCost ?: cost ?: 0, price = price ?: 0, initialStock = if (id == null) stock ?: 0.0 else 0.0,
-                    minStock = minStock ?: 0.0, unit = unit, taxable = com.vitrinapos.data.Itbis.draftOf(taxChoice).first,
-                    taxRate = com.vitrinapos.data.Itbis.draftOf(taxChoice).second, trackStock = (if (recipeOn) recipeForm.trackStock(trackStock) else trackStock) && !isService,
-                    imagePath = imagePath, description = description, isService = isService,
-                    serialized = serialized && !isService, variantGroup = if (isService) "" else variantGroup,
-                    variantName = if (isService) "" else variantName.trim(),
-                    sessions = if (isService) (sessions ?: 0.0).toInt() else 0, sessionDays = if (isService) (if (membership) 30 else (sessionDays ?: 0.0).toInt()) else 0,
-                    membership = isService && membership, rollover = isService && membership && rollover,
-                    packs = if (sellsByPack) packs.toList() else emptyList(),
-                    scale = com.vitrinapos.data.ScaleInfo(
-                        if (!isService && com.vitrinapos.data.Scale.isWeight(unit)) scaleCode.trim() else "",
-                        shelfDays.toIntOrNull() ?: 0,
-                    ),
-                    drug = if (app.pharmaOn(s) && !isService) drug else null,
-                    weigh = if (!isService && com.vitrinapos.data.Scale.isWeight(unit)) weigh else com.vitrinapos.data.WeighInfo(),
-                    // Con las áreas apagadas no se toca (0 = sin área).
-                    areaId = if (app.areasOn()) areaId ?: 0 else null,
-                    // Uno u otro: el que no está elegido se guarda vacío (y en el núcleo, guardar uno borra el otro).
-                    offer = if (asks || cutMode != PriceCut.OFFER) com.vitrinapos.data.OfferInfo(0, "") else offer,
-                    discount = if (asks || cutMode != PriceCut.DISCOUNT || discountPct !in 1..com.vitrinapos.data.Offers.MAX_PCT) com.vitrinapos.data.DiscountInfo(0, "")
-                        else com.vitrinapos.data.DiscountInfo(discountPct, discountDay?.toString() ?: ""),
-                    askPrice = com.vitrinapos.data.AskPrice(asks, if (asks) askDetail else ""),
-                    meat = if (!isService && com.vitrinapos.data.Scale.isWeight(unit)) com.vitrinapos.data.MeatInfo(buyUnit, carcass && trackStock) else com.vitrinapos.data.MeatInfo(),
-                    // Venta al por mayor (85): solo con la venta al por mayor encendida (si no, no se toca).
-                    wholesale = if (app.settingsNow.wholesaleOn && !asks) wholesale.let { w -> if (w.mode == com.vitrinapos.data.Wholesale.FIXED && w.price >= (price ?: 0)) w.copy(mode = com.vitrinapos.data.Wholesale.GENERAL, price = 0) else w } else null,
-                ),
-            ) } finally { saving = false }
+            val newId = try { app.repo.saveProduct(draft(), wasDraft) } finally { saving = false }
             if (original?.imagePath != null && original?.imagePath != imagePath) app.repo.deleteImage(original?.imagePath)
             if (!isService) envForm.saveIfChanged(app, newId, if (sellsByPack) packs.toList() else emptyList())
             if (!isService) recipeForm.saveIfChanged(app, newId)?.let { app.toast("La receta no se guardó: $it") }

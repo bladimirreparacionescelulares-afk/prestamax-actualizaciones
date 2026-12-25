@@ -174,6 +174,8 @@ fun ClientFormScreen(id: Long?) {
     // WhatsApp automático: el permiso del cliente (se manda solo si cambió).
     var waOptIn by remember { mutableStateOf(false) }
     var waOptInWas by remember { mutableStateOf(false) }
+    // Lo que se veía al abrir la ficha: al guardar solo cuenta lo que se cambió (lo que otro equipo cambió mientras tanto se queda).
+    var was by remember { mutableStateOf<com.vitrinapos.data.ClientWas?>(null) }
     var showErrors by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     // Eliminar (67): solo quien nunca compró nada, sin saldo a favor ni deuda; lo demás se archiva desde su ficha.
@@ -183,6 +185,7 @@ fun ClientFormScreen(id: Long?) {
             name = c.name; phone = c.phone; email = c.email; docId = c.docId; address = c.address; notes = c.notes; health = c.healthNotes; birthday = com.vitrinapos.data.Birthday.input(c.birthday)
             wholesale = c.wholesale == 1L
             waOptIn = c.waOptIn == 1L; waOptInWas = waOptIn
+            was = com.vitrinapos.data.ClientWas.of(c)
         }
     }
     fun save() {
@@ -192,7 +195,7 @@ fun ClientFormScreen(id: Long?) {
         if (spa && com.vitrinapos.data.Birthday.normalize(birthday) == null) return
         scope.launch {
             val newId = app.repo.saveClient(id, name, phone, email, docId, address, notes, healthNotes = if (spa) health else null, birthday = if (spa) birthday else null,
-                wholesale = if (app.settingsNow.wholesaleOn) wholesale else null, waOptIn = waOptIn.takeIf { it != waOptInWas })
+                wholesale = if (app.settingsNow.wholesaleOn) wholesale else null, waOptIn = waOptIn.takeIf { it != waOptInWas }, was = was)
             // Si venía del cobro sin cliente, lo deja elegido.
             if (id == null && app.cart.isNotEmpty() && app.cartClient == null) app.cartClient = app.repo.clientById(newId)
             app.toast("Cliente guardado")

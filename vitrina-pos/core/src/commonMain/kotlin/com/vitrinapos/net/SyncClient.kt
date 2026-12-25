@@ -253,6 +253,9 @@ class SyncClient(
     // ---------- RemoteGateway ----------
 
     /** Un principal de antes de las áreas no entiende sus operaciones (crear un área, asignar equipos…). */
+    /** A un principal que no sabe juntar lo que cambiaron dos equipos no se le manda lo que se veía (guarda todo, como antes). */
+    private fun forPrincipal(op: Op): Op = if ((principalLevel ?: NET_LEVEL) < NET_LEVEL_FIELD_MERGE) com.vitrinapos.data.EditMerge.withoutWas(op) else op
+
     private fun areasTooOld(op: Op) = com.vitrinapos.data.Areas.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_AREAS
 
     override suspend fun execute(op: Op, opId: String): JsonElement {
@@ -290,7 +293,7 @@ class SyncClient(
         if (com.vitrinapos.data.SuperReports.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_NO_REORDER) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.SuperReports.oldPrincipalText(principalName))
         if (com.vitrinapos.data.RepairsTogether.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_REPAIRS_TOGETHER) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.RepairsTogether.oldPrincipalText(principalName))
         val resp = try {
-            call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
+            call(ApiRequest("op", opId = opId, op = forPrincipal(op), user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
         } catch (e: HttpStatusException) {
             // Un principal con una versión vieja no conoce los pedidos: no es que quitó el acceso. El pedido queda aquí (cola).
             if (e.code == 401 && Orders.needsNewPrincipal(op) && principalIsOld())
@@ -473,7 +476,7 @@ class SyncClient(
             // "No volver a pedir" sin conexión espera a que actualicen el principal (uno viejo perdería la marca).
             if (com.vitrinapos.data.SuperReports.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_NO_REORDER) throw KeepInQueue(com.vitrinapos.data.SuperReports.oldPrincipalText(principalName))
             val resp = try {
-                call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
+                call(ApiRequest("op", opId = opId, op = forPrincipal(op), user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
             } catch (e: HttpStatusException) {
                 if (e.code == 401 && Orders.needsNewPrincipal(op) && principalIsOld()) throw KeepInQueue(Orders.oldPrincipalText(principalName))
                 throw e

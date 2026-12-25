@@ -423,7 +423,7 @@ fun RepairReceiveScreen(editId: Long?, reentryOf: Long? = null, returnKind: Stri
                 val c = pickedClient
                 val newName = d.clientName.trim()
                 if (fixName && c != null && newName.isNotEmpty() && newName != c.name) {
-                    app.repo.saveClient(c.id, newName, c.phone, c.email, c.docId, c.address, c.notes)
+                    app.repo.saveClient(c.id, newName, c.phone, c.email, c.docId, c.address, c.notes, was = com.vitrinapos.data.ClientWas.of(c))
                 }
                 val id = app.repo.saveRepair(d.copy(estimatedAt = eta, clientName = newName), depositMethod,
                     if (inDrawer) com.vitrinapos.data.Payroll.parseDay(leftOnText) else null)
@@ -1270,7 +1270,7 @@ private fun AddPhoneDialog(r: RepairOrder, onDismiss: () -> Unit) {
                     try {
                         app.repo.saveRepair(r.toDraft().copy(clientPhone = phone))
                         r.clientId?.let { app.repo.clientById(it) }?.takeIf { it.phone.isBlank() }?.let { c ->
-                            app.repo.saveClient(c.id, c.name, phone, c.email, c.docId, c.address, c.notes)
+                            app.repo.saveClient(c.id, c.name, phone, c.email, c.docId, c.address, c.notes, was = com.vitrinapos.data.ClientWas.of(c))
                         }
                         app.toast("Teléfono guardado")
                         onDismiss()

@@ -402,7 +402,7 @@ fun WhatsAppDialog(r: RepairOrder, prefer: String? = null, news: String? = null,
                 val url = "https://wa.me/$number?text=" + URLEncoder.encode(text, "UTF-8").replace("+", "%20")
                 val c = client
                 if (offerSave && saveIt && c != null) scope.launch {
-                    runCatching { app.repo.saveClient(c.id, c.name, phone.trim(), c.email, c.docId, c.address, c.notes) }
+                    runCatching { app.repo.saveClient(c.id, c.name, phone.trim(), c.email, c.docId, c.address, c.notes, was = com.vitrinapos.data.ClientWas.of(c)) }
                         .onSuccess { app.toast("Número guardado en ${c.name}") }
                         .onFailure { app.toast("No se pudo guardar el número: ${it.message}") }
                 }

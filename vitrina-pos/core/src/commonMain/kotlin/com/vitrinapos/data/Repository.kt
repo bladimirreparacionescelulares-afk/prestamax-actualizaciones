@@ -1112,7 +1112,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         applyLocalOnce(op, actor, device, branch, opId).first
 
     /** Como [applyLocal]; además dice si la operación ya se había aplicado antes (un reenvío con el mismo [opId]). */
-    fun applyLocalOnce(op: Op, actor: String? = null, device: String? = null, branch: Long = branchId, opId: String = ""): Pair<JsonElement, Boolean> {
+    fun applyLocalOnce(incoming: Op, actor: String? = null, device: String? = null, branch: Long = branchId, opId: String = ""): Pair<JsonElement, Boolean> {
         var repeated = false
         val result = locked {
             opBranch = branch
@@ -1121,6 +1121,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 // Una operación reenviada (corte de red, reintento) que ya se aplicó devuelve el mismo resultado sin aplicarse otra vez.
                 // Se revisa y se anota dentro del mismo candado y la misma transacción: dos envíos iguales a la vez no pasan los dos (2.7a).
                 if (opId.isNotBlank()) db.syncQueries.appliedGet(opId).executeAsOneOrNull()?.let { repeated = true; return@transactionWithResult Json.parseToJsonElement(it) }
+                // Dos equipos cambiando el mismo producto o cliente: solo se guarda lo que cambió quien guarda (lo demás queda como
+                // está ahora); si los dos cambiaron el mismo dato, queda este y se anota en la actividad.
+                val (op, clash) = mergeEdits(incoming)
                 // Se describe antes de aplicar, para ver los valores anteriores (precio viejo, nombre de lo que se borra…).
                 val audit = runCatching { describe(op) }.getOrNull()
                 // Cierre del año: lo de un año cerrado no se cambia.
@@ -1786,6 +1789,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 // Recetas (77): el costo de lo que tiene receta sigue al de sus ingredientes.
                 if (Recipes.followsCost(op)) followRecipeCosts(now)
                 if (audit != null) db.auditQueries.insert(audit.first, audit.second.take(400), actor ?: userName, device ?: localDeviceName, now)
+                if (clash != null) db.auditQueries.insert(EditMerge.AUDIT_TITLE, clash.take(400), actor ?: userName, device ?: localDeviceName, now)
                 if (opId.isNotBlank()) db.syncQueries.appliedPut(opId, r.toString(), now)
                 r
             }
@@ -2171,6 +2175,33 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         val owner = d.variantGroup.removePrefix("g").toLongOrNull()
         if (d.variantGroup.startsWith("g") && owner != null && owner != id) db.productQueries.joinGroup(d.variantGroup, owner)
+    }
+
+    /**
+     * Cambiar un producto o un cliente con lo que se veía al abrir su ficha ([Op.SaveProduct.was], [Op.SaveClient.was]):
+     * la operación con solo lo que cambió quien guarda (lo demás, como está ahora) y el texto para la actividad si los dos
+     * equipos cambiaron el mismo dato (null si no). Lo demás pasa igual.
+     */
+    private fun mergeEdits(op: Op): Pair<Op, String?> {
+        if (op is Op.SaveProduct && op.was != null) {
+            val p = op.draft.id?.let { db.productQueries.selectById(it).executeAsOneOrNull() } ?: return op.copy(was = null) to null
+            val sym = currentSettings().currencySymbol
+            val cats by lazy { db.categoryQueries.selectAll().executeAsList().associate { it.id to it.name } }
+            val sups by lazy { db.supplierQueries.selectAll().executeAsList().associate { it.id to it.name } }
+            val names = EditMerge.Names(
+                money = { Money.format(it, sym) },
+                category = { id -> id?.let { cats[it] ?: "otra categoría" } ?: "sin categoría" },
+                supplier = { id -> id?.let { sups[it] ?: "otro proveedor" } ?: "sin proveedor" },
+            )
+            val (d, clashes) = EditMerge.product(op.draft, op.was, EditMerge.productNow(p, settings.value.taxRate), names)
+            return op.copy(draft = d, was = null) to clashes.takeIf { it.isNotEmpty() }?.let { EditMerge.auditText(p.fullName, it) }
+        }
+        if (op is Op.SaveClient && op.was != null) {
+            val c = op.id?.let { db.clientQueries.selectById(it).executeAsOneOrNull() } ?: return op.copy(was = null) to null
+            val (merged, clashes) = EditMerge.client(op, c)
+            return merged to clashes.takeIf { it.isNotEmpty() }?.let { EditMerge.auditText(c.name, it) }
+        }
+        return op to null
     }
 
     /** Crea o cambia un producto (dentro de la transacción). Devuelve su id. */
@@ -6924,7 +6955,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     suspend fun productByCode(code: String): Product? = withContext(io) { db.productQueries.selectByCode(code.trim()).executeAsOneOrNull() }
 
-    suspend fun saveProduct(d: ProductDraft): Long = run(Op.SaveProduct(d, userName)).asId()
+    /** [was]: el producto como se veía al abrir su ficha (al cambiar uno): solo se guarda lo que se cambió ([EditMerge]). */
+    suspend fun saveProduct(d: ProductDraft, was: ProductDraft? = null): Long = run(Op.SaveProduct(d, userName, was?.takeIf { d.id != null })).asId()
 
     /** [unusedOnly]: solo si no se ha usado, y lo que entró sale con un ajuste (Escanear y crear, ver [productUse]). */
     suspend fun deleteProduct(id: Long, unusedOnly: Boolean = false) { run(Op.DeleteProduct(id, unusedOnly, userName)) }
@@ -7301,9 +7333,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     // ================= Clientes y proveedores =================
 
+    /** [was]: el cliente como se veía al abrir la ficha (al cambiar uno): solo se guarda lo que se cambió ([EditMerge]). */
     suspend fun saveClient(id: Long?, name: String, phone: String, email: String, docId: String, address: String, notes: String, healthNotes: String? = null, birthday: String? = null,
-        wholesale: Boolean? = null, waOptIn: Boolean? = null): Long =
-        run(Op.SaveClient(id, name, phone, email, docId, address, notes, healthNotes = healthNotes, birthday = birthday, wholesale = wholesale, waOptIn = waOptIn)).asId()
+        wholesale: Boolean? = null, waOptIn: Boolean? = null, was: ClientWas? = null): Long =
+        run(Op.SaveClient(id, name, phone, email, docId, address, notes, healthNotes = healthNotes, birthday = birthday, wholesale = wholesale, waOptIn = waOptIn,
+            was = was?.takeIf { id != null })).asId()
 
     /** WhatsApp automático (89): el permiso del cliente (la fecha cambia solo si cambia el permiso). */
     internal fun setClientWaOpt(id: Long, on: Boolean, now: Long) {
@@ -7761,7 +7795,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** Cumpleaños, consentimiento y notas de salud del cliente (centro de masajes). */
     suspend fun saveSpaFile(c: Client, birthday: String, healthNotes: String, consentNotes: String?) {
-        run(Op.SaveClient(c.id, c.name, c.phone, c.email, c.docId, c.address, c.notes, healthNotes = healthNotes, birthday = birthday, consentNotes = consentNotes))
+        run(Op.SaveClient(c.id, c.name, c.phone, c.email, c.docId, c.address, c.notes, healthNotes = healthNotes, birthday = birthday, consentNotes = consentNotes, was = ClientWas.of(c)))
     }
 
     /** Resumen del día para la agenda: citas, cabinas libres ahora, por confirmar mañana, cumpleaños y paquetes por renovar. */
@@ -7870,7 +7904,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     suspend fun setHealthNotes(c: Client, notes: String) {
-        run(Op.SaveClient(c.id, c.name, c.phone, c.email, c.docId, c.address, c.notes, healthNotes = notes))
+        run(Op.SaveClient(c.id, c.name, c.phone, c.email, c.docId, c.address, c.notes, healthNotes = notes, was = ClientWas.of(c)))
     }
 
     // ================= Ventas a crédito =================
@@ -7904,7 +7938,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** Cambia el límite de crédito de un cliente (0 = sin crédito). */
     suspend fun setCreditLimit(c: Client, limit: Long) {
-        run(Op.SaveClient(c.id, c.name, c.phone, c.email, c.docId, c.address, c.notes, creditLimit = limit))
+        run(Op.SaveClient(c.id, c.name, c.phone, c.email, c.docId, c.address, c.notes, creditLimit = limit, was = ClientWas.of(c)))
     }
 
     suspend fun voidSale(saleId: Long, reason: String = "") {

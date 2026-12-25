@@ -52,8 +52,10 @@ const val PROTOCOL_VERSION = 1
  *   más y los mensajes de los clientes.
  * - 38: Ponerse al día al actualizar: un equipo pide de nuevo, desde el inicio, solo las tablas que su versión anterior no
  *   conocía o que tienen columnas nuevas ("changes" con [ApiRequest.tables]).
+ * - 39: Dos equipos cambiando el mismo producto o cliente: la ficha manda lo que se veía al abrirla ("was") y el principal
+ *   guarda solo lo que se cambió (ver [com.vitrinapos.data.EditMerge]). A uno de antes no se le manda (guarda todo, como antes).
  */
-const val NET_LEVEL = 38
+const val NET_LEVEL = 39
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -129,6 +131,8 @@ const val NET_LEVEL_STAFF_CARD = 36
 const val NET_LEVEL_DEVICE_CREDIT = 37
 /** Desde este nivel el principal da los cambios de solo algunas tablas (un equipo que se actualizó se pone al día). */
 const val NET_LEVEL_RESYNC = 38
+/** Desde este nivel el principal junta lo que cambiaron dos equipos en el mismo producto o cliente ([com.vitrinapos.data.EditMerge]). */
+const val NET_LEVEL_FIELD_MERGE = 39
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)
