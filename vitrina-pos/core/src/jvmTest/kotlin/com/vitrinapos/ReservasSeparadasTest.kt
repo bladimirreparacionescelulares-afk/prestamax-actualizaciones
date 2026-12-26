@@ -91,6 +91,24 @@ class ReservasSeparadasTest {
         assertTrue(Bookings.conf(after, BookingKind.WASH).confirm)
     }
 
+    /** La TV, el seguimiento del ticket y el carnet del socio usan el enlace de la página del lavadero (no el del negocio). */
+    @Test
+    fun lasCosasDelLavaderoUsanSuEnlace() = runBlocking<Unit> {
+        val r = repo("rs-enlace-lavado", carwash = true, spa = true)
+        // Sin guardar la página: es el enlace de siempre.
+        assertEquals("bladitech", Bookings.washSlug(r.currentSettings()))
+        // La página del lavadero con otro enlace: ese; el del negocio queda igual (los ya impresos siguen sirviendo en la nube).
+        val wash = Bookings.conf(r.currentSettings(), BookingKind.WASH)
+        r.saveSettings(r.currentSettings().copy(bookingWash = Bookings.encode(wash.copy(slug = "bladi-car-wash"))))
+        assertEquals("bladi-car-wash", Bookings.washSlug(r.currentSettings()))
+        assertEquals("bladitech", r.currentSettings().bookingSlug)
+        // La página guardada sin enlace: el del negocio.
+        r.saveSettings(r.currentSettings().copy(bookingWash = Bookings.encode(wash.copy(slug = ""))))
+        assertEquals("bladitech", Bookings.washSlug(r.currentSettings()))
+        // Sin lavadero no hay enlace del lavadero: queda el del negocio (nunca el "-lavado" que no está anotado).
+        assertEquals("bladitech", Bookings.washSlug(repo("rs-enlace-spa", carwash = false, spa = true).currentSettings()))
+    }
+
     @Test
     fun enMasajesSoloLoMarcado() = runBlocking<Unit> {
         val r = repo("rs-marcado", carwash = true, spa = true)

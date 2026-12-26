@@ -141,7 +141,7 @@ class TicketAnchoTest {
             "pedido" to Ticket.forOrder(s, order, Orders.qr(order)),
             "pago-lavador" to Ticket.forWasherPay(s, washerPay, "Del lunes 7 al domingo 13 de diciembre de 2026"),
             "carnet-socio" to Ticket.forMemberCard(s, member, "SOC-000123", "https://vitrinapos.app/m/bladitech/SOC-000123"),
-            "cartel-reservas" to Ticket.forBookingPoster(s, "https://vitrinapos.app/reservas/bladi-tech-celular-accesorios", "Reparaciones, lavado de vehículos y masajes relajantes"),
+            "cartel-reservas" to Ticket.forBookingPoster(s, "https://vitrinapos.app/reservas/bladi-tech-celular-accesorios", "Reparaciones, lavado de vehículos y masajes relajantes", com.vitrinapos.data.BookingKind.WASH),
             "prueba" to Ticket.test(s),
             "prueba-conexion" to Ticket.connectionTest(s, "Red · 192.168.100.250:9100 (Impresora de la cocina, segundo piso)"),
         )

@@ -18,6 +18,8 @@ import com.vitrinapos.data.Roles
 import com.vitrinapos.data.Time
 import com.vitrinapos.platform.DesktopPlatform
 import com.vitrinapos.ui.screens.BookingPreview
+import com.vitrinapos.ui.screens.washCardLink
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import kotlin.coroutines.EmptyCoroutineContext
@@ -132,5 +134,40 @@ class ReservasSeparadasUiTest {
             assertFalse(has("Se reserva en Masajes"))
         }
         n.g.repo.close()
+    }
+
+    /**
+     * La TV, el QR del ticket y el carnet del socio van con el enlace de la página del lavadero; el cartel con QR de cada
+     * página lleva arriba el nombre de esa página (vacío = el del negocio).
+     */
+    @Test
+    fun losEnlacesDelLavaderoYElCartelSonDeSuPagina(): Unit = runBlocking {
+        val b = biz("rs-ui-enlaces")
+        val r = b.g.repo
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        try {
+            val app = AppState(b.g, scope)
+            app.bookingBaseUrl = "https://reservas.facturaprord.online"
+            r.saveSettings(r.currentSettings().copy(washScreenKey = "clave-tv"))
+            // Sin guardar la página del lavadero: el enlace de siempre.
+            assertEquals("https://reservas.facturaprord.online/bladitech/t/L001-ABCD", app.washLiveLink("L001-ABCD"))
+            // La página del lavadero con su enlace y su nombre: la TV, el ticket y el carnet la siguen.
+            val wash = Bookings.conf(r.currentSettings(), BookingKind.WASH)
+            r.saveSettings(r.currentSettings().copy(bookingWash = Bookings.encode(wash.copy(slug = "bladi-car-wash", name = "Bladi Car Wash"))))
+            assertEquals("bladitech", app.settingsNow.bookingSlug)
+            assertEquals("https://reservas.facturaprord.online/bladi-car-wash/t/L001-ABCD", app.washLiveLink("L001-ABCD"))
+            assertEquals("https://reservas.facturaprord.online/bladi-car-wash/pantalla?k=clave-tv", app.washScreenLink())
+            assertEquals("https://reservas.facturaprord.online/bladi-car-wash/s/S-7K3P?k=clave", app.washCardLink("S-7K3P", "clave"))
+
+            // El cartel: el del lavadero dice "Bladi Car Wash" arriba; el de masajes (sin nombre propio), el del negocio.
+            val s = app.settingsNow
+            val washPoster = com.vitrinapos.print.Ticket.forBookingPoster(s, "https://reservas.facturaprord.online/bladi-car-wash", "Lavado de vehículos", BookingKind.WASH).preview()
+            val spaPoster = com.vitrinapos.print.Ticket.forBookingPoster(s, "https://reservas.facturaprord.online/bladitech-spa", "Masajes", BookingKind.SPA).preview()
+            assertTrue("Bladi Car Wash" in washPoster && "Bladitech" !in washPoster, washPoster)
+            assertTrue("Bladitech" in spaPoster && "Bladi Car Wash" !in spaPoster, spaPoster)
+        } finally {
+            scope.cancel()
+            r.close()
+        }
     }
 }

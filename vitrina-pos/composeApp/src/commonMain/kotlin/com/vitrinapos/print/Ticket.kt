@@ -1364,9 +1364,10 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             return t
         }
 
-        fun forBookingPoster(s: AppSettings, url: String, what: String): Ticket {
+        /** [kind]: la página del cartel; arriba sale su "nombre en la página" (vacío = el del negocio). */
+        fun forBookingPoster(s: AppSettings, url: String, what: String, kind: String): Ticket {
             val t = of(s)
-            header(t, s)
+            header(t, s, name = com.vitrinapos.data.Bookings.pageName(s, kind))
             t.rule()
             t.center("RESERVA DESDE TU CELULAR", Style.Bold)
             t.center(what)
@@ -1402,14 +1403,14 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             return t
         }
 
-        /** Encabezado: logo, nombre en letra grande y los datos del negocio. Con [branch], los de esa sucursal. */
-        private fun header(t: Ticket, s: AppSettings, fiscal: Boolean = false, branch: com.vitrinapos.db.Branch? = null, sale: Boolean = false) {
+        /** Encabezado: logo, nombre en letra grande y los datos del negocio. Con [branch], los de esa sucursal. [name]: otro nombre arriba (el de una página de reservas). */
+        private fun header(t: Ticket, s: AppSettings, fiscal: Boolean = false, branch: com.vitrinapos.db.Branch? = null, sale: Boolean = false, name: String = s.businessName) {
             if (s.ticketLogo && !s.logoPath.isNullOrBlank()) t.logo()
             // Compacto: en el ticket de venta solo el nombre (y la sucursal), en negrita. Un comprobante fiscal y los demás
             // (recepción del taller, corte…) llevan siempre todos los datos.
             val short = t.design == Design.COMPACT && sale && !fiscal
             // Ultraligero: el nombre en negrita del tamaño normal (sin letra grande, que gasta más).
-            t.center(s.businessName.ifBlank { "Mi Tienda" }, if (short || t.design == Design.LIGHT) Style.Bold else Style.Big)
+            t.center(name.ifBlank { "Mi Tienda" }, if (short || t.design == Design.LIGHT) Style.Bold else Style.Big)
             if (branch != null && branch.id != com.vitrinapos.data.MAIN_BRANCH) t.center(branch.name, Style.Bold)
             if (short) return
             if (s.businessTagline.isNotBlank()) {

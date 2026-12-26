@@ -351,6 +351,62 @@ class ReservasTest {
         assertEquals(HttpStatusCode.OK, c.get("/v1/reservas/bladitech/datos").status)
     }
 
+    /**
+     * La pantalla de turnos (TV), el seguimiento del ticket y el carnet del socio van con el enlace de la página del lavadero;
+     * los enlaces de antes (con el enlace del negocio, ya impresos o puestos en la TV) siguen abriendo lo mismo.
+     */
+    @Test
+    fun lasCosasDelLavaderoConElEnlaceDeSuPagina() = testApplication {
+        val c = api()
+        val s = c.business("tv@bladi.com", "Bladitech", "CARWASH")
+        val repo = server.tenants.repo(s.biz)
+        repo.seedWashServices()
+        server.control.addExtraModule(s.biz, Modules.SPA, 0)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(everyDay + mapOf("modSpa" to "true", "bookingSlug" to "bladitech",
+            "washScreenKey" to "clave-de-la-tele-2026"))).status)
+        // La página del lavadero cambia su enlace y su nombre; el del negocio ("bladitech") se queda.
+        val wash = com.vitrinapos.data.Bookings.conf(repo.currentSettings(), BookingKind.WASH)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("bookingWash" to
+            com.vitrinapos.data.Bookings.encode(wash.copy(slug = "bladi-car-wash", name = "Bladi Car Wash"))))).status)
+        val st = repo.currentSettings()
+        assertEquals("bladi-car-wash", com.vitrinapos.data.Bookings.washSlug(st))
+        assertEquals("bladitech", st.bookingSlug)
+        assertEquals(s.biz, server.control.bookingBusiness("bladi-car-wash"))
+        assertEquals(s.biz, server.control.bookingBusiness("bladitech"))
+
+        // Un turno en la cola y un socio con su carnet.
+        val completo = repo.bookableServices(BookingKind.WASH).first { it.name == "Lavado completo" }
+        val price = com.vitrinapos.data.WashPrices.parse(completo.washPrices)!!.priceFor(VehicleType.CARRO, completo.price)
+        val ticket = repo.washById(repo.saveWashTicket(null, "A123456", VehicleType.CARRO, "", "", null, "María", "",
+            listOf(com.vitrinapos.data.WashItem(completo.id, completo.name, price, 20))))!!
+        val now0 = System.currentTimeMillis()
+        repo.db.washMemberQueries.insert(1, "Carlos Gómez", "8095550111", 1, "Club Oro", 1, "L554433", 4, now0 + 10L * 86_400_000L, null, now0, now0)
+        repo.db.washMemberQueries.setCard("S-7K3P", "clave-del-socio-1", now0, repo.db.washMemberQueries.lastId().executeAsOne())
+
+        for (slug in listOf("bladi-car-wash", "bladitech")) {
+            // TV: lo mismo con los dos enlaces, con el nombre de la página del lavadero.
+            val tv: PubScreen = c.get("/v1/reservas/$slug/pantalla?k=clave-de-la-tele-2026").body()
+            assertEquals("Bladi Car Wash", tv.name, slug)
+            assertEquals(listOf(com.vitrinapos.data.Washes.turn(ticket.number)), tv.next.map { it.turn }, slug)
+            assertEquals(HttpStatusCode.NotFound, c.get("/v1/reservas/$slug/pantalla?k=mala").status)
+            assertEquals(HttpStatusCode.OK, c.get("/$slug/pantalla?k=clave-de-la-tele-2026") { header("Host", "reservas.facturaprord.online") }.status)
+            // Seguimiento del ticket.
+            val tk: PubTicket = c.get("/v1/reservas/$slug/t/${ticket.code}").body()
+            assertEquals(com.vitrinapos.data.Washes.turn(ticket.number), tk.turn, slug)
+            assertEquals("Bladi Car Wash", tk.business, slug)
+            assertEquals(HttpStatusCode.OK, c.get("/reservas/$slug/t/${ticket.code}").status)
+            // Carnet del socio: su QR lleva siempre el enlace de la página del lavadero.
+            val card: PubCard = c.get("/v1/reservas/$slug/s/S-7K3P?k=clave-del-socio-1").body()
+            assertEquals("Club Oro", card.plan, slug)
+            assertEquals("Bladi Car Wash", card.business, slug)
+            val qr = c.get("/v1/reservas/$slug/s/S-7K3P/qr.svg?k=clave-del-socio-1").bodyAsText()
+            assertEquals(Reservas.qrSvg("https://localhost/reservas/bladi-car-wash/s/S-7K3P?k=clave-del-socio-1"), qr, slug)
+            assertEquals(HttpStatusCode.NotFound, c.get("/v1/reservas/$slug/s/S-7K3P?k=mala").status)
+        }
+        // Un enlace que no es del negocio, no.
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/reservas/otro-lavado/t/${ticket.code}").status)
+    }
+
     /** Los enlaces de las páginas son únicos: ni entre negocios ni entre el lavadero y masajes del mismo negocio. */
     @Test
     fun enlacesUnicos() = testApplication {

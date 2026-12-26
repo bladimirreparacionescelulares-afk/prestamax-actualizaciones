@@ -200,6 +200,13 @@ object Bookings {
     /** ¿Este módulo está encendido en el negocio? */
     fun moduleOn(s: AppSettings, kind: String) = if (kind == BookingKind.WASH) s.modCarwash else s.modSpa
 
+    /**
+     * El enlace de las cosas del lavadero (la pantalla de turnos de la TV, el seguimiento del ticket y el carnet del socio):
+     * el de la página del lavadero; sin ella (o sin lavadero), el del negocio ([AppSettings.bookingSlug]). La nube sigue
+     * aceptando el enlace del negocio en los que ya se imprimieron o se pusieron en la TV.
+     */
+    fun washSlug(s: AppSettings): String = conf(s, BookingKind.WASH).slug.takeIf { it.isNotBlank() && s.modCarwash } ?: s.bookingSlug
+
     /** El módulo cuya página tiene ese enlace (o null). */
     fun kindOfSlug(s: AppSettings, slug: String): String? =
         BookingKind.all.sortedBy { it != BookingKind.WASH }.firstOrNull { moduleOn(s, it) && conf(s, it).slug.isNotBlank() && conf(s, it).slug == slug }

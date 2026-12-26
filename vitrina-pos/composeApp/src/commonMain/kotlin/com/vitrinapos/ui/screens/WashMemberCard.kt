@@ -41,9 +41,9 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import com.vitrinapos.ui.components.touchVerticalScroll
 
-/** Enlace público del carnet del socio (con su clave); null sin nube o sin enlace de reservas. */
+/** Enlace público del carnet del socio (con su clave y el enlace de la página del lavadero); null sin nube o sin enlace de reservas. */
 fun AppState.washCardLink(code: String, secret: String): String? {
-    val slug = settingsNow.bookingSlug
+    val slug = com.vitrinapos.data.Bookings.washSlug(settingsNow)
     return if (bookingBaseUrl.isBlank() || slug.isBlank() || code.isBlank()) null else "$bookingBaseUrl/$slug/s/$code?k=$secret"
 }
 

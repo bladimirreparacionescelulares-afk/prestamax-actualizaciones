@@ -358,7 +358,7 @@ private fun BookingSettings(app: AppState, s: AppSettings, kind: String, state: 
                 Text(link.removePrefix("https://"), fontFamily = FontFamily.Monospace, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
                     OutlinedButton(onClick = { app.platform.shareText("Reserva en ${Bookings.pageName(s, kind)} desde tu celular: $link", "Reservas") }, shape = RoundedCornerShape(10.dp)) { Text("Compartir") }
-                    OutlinedButton(onClick = { app.print(Ticket.forBookingPoster(app.settingsNow, link, if (kind == BookingKind.WASH) "Lavado de vehículos" else "Masajes")) },
+                    OutlinedButton(onClick = { app.print(Ticket.forBookingPoster(app.settingsNow, link, if (kind == BookingKind.WASH) "Lavado de vehículos" else "Masajes", kind)) },
                         shape = RoundedCornerShape(10.dp)) { Text("Imprimir cartel con QR") }
                     TextButton(onClick = { app.platform.openUrl(link) }) { Text("Ver mi página") }
                 }

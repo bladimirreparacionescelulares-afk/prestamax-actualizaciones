@@ -1715,16 +1715,17 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     var repairKeyAsked = false
     suspend fun loadBookingBase() { graph.cloud?.let { c -> runCatching { c.bookingBase() }.getOrNull()?.let { bookingBaseUrl = it } } }
 
-    /** Enlace del seguimiento en vivo de un ticket del lavadero (para el QR del ticket y el aviso por WhatsApp). */
+    /** Enlace del seguimiento en vivo de un ticket del lavadero (para el QR del ticket y el aviso por WhatsApp), con el de la página del lavadero. */
     fun washLiveLink(code: String): String? {
-        val slug = settingsNow.bookingSlug
+        val slug = com.vitrinapos.data.Bookings.washSlug(settingsNow)
         return if (bookingBaseUrl.isBlank() || slug.isBlank()) null else "$bookingBaseUrl/$slug/t/$code"
     }
 
-    /** Enlace de la pantalla de turnos para la TV (con su clave). */
+    /** Enlace de la pantalla de turnos para la TV (con su clave y el enlace de la página del lavadero). */
     fun washScreenLink(): String? {
         val s = settingsNow
-        return if (bookingBaseUrl.isBlank() || s.bookingSlug.isBlank() || s.washScreenKey.isBlank()) null else "$bookingBaseUrl/${s.bookingSlug}/pantalla?k=${s.washScreenKey}"
+        val slug = com.vitrinapos.data.Bookings.washSlug(s)
+        return if (bookingBaseUrl.isBlank() || slug.isBlank() || s.washScreenKey.isBlank()) null else "$bookingBaseUrl/$slug/pantalla?k=${s.washScreenKey}"
     }
 
     /** Reserva abierta en la ventana de la reserva (al escanear su código o tocarla en la lista). */

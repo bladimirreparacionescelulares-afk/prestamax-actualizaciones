@@ -602,14 +602,18 @@ class Reservas(private val s: VitrinaServer) {
 
     // ---------- Pantalla de turnos (TV) y seguimiento del ticket ----------
 
-    /** El lavadero del enlace, si su plan lo incluye y no está suspendido (para la TV y el ticket no hace falta tener reservas). */
+    /**
+     * El lavadero del enlace, si su plan lo incluye y no está suspendido (para la TV y el ticket no hace falta tener reservas).
+     * Sirve cualquier enlace del negocio: el de la página del lavadero (el que da la app ahora) y el del negocio
+     * de antes (QR de tickets y carnets ya impresos, la TV ya puesta); con los dos sale lo mismo, con el nombre del lavadero.
+     */
     private fun washBiz(slug: String): Biz {
         val b = biz(slug, taking = false)
         val ent = s.entitlements(b.id)
         val state = PlanState.valueOf(ent.state)
         if (state == PlanState.SUSPENDED || state == PlanState.READ_ONLY || Modules.CARWASH !in ent.modules || !b.settings.modCarwash)
             throw ApiError(HttpStatusCode.Gone, "Este lavadero no tiene la pantalla de turnos activa")
-        return b
+        return Biz(b.id, b.nameOf(BookingKind.WASH), b.repo, b.settings, BookingKind.WASH, b.business)
     }
 
     private fun board(b: Biz, now: Long) = b.repo.db.washQueries.board(Washes.day(now), MAIN_BRANCH).executeAsList()
@@ -659,8 +663,9 @@ class Reservas(private val s: VitrinaServer) {
     }
 
     /** Carnet del socio: solo con su clave. */
-    fun memberCard(slug: String, code: String, key: String): PubCard {
-        val b = washBiz(slug)
+    fun memberCard(slug: String, code: String, key: String): PubCard = memberCard(washBiz(slug), code, key)
+
+    private fun memberCard(b: Biz, code: String, key: String): PubCard {
         val m = b.repo.db.washMemberQueries.byCode(code.trim().uppercase()).executeAsOneOrNull()
         if (m == null || m.secret.isBlank() || !Secure.same(m.secret, key)) throw ApiError(HttpStatusCode.NotFound, "No encontramos ese carnet")
         val now = Time.now()
@@ -671,10 +676,14 @@ class Reservas(private val s: VitrinaServer) {
         )
     }
 
-    /** QR del carnet: su propio enlace (con la cámara del celular abre el carnet; en la caja, el lector toma el código). */
+    /**
+     * QR del carnet: su propio enlace (con la cámara del celular abre el carnet; en la caja, el lector toma el código).
+     * Lleva el enlace de la página del lavadero, aunque el carnet se haya abierto con el enlace de antes del negocio.
+     */
     fun memberQr(slug: String, code: String, key: String, base: String): String {
-        val c = memberCard(slug, code, key)
-        return qrSvg("$base/$slug/s/${c.code}?k=$key")
+        val b = washBiz(slug)
+        val c = memberCard(b, code, key)
+        return qrSvg("$base/${Bookings.washSlug(b.settings)}/s/${c.code}?k=$key")
     }
 
     // ---------- Dirección pública ----------
