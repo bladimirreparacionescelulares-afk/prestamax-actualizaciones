@@ -350,7 +350,7 @@ object AppointmentStatus {
     const val CANCELLED = "CANCELLED"
     val all = listOf(PENDING, CONFIRMED, ARRIVED, IN_ROOM, DONE, NO_SHOW, CANCELLED)
     fun label(s: String) = when (s) {
-        PENDING -> "Sin confirmar"; CONFIRMED -> "Confirmada"; ARRIVED -> "Llegó"; IN_ROOM -> "En cabina"; DONE -> "Terminada"
+        PENDING -> "Por confirmar"; CONFIRMED -> "Confirmada"; ARRIVED -> "Llegó"; IN_ROOM -> "En cabina"; DONE -> "Terminada"
         NO_SHOW -> "No vino"; CANCELLED -> "Cancelada"; else -> s
     }
 }
@@ -362,8 +362,11 @@ data class SpaReport(
     val expiring: List<Pair<com.vitrinapos.db.ClientPackage, Client?>>, val toRenew: List<Pair<Client, Long>>,
 )
 
-/** Terapeuta, su comisión (en %), su horario y su almuerzo (minutos del día; null = sin límite). El almuerzo dura una hora. */
-data class Therapist(val name: String, val pct: Int, val start: Int? = null, val end: Int? = null, val lunch: Int? = null) {
+/**
+ * Terapeuta, su comisión (en %), su horario y su almuerzo (minutos del día; null = sin límite). El almuerzo dura una hora.
+ * [userId]: su ficha de empleado (Recursos Humanos, 92): sus vacaciones y permisos aprobados tapan la agenda.
+ */
+data class Therapist(val name: String, val pct: Int, val start: Int? = null, val end: Int? = null, val lunch: Int? = null, val userId: Long? = null) {
     /** El terapeuta no trabaja en [from, to) (minutos del día): fuera de su horario o en el almuerzo. */
     fun offDuring(from: Int, to: Int): String? {
         if (start != null && from < start) return "entra a las ${Clock.label(start)}"
@@ -1296,6 +1299,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.SetAppointmentStatus -> JsonPrimitive(setAppointmentStatusLocal(op, now))
                     is Op.MarkReminded -> { db.agendaQueries.setReminded(now, now, op.id); JsonNull }
                     is Op.SetAppointmentWa -> { setAppointmentWaLocal(op, now); JsonNull }
+                    is Op.SaveSpaBlock -> JsonPrimitive(SpaAgenda.saveBlock(this@Repository, op, now))
+                    is Op.RemoveSpaBlock -> { SpaAgenda.removeBlock(this@Repository, op, now); JsonNull }
                     is Op.UseSession -> JsonPrimitive(useSessionLocal(op, now))
                     is Op.CreateGiftBatch -> JsonPrimitive(createGiftBatchLocal(op, now))
                     is Op.UpdateGiftBatch -> {
@@ -3794,8 +3799,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val all = Therapists.parse(s.spaTherapists)
         val people: List<Therapist?> = if (wanted.isNotBlank()) all.filter { it.name == wanted }.ifEmpty { return null } else all.ifEmpty { listOf(null) }
         val rooms = s.spaRooms.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        // Masajes (92): las horas bloqueadas y las vacaciones o permisos aprobados tampoco se ofrecen.
+        val off = SpaAgenda.offBetween(this, startAt, end, all).map { it.therapist }.toSet()
         for (p in people) {
-            if (p != null && (p.offDuring(from, to) != null || busy.any { it.therapist == p.name })) continue
+            if (p != null && (p.offDuring(from, to) != null || busy.any { it.therapist == p.name } || p.name in off)) continue
             if (p == null && rooms.isEmpty() && busy.isNotEmpty()) continue
             val room = if (rooms.isEmpty()) "" else rooms.firstOrNull { r -> busy.none { it.room == r } } ?: continue
             return (p?.name ?: "") to room
@@ -4643,6 +4650,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.SetAppointmentWa -> db.agendaQueries.byId(op.id).executeAsOneOrNull()?.let {
                 ApptReminders.auditTitle(op.kind) to "${it.clientName} · ${it.service} · ${Time.dateTime(it.startAt)}"
             }
+            is Op.SaveSpaBlock -> "Bloqueó horas en la agenda" to join(op.therapist.trim(), "${Time.dateTime(op.startAt)} a ${Time.time(op.endAt)}", op.reason.trim())
+            is Op.RemoveSpaBlock -> db.spaBlockQueries.byId(op.id).executeAsOneOrNull()?.let { "Quitó horas bloqueadas" to join(it.therapist, Time.dateTime(it.startAt)) }
             is Op.SaveAppointment -> (if (op.id == null) "Agendó una cita" else "Cambió una cita") to "${op.clientName.trim()} · ${op.service} · ${Time.dateTime(op.startAt)}"
             is Op.SetAppointmentStatus -> db.agendaQueries.byId(op.id).executeAsOneOrNull()?.let { "Cita: ${AppointmentStatus.label(op.status)}" to "${it.clientName} · ${it.service}" }
             is Op.GiveClientCredit -> db.clientQueries.selectById(op.clientId).executeAsOneOrNull()?.let { "Dio saldo a favor" to join(it.name, m(op.amount), op.note.trim()) }
@@ -5246,30 +5255,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (op.clientName.isBlank()) throw RuleException("Escribe el nombre del cliente")
         if (op.service.isBlank()) throw RuleException("Elige el servicio o el paquete")
         if (op.minutes !in 5..600) throw RuleException("La duración no es válida")
-        val end = op.startAt + op.minutes * 60_000L
-        val s = currentSettings()
         val old = op.id?.let { db.agendaQueries.byId(it).executeAsOneOrNull() }
         // El horario solo se revisa si la cita es nueva o cambia de hora o de terapeuta (las viejas se pueden editar).
         if (old == null || old.startAt != op.startAt || old.minutes != op.minutes.toLong() || old.therapist != op.therapist.trim()) {
-            val t = Time.local(op.startAt)
-            val from = t.hour * 60 + t.minute
-            val to = from + op.minutes
-            val open = Clock.parse(s.spaOpen); val close = Clock.parse(s.spaClose)
-            if (open != null && from < open) throw RuleException("El centro abre a las ${Clock.label(open)}")
-            if (close != null && to > close) throw RuleException("El centro cierra a las ${Clock.label(close)}: la cita terminaría a las ${Clock.label(to)}")
-            Therapists.parse(s.spaTherapists).firstOrNull { it.name == op.therapist.trim() }?.offDuring(from, to)?.let {
-                throw RuleException("${op.therapist.trim()} $it")
-            }
+            spaHoursProblem(op.startAt, op.minutes, op.therapist.trim())?.let { throw RuleException(it) }
         }
-        // Entre una cita y otra quedan [spaBuffer] minutos para preparar la cabina.
-        val gap = s.spaBuffer.coerceIn(0, 60) * 60_000L
-        for (o in db.agendaQueries.overlapping(end + gap, op.startAt - gap, op.id ?: -1).executeAsList()) {
-            val range = "${Time.time(o.startAt)} a ${Time.time(o.startAt + o.minutes * 60_000L)}"
-            val tight = o.startAt < end && o.startAt + o.minutes * 60_000L > op.startAt
-            val why = if (tight) "" else " y hacen falta ${s.spaBuffer} min entre citas"
-            if (op.therapist.isNotBlank() && o.therapist == op.therapist) throw RuleException("${op.therapist} ya tiene una cita de $range (${o.clientName})$why")
-            if (op.room.isNotBlank() && o.room == op.room) throw RuleException("${op.room} está ocupada de $range (${o.clientName})$why")
-        }
+        spaOverlapProblem(op.startAt, op.minutes, op.therapist, op.room, op.id ?: -1)?.let { throw RuleException(it) }
         // Valor de la sesión para las comisiones: el precio del servicio, o el del paquete entre sus sesiones.
         val product = op.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() }
         val price = product?.let { if (it.sessions > 0) it.price / it.sessions else it.price } ?: 0L
@@ -5297,6 +5288,57 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             Op.SetAppointmentWa.CHANGE -> db.agendaQueries.setWaChange(at, now, a.id)
             Op.SetAppointmentWa.CLEAR -> if (a.waChangeAt != null) db.agendaQueries.setWaChange(null, now, a.id)
             else -> throw RuleException("Respuesta no válida")
+        }
+    }
+
+    /**
+     * Por qué una cita no puede ir a esa hora por el horario (null = sí puede): el del centro, el del terapeuta y su almuerzo,
+     * sus horas bloqueadas y sus vacaciones o permisos aprobados en Recursos Humanos (92).
+     */
+    internal fun spaHoursProblem(startAt: Long, minutes: Int, therapist: String): String? {
+        val s = currentSettings()
+        val t = Time.local(startAt)
+        val from = t.hour * 60 + t.minute
+        val to = from + minutes
+        val open = Clock.parse(s.spaOpen); val close = Clock.parse(s.spaClose)
+        if (open != null && from < open) return "El centro abre a las ${Clock.label(open)}"
+        if (close != null && to > close) return "El centro cierra a las ${Clock.label(close)}: la cita terminaría a las ${Clock.label(to)}"
+        val staff = Therapists.parse(s.spaTherapists)
+        staff.firstOrNull { it.name == therapist }?.offDuring(from, to)?.let { return "$therapist $it" }
+        if (therapist.isNotBlank()) SpaAgenda.offFor(this, therapist, startAt, startAt + minutes * 60_000L, staff)?.let { return SpaAgenda.ruleText(it) }
+        return null
+    }
+
+    /** Si el terapeuta o la cabina ya tienen otra cita (con los minutos para preparar la cabina entre una y otra). */
+    internal fun spaOverlapProblem(startAt: Long, minutes: Int, therapist: String, room: String, ignoreId: Long): String? {
+        val end = startAt + minutes * 60_000L
+        val s = currentSettings()
+        // Entre una cita y otra quedan [spaBuffer] minutos para preparar la cabina.
+        val gap = s.spaBuffer.coerceIn(0, 60) * 60_000L
+        for (o in db.agendaQueries.overlapping(end + gap, startAt - gap, ignoreId).executeAsList()) {
+            val range = "${Time.time(o.startAt)} a ${Time.time(o.startAt + o.minutes * 60_000L)}"
+            val tight = o.startAt < end && o.startAt + o.minutes * 60_000L > startAt
+            val why = if (tight) "" else " y hacen falta ${s.spaBuffer} min entre citas"
+            if (therapist.isNotBlank() && o.therapist == therapist) return "$therapist ya tiene una cita de $range (${o.clientName})$why"
+            if (room.isNotBlank() && o.room == room) return "$room está ocupada de $range (${o.clientName})$why"
+        }
+        return null
+    }
+
+    /** Lo que impide una cita nueva a esa hora (horario, bloqueos, permisos y cruces); null = se puede. */
+    internal fun spaSlotProblem(startAt: Long, minutes: Int, therapist: String, room: String): String? =
+        spaHoursProblem(startAt, minutes, therapist.trim()) ?: spaOverlapProblem(startAt, minutes, therapist, room, -1)
+
+    /** Lo corto de por qué no se puede a esa hora, para "a las 10:00 a. m. Ana ya tiene cita" (null = otra razón). */
+    internal fun spaBusyWord(startAt: Long, minutes: Int, therapist: String, room: String): String? {
+        val end = startAt + minutes * 60_000L
+        val gap = currentSettings().spaBuffer.coerceIn(0, 60) * 60_000L
+        val busy = db.agendaQueries.overlapping(end + gap, startAt - gap, -1).executeAsList()
+        return when {
+            therapist.isNotBlank() && busy.any { it.therapist == therapist } -> "$therapist ya tiene cita"
+            room.isNotBlank() && busy.any { it.room == room } -> "$room está ocupada"
+            therapist.isNotBlank() -> SpaAgenda.offFor(this, therapist, startAt, end)?.let { if (it.isLeave) "$therapist no está disponible" else "$therapist tiene bloqueado" }
+            else -> null
         }
     }
 
@@ -8097,6 +8139,50 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Cambia el estado de una cita. Devuelve el id de la sesión usada (0 si no se usó ninguna). */
     suspend fun setAppointmentStatus(id: Long, status: String, tip: Long = 0): Long =
         run(Op.SetAppointmentStatus(id, status, deviceId, userName, tip.coerceAtLeast(0))).asId()
+
+    // ---------- Masajes (92): horas bloqueadas, vacaciones, la próxima cita y las repetidas ----------
+
+    /** Cambia cuando se bloquean o se quitan horas (la agenda se pone al día). */
+    val spaBlockTick: StateFlow<Long> = db.spaBlockQueries.between(Long.MAX_VALUE, Long.MIN_VALUE).asFlow().map { System.nanoTime() }.stateIn(scope, SharingStarted.Eagerly, 0L)
+
+    /** Horas bloqueadas y vacaciones o permisos aprobados de los terapeutas entre [from] y [to]. */
+    suspend fun spaOff(from: Long, to: Long): List<SpaOff> = withContext(io) { SpaAgenda.offBetween(this@Repository, from, to) }
+
+    /** Lo que la agenda pone en cada cita (📦 🎁 ⚠ y "No vino (2.ª vez)"). */
+    suspend fun agendaInfo(list: List<com.vitrinapos.db.Appointment>): AgendaInfo = withContext(io) { SpaAgenda.info(this@Repository, list) }
+
+    suspend fun saveSpaBlock(therapist: String, startAt: Long, endAt: Long, reason: String): Long = run(Op.SaveSpaBlock(therapist, startAt, endAt, reason, userName)).asId()
+
+    suspend fun removeSpaBlock(id: Long) { run(Op.RemoveSpaBlock(id, userName)) }
+
+    /** Por qué no se puede una cita nueva a esa hora (null = se puede), para apagar en Nueva cita al terapeuta que no puede. */
+    suspend fun spaSlotCheck(startAt: Long, minutes: Int, therapist: String, room: String): String? = withContext(io) { spaSlotProblem(startAt, minutes, therapist, room) }
+
+    /** "¿Agendamos la próxima?": la cita [id] dentro de [weeks] semanas (la misma hora o la primera libre de ese día). */
+    suspend fun proposeNext(id: Long, weeks: Int, now: Long = Time.now()): NextSlot? = withContext(io) {
+        val a = db.agendaQueries.byId(id).executeAsOneOrNull() ?: return@withContext null
+        SpaAgenda.nextSlot(this@Repository, a.startAt, a.minutes.toInt(), a.therapist, a.room, Time.addDays(Time.startOfDay(a.startAt), 7 * weeks), true, now)
+    }
+
+    /**
+     * Citas repetidas como [base] (una operación por cita, así se guardan sin internet y por la red del local): [count] citas,
+     * la primera [firstWeeks] semanas después del día de [base] y luego cada [everyWeeks]. Con [fallback], si a esa hora no se
+     * puede, la primera hora libre de ese día con esa terapeuta. Las que no caben se dicen y se agendan las demás.
+     */
+    suspend fun scheduleRepeats(base: Op.SaveAppointment, firstWeeks: Int, everyWeeks: Int, count: Int, fallback: Boolean, now: Long = Time.now()): RepeatResult {
+        val created = mutableListOf<Long>()
+        val failed = mutableListOf<Pair<Long, String>>()
+        val day0 = Time.startOfDay(base.startAt)
+        for (i in 0 until count.coerceIn(0, 52)) {
+            val day = Time.addDays(day0, 7 * (firstWeeks + i * everyWeeks.coerceAtLeast(1)))
+            val slot = withContext(io) { SpaAgenda.nextSlot(this@Repository, base.startAt, base.minutes, base.therapist.trim(), base.room.trim(), day, fallback, now) }
+            val at = slot.startAt
+            if (at == null) { failed += day to slot.why; continue }
+            runCatching { saveAppointment(base.copy(id = null, startAt = at, room = slot.room)) }
+                .onSuccess { created += it }.onFailure { failed += day to (it.message ?: "No se pudo") }
+        }
+        return RepeatResult(created, failed)
+    }
 
     /** Cumpleaños, consentimiento y notas de salud del cliente (centro de masajes). */
     suspend fun saveSpaFile(c: Client, birthday: String, healthNotes: String, consentNotes: String?) {

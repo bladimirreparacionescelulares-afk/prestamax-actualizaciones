@@ -1818,6 +1818,8 @@ enum class BusinessType(val title: String, val detail: String, val taller: Boole
 /**
  * Lista de terapeutas del centro de masajes guardada en la configuración: "Ana:30;Carlos:25", y con horario y
  * almuerzo "Ana:30:09.00-17.00:13.00" (las horas con punto para no chocar con los dos puntos).
+ * Con su ficha de empleado (92) va al final "u" y su número: "Ana:30:09.00-17.00:13.00:u12" o "Rosa:25:::u7" (un equipo de
+ * antes lo deja pasar: solo lee las cuatro primeras partes).
  */
 object Therapists {
     fun parse(s: String): List<Therapist> = s.split(';').mapNotNull { e ->
@@ -1828,12 +1830,13 @@ object Therapists {
             name, parts.getOrNull(1)?.trim()?.toIntOrNull()?.coerceIn(0, 100) ?: 0,
             start = hours?.getOrNull(0)?.let(Clock::parse), end = hours?.getOrNull(1)?.let(Clock::parse),
             lunch = parts.getOrNull(3)?.let(Clock::parse),
+            userId = parts.getOrNull(4)?.trim()?.removePrefix("u")?.toLongOrNull(),
         )
     }
     fun format(list: List<Therapist>) = list.filter { it.name.isNotBlank() }.joinToString(";") { t ->
         val base = "${t.name.replace(";", ",").replace(":", " ").trim()}:${t.pct}"
-        val hours = if (t.start != null && t.end != null) ":${Clock.format(t.start, '.')}-${Clock.format(t.end, '.')}" else if (t.lunch != null) ":" else ""
-        base + hours + (t.lunch?.let { ":${Clock.format(it, '.')}" } ?: "")
+        val hours = if (t.start != null && t.end != null) ":${Clock.format(t.start, '.')}-${Clock.format(t.end, '.')}" else if (t.lunch != null || t.userId != null) ":" else ""
+        base + hours + (t.lunch?.let { ":${Clock.format(it, '.')}" } ?: if (t.userId != null) ":" else "") + (t.userId?.let { ":u$it" } ?: "")
     }
 }
 

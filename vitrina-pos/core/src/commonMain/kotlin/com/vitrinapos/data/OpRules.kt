@@ -71,6 +71,8 @@ object OpRules {
         // Puntos para clientes (74): el ajuste a mano, quien maneja el saldo a favor (lo mismo que dar o quitar saldo).
         is Op.AdjustPoints -> listOf(Permission.CLIENT_CREDIT)
         is Op.UseSession, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded, is Op.SetAppointmentWa -> listOf(Permission.SELL)
+        // Masajes (92): bloquear horas de un terapeuta y quitarlas, quien da las citas.
+        is Op.SaveSpaBlock, is Op.RemoveSpaBlock -> listOf(Permission.SELL)
         is Op.VoidSessionUse -> listOf(Permission.VOID_SALES)
         is Op.CreateGiftBatch, is Op.UpdateGiftBatch -> listOf(Permission.CATALOG_EDIT, Permission.SETTINGS)
         is Op.RedeemGiftCard, is Op.SetMembership -> listOf(Permission.SELL)
@@ -319,6 +321,8 @@ object OpRules {
             is Op.VoidGiftCard -> op.copy(user = name)
             is Op.SaveAppointment -> op.copy(user = name)
             is Op.SetAppointmentStatus -> op.copy(user = name, deviceId = deviceId)
+            is Op.SaveSpaBlock -> op.copy(user = name)
+            is Op.RemoveSpaBlock -> op.copy(user = name)
             is Op.VoidSessionUse -> op.copy(user = name)
             is Op.VoidCreditPayment -> op.copy(user = name, deviceId = deviceId)
             is Op.SaveQuote -> op.copy(user = name)

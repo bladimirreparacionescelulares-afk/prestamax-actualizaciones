@@ -211,6 +211,14 @@ class GuiaShots {
             "parte6" -> parte6()
             "parte7" -> parte7()
             "parte9" -> parte9()
+            // Solo las dos capturas de la agenda de masajes (9.8).
+            "masajes" -> {
+                val keep = dir
+                dir = Files.createTempDirectory("guia-masajes-solo").toFile()
+                parte9()
+                listOf("masajes-agenda-pc", "masajes-cita-celular").forEach { n -> File(dir, "$n.webp").copyTo(File(keep, "$n.webp"), overwrite = true) }
+                dir = keep
+            }
             // Solo las reservas en línea separadas (9.10): el lavadero y masajes, cada uno con su página.
             "reservas" -> reservas()
             "taller" -> taller()
@@ -1042,6 +1050,8 @@ class GuiaShots {
             cita(maria, relax, pk(maria).id, 14.0, 60, "Rosa", "Cabina 2", A.PENDING)
             cita(jose, reflexo, null, 16.5, 45, "Carlos", "Cabina 1", A.NO_SHOW)
             r.useSession(pk(laura).id, "Ana", "Cabina 2"); r.useSession(pk(maria).id, "Rosa", "Cabina 2")
+            // Carlos tiene de 12 a 1 bloqueado (sale rayado en su columna).
+            r.saveSpaBlock("Carlos", d0 + 12 * 3_600_000L, d0 + 13 * 3_600_000L, "Diligencia")
         }
         shoot(sg, "masajes-agenda-pc", 1280, 760) { it.selectTab(Screen.Agenda) }
         shoot(sg, "masajes-cita-celular", 412, 1000, 0..665) { it.selectTab(Screen.Agenda); it.open(Screen.AppointmentDetail(arrived)) }

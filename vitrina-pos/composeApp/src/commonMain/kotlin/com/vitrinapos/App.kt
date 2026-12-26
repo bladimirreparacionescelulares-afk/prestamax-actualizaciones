@@ -554,7 +554,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.CatalogSettings -> com.vitrinapos.ui.screens.CatalogOnlineScreen(wide)
         Screen.Spa -> SpaScreen()
         Screen.Agenda -> AgendaScreen()
-        is Screen.AppointmentForm -> AppointmentFormScreen(screen.id, screen.clientId, screen.packageId, screen.day)
+        is Screen.AppointmentForm -> AppointmentFormScreen(screen.id, screen.clientId, screen.packageId, screen.day, screen.copyOf)
         is Screen.AppointmentDetail -> AppointmentDetailScreen(screen.id)
         Screen.AgendaReminders -> AgendaRemindersScreen()
         is Screen.GiftCard -> GiftCardScreen(screen.packageId)

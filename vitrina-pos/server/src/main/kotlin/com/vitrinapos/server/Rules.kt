@@ -126,7 +126,8 @@ object Rules {
         is Op.SaveRepair, is Op.SetRepairStatus, is Op.DeliverRepair, is Op.DeliverRepairs, is Op.AddRepairLine, is Op.RemoveRepairLine, is Op.SetRepairLabor,
         is Op.AddRepairDeposit, is Op.SetRepairNote, is Op.SetRepairPhotos, is Op.SetRepairDiagnosis, is Op.SetRepairApproval, is Op.SendRepairNews -> Modules.WORKSHOP
         is Op.SetMembership, is Op.SetAutoPay -> Modules.MEMBERSHIPS
-        is Op.UseSession, is Op.VoidSessionUse, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded, is Op.SetAppointmentWa -> Modules.SPA
+        is Op.UseSession, is Op.VoidSessionUse, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded, is Op.SetAppointmentWa,
+        is Op.SaveSpaBlock, is Op.RemoveSpaBlock -> Modules.SPA
         is Op.AddUnits -> Modules.IMEI
         is Op.CancelWashMember, is Op.SetWashMemberPlates, is Op.WashMemberCard -> Modules.MEMBERSHIPS
         is Op.SaveWashTicket, is Op.SetWashStatus, is Op.SetWashTip, is Op.SetWashPhotos, is Op.MarkWashReminded -> Modules.CARWASH

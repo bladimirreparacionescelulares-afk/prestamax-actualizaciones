@@ -385,6 +385,7 @@ class SyncClient(
         if (com.vitrinapos.data.Wholesale.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_WHOLESALE) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Wholesale.oldPrincipalText(principalName))
         if (com.vitrinapos.data.StaffCards.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_STAFF_CARD) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.StaffCards.oldPrincipalText(principalName))
         if (com.vitrinapos.data.Fiados.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_DEVICE_CREDIT) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Fiados.oldPrincipalText(principalName))
+        if (com.vitrinapos.data.SpaAgenda.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SPA_AGENDA) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.SpaAgenda.oldPrincipalText(principalName))
         if (com.vitrinapos.data.Envases.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_ENVASES) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Envases.oldPrincipalText(principalName))
         if (com.vitrinapos.data.Recipes.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_RECIPES) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Recipes.oldPrincipalText(principalName))
         if (com.vitrinapos.data.Loyalty.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_LOYALTY) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Loyalty.oldPrincipalText(principalName))
@@ -587,6 +588,8 @@ class SyncClient(
             if (com.vitrinapos.data.OfflineQueue.needsChangePrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_CHANGE_OFFLINE) throw KeepInQueue(com.vitrinapos.data.OfflineQueue.oldChangePrincipalText(principalName))
             // Quitar el aviso de "quiere cambiarla" (recordatorio por WhatsApp) espera a que actualicen el principal (uno viejo no lo entiende).
             if (com.vitrinapos.data.ApptReminders.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SPA_WA) throw KeepInQueue(com.vitrinapos.data.ApptReminders.oldPrincipalText(principalName))
+            // Las horas bloqueadas sin conexión esperan a que actualicen el principal (uno viejo no las entiende).
+            if (com.vitrinapos.data.SpaAgenda.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SPA_AGENDA) throw KeepInQueue(com.vitrinapos.data.SpaAgenda.oldPrincipalText(principalName))
             val resp = try {
                 call(ApiRequest("op", opId = opId, op = forPrincipal(op), user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
             } catch (e: HttpStatusException) {

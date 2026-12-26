@@ -39,6 +39,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -277,6 +278,46 @@ class ReservasTest {
         c.postJson("/v1/reservas/spa-armonia/r/${ba.code}/cancelar?k=${ba.secret}", "")
         assertEquals(com.vitrinapos.data.AppointmentStatus.CANCELLED, repo.db.agendaQueries.byId(appt.id).executeAsOne().status)
         assertNotNull(repo.bookingByCode(bb.code))
+    }
+
+    /**
+     * Masajes (92): la página no ofrece las horas bloqueadas en la agenda ni a quien está de vacaciones (un permiso aprobado en
+     * Recursos Humanos): la nube cuenta con la misma función que la agenda.
+     */
+    @Test
+    fun masajesSinHorasBloqueadasNiVacaciones() = testApplication {
+        val c = api()
+        val s = c.business("spa2@armonia.com", "Spa Armonía", "SPA")
+        val repo = server.tenants.repo(s.biz)
+        // Yanelis está unida a su ficha de empleado (77) y tiene un permiso aprobado mañana; Carla tiene de 2 a 4 bloqueado.
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(everyDay + mapOf(
+            "bookingSlug" to "spa-armonia", "spaOpen" to "09:00", "spaClose" to "19:00", "spaBuffer" to "0",
+            "spaTherapists" to "Yanelis:30:::u77;Carla:30", "spaRooms" to "Cabina 1,Cabina 2",
+        ))).status)
+        val p = c.op(s, Op.SaveProduct(com.vitrinapos.data.ProductDraft(null, "Masaje relajante 60 min", "", null, null, 0, 180_000, 0.0, 0.0, "servicio",
+            true, false, null, "", isService = true, bookSpa = true), "")).body<ApiResponse>().result.jsonPrimitive.long
+        repo.db.payrollQueries.leaveInsert(77, tomorrow(), tomorrow(), 1, "Nota privada", System.currentTimeMillis(), com.vitrinapos.data.Hr.VACATION,
+            com.vitrinapos.data.Hr.APPROVED, 0, "Ana", "Ana", System.currentTimeMillis())
+        val block = c.op(s, Op.SaveSpaBlock("Carla", tomorrowAt(14), tomorrowAt(16), "Médico"))
+        assertEquals(HttpStatusCode.OK, block.status, block.bodyAsText())
+        suspend fun free(con: String): Map<Int, Boolean> = c.get("/v1/reservas/spa-armonia/horas?tipo=SPA&dia=${tomorrow()}&servicios=$p&con=$con")
+            .body<List<PubSlot>>().associate { Time.local(it.startAt).hour * 60 + Time.local(it.startAt).minute to it.free }
+        // Con Yanelis: nada ese día. Con Carla: todo menos de 1:30 a 3:30 (la cita de 60 min se cruzaría con lo bloqueado).
+        assertTrue(free("Yanelis").values.none { it })
+        val carla = free("Carla")
+        assertTrue(carla[13 * 60]!!); assertFalse(carla[13 * 60 + 30]!!); assertFalse(carla[15 * 60 + 30]!!); assertTrue(carla[16 * 60]!!)
+        // Sin elegir: a las 2 tampoco hay nadie (Yanelis de vacaciones y Carla bloqueada); a las 11 sí (Carla).
+        val any = free("")
+        assertFalse(any[14 * 60]!!); assertTrue(any[11 * 60]!!)
+        val tok = Reservas(server).token("spa-armonia", System.currentTimeMillis() - 10_000)
+        assertEquals(HttpStatusCode.UnprocessableEntity,
+            c.postJson("/v1/reservas/spa-armonia", req(listOf(p), tomorrowAt(14), "8496219020", "Rosa", tok, BookingKind.SPA), ip = "10.0.0.9").status)
+        val ok: PubBooking = c.postJson("/v1/reservas/spa-armonia", req(listOf(p), tomorrowAt(11), "8496219021", "Ana", tok, BookingKind.SPA), ip = "10.0.0.10").body()
+        assertEquals("Carla", ok.therapist)
+        // Se quita lo bloqueado y a las 2 vuelve a haber.
+        val id = block.body<ApiResponse>().result.jsonPrimitive.long
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.RemoveSpaBlock(id)).status)
+        assertTrue(free("Carla")[14 * 60]!!)
     }
 
     /** Un negocio con lavadero y masajes: dos páginas, cada una con lo suyo y sin ver lo del otro. */

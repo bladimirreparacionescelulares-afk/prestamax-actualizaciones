@@ -1,0 +1,36 @@
+-- Masajes (92): horas bloqueadas de un terapeuta en la agenda (el médico, una diligencia…). En esas horas no se le dan citas
+-- ni se ofrecen en la página de reservas. Quitar el bloqueo lo marca voided = 1 (así les llega a los demás equipos).
+CREATE TABLE spaBlock (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  therapist TEXT NOT NULL,
+  startAt INTEGER NOT NULL,
+  endAt INTEGER NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  voided INTEGER NOT NULL DEFAULT 0,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+
+CREATE INDEX spaBlock_start ON spaBlock(startAt);
+
+insert:
+INSERT INTO spaBlock(therapist, startAt, endAt, reason, userName, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+lastId:
+SELECT last_insert_rowid();
+
+byId:
+SELECT * FROM spaBlock WHERE id = ?;
+
+-- Los bloqueos vivos que se cruzan con [hasta, desde): startAt < hasta AND endAt > desde.
+between:
+SELECT * FROM spaBlock WHERE voided = 0 AND startAt < ? AND endAt > ? ORDER BY startAt, therapist;
+
+void:
+UPDATE spaBlock SET voided = 1, updatedAt = ? WHERE id = ?;
+
+-- Las citas a las que el cliente no vino (para "No vino (2.ª vez)" en la agenda).
+noShows:
+SELECT id, clientId, startAt FROM appointment WHERE status = 'NO_SHOW' AND clientId IS NOT NULL;

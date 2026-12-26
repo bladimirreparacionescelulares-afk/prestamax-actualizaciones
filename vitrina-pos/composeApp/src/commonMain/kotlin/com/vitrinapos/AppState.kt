@@ -101,7 +101,8 @@ sealed interface Screen {
     data class SessionTicket(val id: Long) : Screen
     /** Agenda de citas del centro de masajes. */
     data object Agenda : Screen
-    data class AppointmentForm(val id: Long? = null, val clientId: Long? = null, val packageId: Long? = null, val day: Long? = null) : Screen
+    /** [copyOf]: una cita nueva con todo lo de esa cita ("Otra fecha…" al terminar una). */
+    data class AppointmentForm(val id: Long? = null, val clientId: Long? = null, val packageId: Long? = null, val day: Long? = null, val copyOf: Long? = null) : Screen
     data class AppointmentDetail(val id: Long) : Screen
     /** Recordatorios de las citas de mañana. */
     data object AgendaReminders : Screen

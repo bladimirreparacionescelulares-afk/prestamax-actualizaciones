@@ -371,6 +371,17 @@ sealed class Op {
         }
     }
 
+    /**
+     * Masajes (92): bloquea unas horas de un terapeuta en la agenda ([startAt], [endAt]; todo el día = de 12 a 12). En ellas
+     * no se le dan citas ni se ofrecen en la página de reservas. Devuelve su id.
+     */
+    @Serializable @SerialName("spaBlock")
+    data class SaveSpaBlock(val therapist: String, val startAt: Long, val endAt: Long, val reason: String = "", val user: String = "") : Op()
+
+    /** Masajes (92): quita unas horas bloqueadas (se tocan en la agenda). */
+    @Serializable @SerialName("spaBlockRemove")
+    data class RemoveSpaBlock(val id: Long, val user: String = "") : Op()
+
     /** Anula el uso de una sesión: la sesión vuelve al paquete. */
     @Serializable @SerialName("sessionUseVoid")
     data class VoidSessionUse(val id: Long, val reason: String, val user: String = "") : Op()

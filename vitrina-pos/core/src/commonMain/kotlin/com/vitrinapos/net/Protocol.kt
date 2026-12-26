@@ -66,6 +66,8 @@ const val PROTOCOL_VERSION = 1
  *   ([com.vitrinapos.data.HrPrivacy], como la nube). Un equipo de antes (sin [ApiRequest.level]) los recibe escondidos.
  * - 45: Dejar el cambio como saldo a favor sin internet: la venta llega con el cambio guardado (si el cliente ya no existe,
  *   la venta queda, el dinero queda en la caja y el cambio queda "por revisar"). A uno de antes no se le manda (rechazaría la venta).
+ * - 46: Masajes: horas bloqueadas de un terapeuta en la agenda (bloquear y quitar, tabla spaBlock). A uno de antes no se le
+ *   manda (no las entiende): esperan en la cola hasta que lo actualicen.
  * - 47: Masajes, recordatorio de la cita por WhatsApp automático: quitar el aviso de "quiere cambiarla" (✕ en la agenda, con
  *   [com.vitrinapos.data.Op.SetAppointmentWa]). A uno de antes no se le manda (no conoce la operación): espera en la cola.
  */
@@ -157,6 +159,8 @@ const val NET_LEVEL_BOOKING_SPLIT = 43
 const val NET_LEVEL_HR_LOCAL = 44
 /** Desde este nivel el principal acepta el cambio que se dejó como saldo a favor sin internet. */
 const val NET_LEVEL_CHANGE_OFFLINE = 45
+/** Desde este nivel el principal guarda las horas bloqueadas de los terapeutas en la agenda de masajes. */
+const val NET_LEVEL_SPA_AGENDA = 46
 /** Desde este nivel el principal anota lo de los recordatorios de las citas por WhatsApp (quitar el aviso de "quiere cambiarla"). */
 const val NET_LEVEL_SPA_WA = 47
 
