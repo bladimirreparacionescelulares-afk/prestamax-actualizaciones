@@ -47,6 +47,13 @@
   var form = Object.assign({ name: '', phone: '', address: '', reference: '', zone: '', remember: true }, load('form', {}) || {});
   var extra = { ifMissing: 'CAMBIAR', note: '', pay: '', changeFor: '', rnc: false, rncNum: '', rncName: '', lat: null, lng: null, photo: '', photoUrl: '', website: '',
     addr: null, otherAddr: false, saveAddr: true, saveLabel: 'Casa', editWho: false };
+  // "Repetir pedido": "Si algo se acabó" y la nota para el negocio como la última vez (una sola vez, al abrir el carrito repetido).
+  (function () {
+    var r = sget('repetir.' + slug); if (!r || !r.extra) return;
+    if (r.extra.ifMissing) extra.ifMissing = r.extra.ifMissing;
+    if (r.extra.note) extra.note = r.extra.note;
+    delete r.extra; sset('repetir.' + slug, r);
+  })();
 
   // La sesión de la cuenta (la ficha la da el servidor; aquí solo se guarda para mandarla).
   var token = gload('ses', '');
@@ -1510,7 +1517,7 @@
         var f = JSON.parse(localStorage.getItem('vp.' + r.slug + '.form') || '{}') || {};
         if (r.zone) { f.zone = r.zone; localStorage.setItem('vp.' + r.slug + '.form', JSON.stringify(f)); }
       } catch (e) { }
-      sset('repetir.' + r.slug, { missing: r.missing, changed: r.changed });
+      sset('repetir.' + r.slug, { missing: r.missing, changed: r.changed, extra: { ifMissing: r.ifMissing || '', note: r.note || '' } });
       goUrl(T + r.slug + '#carrito', 'push');
     }, function (e) { toast(e.message); });
   }

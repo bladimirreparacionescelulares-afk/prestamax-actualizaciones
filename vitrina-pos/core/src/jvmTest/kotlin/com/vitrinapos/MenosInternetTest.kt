@@ -1,6 +1,7 @@
 package com.vitrinapos
 
 import com.vitrinapos.data.CartLine
+import com.vitrinapos.data.ClientCredits
 import com.vitrinapos.data.Loyalty
 import com.vitrinapos.data.adjustPoints
 import com.vitrinapos.data.code
@@ -19,6 +20,7 @@ import com.vitrinapos.data.RuleException
 import com.vitrinapos.data.SaleStatus
 import com.vitrinapos.net.HttpStatusException
 import com.vitrinapos.net.NET_LEVEL
+import com.vitrinapos.net.NET_LEVEL_CHANGE_OFFLINE
 import com.vitrinapos.net.NET_LEVEL_OFFLINE_MORE
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
@@ -32,7 +34,7 @@ import kotlin.test.assertTrue
 
 /**
  * Menos cosas que piden internet (nivel de red 40): pagar con saldo a favor o con puntos y entregar en el taller sin
- * internet. Una "nube" (otro Repository) y un equipo conectado a ella con una red que se puede cortar, como en
+ * internet. Nivel 45: dejar el cambio como saldo a favor sin internet. Una "nube" (otro Repository) y un equipo conectado a ella con una red que se puede cortar, como en
  * [ColaSinInternetTest].
  */
 class MenosInternetTest {
@@ -269,5 +271,98 @@ class MenosInternetTest {
         val audit = p.audits().single { it.action == "Entrega del taller para revisar" }
         assertTrue(audit.detail.contains(p.cloud.repairById(b)!!.code), audit.detail)
         assertTrue(p.cloud.repairById(a)!!.saleId != p.cloud.repairById(b)!!.saleId)
+    }
+
+    @Test
+    fun cambioComoSaldoSinInternetLlegaYLaCajaCuadraIgual(): Unit = runBlocking {
+        val p = par()
+        val pid = p.cloud.saveProduct(draft("Arroz", "ARR-1", 50.0, 25_000))
+        val cid = p.cloud.clientId("María Pérez")
+        p.cloud.applyLocal(Op.GiveClientCredit(cid, 2_000, "Devolución"))
+        p.device.openCashSession(0)
+        p.pull()
+        p.red.down = true
+        val client = p.device.db.clientQueries.selectById(cid).executeAsOne()
+        // Compra RD$250, da RD$300 y deja los RD$50 de cambio como saldo: antes pedía internet, ahora queda en la cola.
+        val sale = p.device.recordSale(listOf(CartLine.of(p.device.productById(pid)!!, 1.0)), client, 0, PaymentMethods.CASH, 30_000, null, keepChange = true)
+        assertTrue(sale < 0)
+        assertEquals(0, p.device.saleById(sale)!!.changeDue)
+        // En el equipo ya se ve: el saldo sube y la caja tiene los RD$300 (la venta y el cambio guardado).
+        assertEquals(7_000, p.device.db.clientCreditQueries.balanceOf(cid).executeAsOne())
+        val session = p.device.db.cashSessionQueries.selectOpen(p.device.deviceId).executeAsOne()
+        assertEquals(30_000, p.device.expectedCash(session))
+        val queued = Op.json.decodeFromString(Op.serializer(), p.device.db.syncQueries.outboxAll().executeAsList().single().payload) as Op.RecordSale
+        assertTrue(queued.offline && queued.keepChange)
+        // Uno principal de antes no la recibe: espera en la cola hasta que lo actualicen.
+        assertTrue(OfflineQueue.needsChangePrincipal(queued))
+        assertTrue(!OfflineQueue.needsChangePrincipal(queued.copy(offline = false)))
+        assertEquals(45, NET_LEVEL_CHANGE_OFFLINE); assertTrue(NET_LEVEL >= NET_LEVEL_CHANGE_OFFLINE)
+        p.red.down = false
+        p.send()
+        p.pull()
+        assertEquals(emptyList(), p.device.offlineNotices.value)
+        val real = p.cloud.db.saleQueries.selectRecent(10).executeAsList().single()
+        assertTrue(real.number > 0)
+        assertEquals(0, real.changeDue)
+        assertEquals(7_000, p.cloud.db.clientCreditQueries.balanceOf(cid).executeAsOne())
+        assertEquals(30_000, p.cloud.expectedCash(p.cloud.db.cashSessionQueries.selectOpen(p.device.deviceId).executeAsOne()))
+        // En el equipo quedan las filas de la nube (sin las provisionales): el saldo y la caja no se cuentan dos veces.
+        assertEquals(7_000, p.device.db.clientCreditQueries.balanceOf(cid).executeAsOne())
+        assertEquals(30_000, p.device.expectedCash(p.device.db.cashSessionQueries.selectOpen(p.device.deviceId).executeAsOne()))
+        assertTrue(p.device.db.cashSessionQueries.movesBySession(session.id).executeAsList().none { it.id < 0 })
+        assertTrue(p.audits().none { it.action == "Saldo a favor por revisar" })
+    }
+
+    @Test
+    fun cambioComoSaldoConSaldoUsadoSinInternet(): Unit = runBlocking {
+        val p = par()
+        val pid = p.cloud.saveProduct(draft("Aceite", "ACE-1", 50.0, 40_000))
+        val cid = p.cloud.clientId("Juan Méndez")
+        p.cloud.applyLocal(Op.GiveClientCredit(cid, 10_000, "Devolución"))
+        p.device.openCashSession(0)
+        p.pull()
+        p.red.down = true
+        val client = p.device.db.clientQueries.selectById(cid).executeAsOne()
+        // Paga RD$100 con saldo, da RD$500 por los RD$300 que faltan y deja los RD$200 de cambio como saldo.
+        val sale = p.device.recordSale(listOf(CartLine.of(p.device.productById(pid)!!, 1.0)), client, 0, PaymentMethods.CASH, 50_000, null,
+            creditPay = 10_000, keepChange = true)
+        assertTrue(sale < 0)
+        assertEquals(20_000, p.device.db.clientCreditQueries.balanceOf(cid).executeAsOne())
+        val local = p.device.db.clientCreditQueries.byClient(cid).executeAsList().filter { it.saleId == sale }
+        assertEquals(listOf(ClientCredits.CHANGE to 20_000L, ClientCredits.USED to 0L), local.sortedBy { it.kind }.map { it.kind to it.balance })
+        assertEquals(50_000, p.device.expectedCash(p.device.db.cashSessionQueries.selectOpen(p.device.deviceId).executeAsOne()))
+        p.red.down = false
+        p.send()
+        p.pull()
+        assertEquals(emptyList(), p.device.offlineNotices.value)
+        assertEquals(20_000, p.cloud.db.clientCreditQueries.balanceOf(cid).executeAsOne())
+        assertEquals(20_000, p.device.db.clientCreditQueries.balanceOf(cid).executeAsOne())
+        assertEquals(50_000, p.cloud.expectedCash(p.cloud.db.cashSessionQueries.selectOpen(p.device.deviceId).executeAsOne()))
+        assertEquals(50_000, p.device.expectedCash(p.device.db.cashSessionQueries.selectOpen(p.device.deviceId).executeAsOne()))
+    }
+
+    @Test
+    fun cambioComoSaldoSinInternetYElClienteYaNoExiste(): Unit = runBlocking {
+        val p = par()
+        val pid = p.cloud.saveProduct(draft("Arroz", "ARR-1", 50.0, 25_000))
+        val cid = p.cloud.clientId("María Pérez")
+        p.device.openCashSession(0)
+        p.pull()
+        p.red.down = true
+        val client = p.device.db.clientQueries.selectById(cid).executeAsOne()
+        assertTrue(p.device.recordSale(listOf(CartLine.of(p.device.productById(pid)!!, 1.0)), client, 0, PaymentMethods.CASH, 30_000, null, keepChange = true) < 0)
+        // Mientras tanto, en otro equipo eliminan el cliente (no tenía historial).
+        p.cloud.applyLocal(Op.DeleteClient(cid))
+        p.red.down = false
+        p.send()
+        p.pull()
+        // La venta no se rechaza (el dinero entró): el cambio se cuenta en la caja y queda por revisar.
+        assertEquals(emptyList(), p.device.offlineNotices.value)
+        val real = p.cloud.db.saleQueries.selectRecent(10).executeAsList().single()
+        assertTrue(real.number > 0)
+        assertEquals(30_000, p.cloud.expectedCash(p.cloud.db.cashSessionQueries.selectOpen(p.device.deviceId).executeAsOne()))
+        assertEquals(30_000, p.device.expectedCash(p.device.db.cashSessionQueries.selectOpen(p.device.deviceId).executeAsOne()))
+        val audit = p.audits().single { it.action == "Saldo a favor por revisar" }
+        assertTrue(audit.detail.startsWith("María Pérez dejó RD$50.00 de cambio como saldo sin internet, pero el cliente ya no existe"), audit.detail)
     }
 }

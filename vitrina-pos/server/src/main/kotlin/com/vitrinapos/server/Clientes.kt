@@ -64,7 +64,11 @@ import java.sql.ResultSet
     val name: String, val phone: String, val email: String, val verified: Boolean, val since: Long, val addresses: List<CliAddress>,
     val favorites: List<CliDataFav>, val orders: List<CliDataOrder>, val ordersCount: Int, val devices: List<CliDevice>, val note: String,
 )
-@Serializable data class CliRepeat(val slug: String, val items: List<ShopItemReq>, val missing: List<String>, val changed: List<String>, val total: Long, val zone: String = "")
+/** "Repetir pedido": cada producto con su nota, "Si algo no hay" ([ifMissing], vacío = no se sabe) y la nota para el negocio, como la última vez. */
+@Serializable data class CliRepeat(
+    val slug: String, val items: List<ShopItemReq>, val missing: List<String>, val changed: List<String>, val total: Long, val zone: String = "",
+    val ifMissing: String = "", val note: String = "",
+)
 
 class Clientes(private val s: VitrinaServer, private val t: Tienda) {
     /** Crear cuentas: pocas por hora desde una misma dirección. */
@@ -374,7 +378,8 @@ class Clientes(private val s: VitrinaServer, private val t: Tienda) {
 
     /**
      * "Repetir pedido": las mismas cosas con los precios y la existencia de hoy (calculado como la caja). Lo que ya no hay
-     * se dice; lo que cambió de precio también.
+     * se dice; lo que cambió de precio también. La nota de cada producto, "Si algo no hay" y la nota para el negocio
+     * vuelven como la última vez.
      */
     fun repeat(me: Customer, r: CliRepeatReq): CliRepeat {
         val row = db { c ->
@@ -393,7 +398,8 @@ class Clientes(private val s: VitrinaServer, private val t: Tienda) {
             val before = old.prices[l.id] ?: return@mapNotNull null
             if (l.weighed || before == l.price) null else "${l.name}: antes ${Money.whole(before, sym)}, ahora ${Money.whole(l.price, sym)}"
         }
-        return CliRepeat(b.settings.bookingSlug, q.lines.map { ShopItemReq(it.id, it.qty) }, (old.noProduct + q.missing).distinct(), changed, q.total, q.zone)
+        return CliRepeat(b.settings.bookingSlug, q.lines.map { ShopItemReq(it.id, it.qty, it.note) }, (old.noProduct + q.missing).distinct(), changed, q.total, q.zone,
+            o.ifMissing.takeIf { it in Shop.ifMissingAll }.orEmpty(), d.note.trim().take(300))
     }
 
     // ---------- Privacidad: "Lo que guardamos de ti", cerrar otros equipos y borrar mi cuenta (Ley 172-13) ----------
@@ -484,17 +490,24 @@ class Clientes(private val s: VitrinaServer, private val t: Tienda) {
 
         class Old(val items: List<ShopItemReq>, val prices: Map<Long, Long>, val noProduct: List<String>)
 
-        /** Lo de un pedido de antes para pedirlo otra vez: cada producto una vez con su cantidad y lo que pagó por unidad. */
+        /**
+         * Lo de un pedido de antes para pedirlo otra vez: cada producto una vez con su cantidad, su nota para la tienda (si la
+         * promoción lo partió en dos líneas, las notas se juntan como en el carrito) y lo que pagó por unidad.
+         */
         fun repeatItems(lines: List<CartLine>): Old {
             val qty = LinkedHashMap<Long, Double>()
             val amount = HashMap<Long, Long>()
+            val notes = HashMap<Long, String>()
             val noProduct = ArrayList<String>()
             lines.forEach { l ->
                 val id = l.productId ?: run { noProduct += l.name; return@forEach }
                 qty[id] = (qty[id] ?: 0.0) + l.qty
                 amount[id] = (amount[id] ?: 0L) + Math.round(l.qty * l.price)
+                val n = Shop.cleanNote(l.note)
+                if (n.isNotEmpty()) notes[id] = Shop.cleanNote(listOfNotNull(notes[id], n).distinct().joinToString(", "))
             }
-            return Old(qty.map { (id, q) -> ShopItemReq(id, Math.round(q * 1000) / 1000.0) }, qty.mapValues { (id, q) -> if (q > 0) Math.round(amount.getValue(id) / q) else 0L }, noProduct)
+            return Old(qty.map { (id, q) -> ShopItemReq(id, Math.round(q * 1000) / 1000.0, notes[id].orEmpty()) },
+                qty.mapValues { (id, q) -> if (q > 0) Math.round(amount.getValue(id) / q) else 0L }, noProduct)
         }
     }
 }

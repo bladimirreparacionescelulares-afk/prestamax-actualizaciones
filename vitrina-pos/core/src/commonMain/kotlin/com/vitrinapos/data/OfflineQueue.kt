@@ -14,6 +14,7 @@ import kotlinx.serialization.json.longOrNull
  * Lo que depende de la nube para estar bien (tarjetas de regalo, cobros en línea, usuarios, sucursales, nómina, crear un
  * fiado…) sigue pidiendo internet. El saldo a favor y los puntos se usan sin internet hasta lo que el equipo sabe que tiene
  * el cliente; si al llegar tenía menos (otra caja lo gastó), la venta queda y lo de más queda "por revisar".
+ * El cambio que se deja como saldo a favor también se guarda sin internet (entra al saldo y a la caja aquí, y se confirma al llegar).
  */
 object OfflineQueue {
     /** Primer número provisional (por debajo de 2^53: cabe en cualquier JSON). Ninguna fecha ni monto llega aquí. */
@@ -132,7 +133,16 @@ object OfflineQueue {
     fun oldPrincipalText(name: String) =
         "El equipo principal ($name) tiene una versión vieja: actualízalo para enviar lo que se cobró sin internet (saldo a favor, puntos, entregas del taller y recargos de fiados)"
 
-    /** La notita de Cobrar cuando se usa saldo a favor o puntos sin internet. */
+    /**
+     * El cambio que se dejó como saldo a favor sin internet ([com.vitrinapos.net.NET_LEVEL_CHANGE_OFFLINE]): uno de antes
+     * rechazaría la venta si el cliente ya no existe (y quedaría aparte). Espera en la cola hasta que lo actualicen.
+     */
+    fun needsChangePrincipal(op: Op): Boolean = op is Op.RecordSale && op.offline && op.keepChange
+
+    fun oldChangePrincipalText(name: String) =
+        "El equipo principal ($name) tiene una versión vieja: actualízalo para enviar las ventas donde el cambio quedó como saldo a favor sin internet"
+
+    /** La notita de Cobrar cuando se usa saldo a favor o puntos sin internet (o se deja el cambio como saldo). */
     const val CONFIRM_TEXT = "Sin internet: se confirma al conectarse"
 
     /** ¿Nombra algo creado sin conexión que todavía no llegó a la nube? */

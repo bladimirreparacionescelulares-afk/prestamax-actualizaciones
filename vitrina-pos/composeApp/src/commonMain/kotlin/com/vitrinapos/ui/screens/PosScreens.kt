@@ -1489,7 +1489,7 @@ fun CheckoutScreen() {
                 }
                 // Saldo a favor: con cliente elegido y cambio, el cambio se puede quedar como saldo (se cobra igual; el cambio no sale).
                 val client = app.cartClient
-                if (client != null && change > 0) CheckoutKeepChange(client.name, creditHas - creditTotal + change, keepChange) { keepChange = it }
+                if (client != null && change > 0) CheckoutKeepChange(client.name, creditHas - creditTotal + change, keepChange, app.repo.offlineNow) { keepChange = it }
                 TouchLazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(quickAmounts(due)) { amount ->
                         com.vitrinapos.ui.components.FlatFilterChip(
@@ -1610,13 +1610,15 @@ private fun CheckoutClientCredit(client: String, has: Long, used: Long, on: Bool
 
 /** Cobrar en efectivo con cambio: "Dejar el cambio como saldo a favor · María Gómez tendrá RD$165.00". */
 @Composable
-private fun CheckoutKeepChange(client: String, after: Long, on: Boolean, onChange: (Boolean) -> Unit) {
+private fun CheckoutKeepChange(client: String, after: Long, on: Boolean, offline: Boolean, onChange: (Boolean) -> Unit) {
     val sym = LocalAppState.current.settings.currencySymbol
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface).border(1.dp, AppTheme.extra.line, RoundedCornerShape(14.dp))
         .clickable { onChange(!on) }.padding(horizontal = 14.dp, vertical = 8.dp).testTag("cobro-dejar-cambio"), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Dejar el cambio como saldo a favor", fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Text("$client tendrá ${Money.format(after, sym)}", fontSize = 12.5.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Sin internet el cambio queda en el saldo de este equipo; la nube lo confirma al llegar la venta.
+            if (on && offline) Text(com.vitrinapos.data.OfflineQueue.CONFIRM_TEXT, fontSize = 12.sp, color = AppTheme.extra.warn, modifier = Modifier.testTag("cambio-sin-internet"))
         }
         androidx.compose.material3.Switch(on, onChange)
     }

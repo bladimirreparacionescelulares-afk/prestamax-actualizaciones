@@ -64,8 +64,10 @@ const val PROTOCOL_VERSION = 1
  * - 44: Lo privado de Recursos Humanos en la red del local: el equipo abre en el principal la sesión de quien entró con su
  *   PIN ("hrLogin" y "hrLogout", con [ApiRequest.session]) y el principal le manda salarios, cédulas y la nómina según ella
  *   ([com.vitrinapos.data.HrPrivacy], como la nube). Un equipo de antes (sin [ApiRequest.level]) los recibe escondidos.
+ * - 45: Dejar el cambio como saldo a favor sin internet: la venta llega con el cambio guardado (si el cliente ya no existe,
+ *   la venta queda, el dinero queda en la caja y el cambio queda "por revisar"). A uno de antes no se le manda (rechazaría la venta).
  */
-const val NET_LEVEL = 44
+const val NET_LEVEL = 45
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -151,6 +153,8 @@ const val NET_LEVEL_LINE_NOTES = 42
 const val NET_LEVEL_BOOKING_SPLIT = 43
 /** Desde este nivel el principal abre la sesión de quien entra con su PIN y manda lo privado de Recursos Humanos según ella. */
 const val NET_LEVEL_HR_LOCAL = 44
+/** Desde este nivel el principal acepta el cambio que se dejó como saldo a favor sin internet. */
+const val NET_LEVEL_CHANGE_OFFLINE = 45
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

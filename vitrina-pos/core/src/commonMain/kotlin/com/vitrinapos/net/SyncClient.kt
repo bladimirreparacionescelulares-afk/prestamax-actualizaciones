@@ -582,6 +582,8 @@ class SyncClient(
             // Lo cobrado sin internet con saldo a favor o puntos, la entrega del taller y el recargo de un fiado esperan a que
             // actualicen el principal (uno viejo rechazaría el saldo que ya no hay o firmaría otro e-CF).
             if (com.vitrinapos.data.OfflineQueue.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_OFFLINE_MORE) throw KeepInQueue(com.vitrinapos.data.OfflineQueue.oldPrincipalText(principalName))
+            // El cambio que se dejó como saldo a favor sin internet espera a que actualicen el principal (uno viejo rechazaría la venta).
+            if (com.vitrinapos.data.OfflineQueue.needsChangePrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_CHANGE_OFFLINE) throw KeepInQueue(com.vitrinapos.data.OfflineQueue.oldChangePrincipalText(principalName))
             val resp = try {
                 call(ApiRequest("op", opId = opId, op = forPrincipal(op), user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
             } catch (e: HttpStatusException) {

@@ -6337,8 +6337,18 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             useClientCredit(op, creditPaid, saleId, number)
         }
         if (kept > 0) {
-            addClientCredit(op.clientId!!, kept, ClientCredits.CHANGE, saleId, number, "", op.userName, op.deviceId, op.createdAt)
-            creditCashIn(op.deviceId, kept, "Saldo a favor de ${op.clientName} · venta #$number", op.userName, op.createdAt)
+            // Sin internet el cambio ya se quedó en la caja (nivel 45). Si al llegar el cliente ya no existe (lo eliminaron en
+            // otro equipo), la venta no se rechaza: el dinero se cuenta en la caja igual y el cambio queda "por revisar".
+            if (op.offline && db.clientQueries.selectById(op.clientId!!).executeAsOneOrNull() == null) {
+                val sym = currentSettings().currencySymbol
+                creditCashIn(op.deviceId, kept, "Cambio de ${op.clientName} (el cliente ya no existe) · venta #$number", op.userName, op.createdAt)
+                db.auditQueries.insert("Saldo a favor por revisar",
+                    ("${op.clientName} dejó ${Money.format(kept, sym)} de cambio como saldo sin internet, pero el cliente ya no existe: " +
+                        "el dinero está en la caja, ${Money.format(kept, sym)} por revisar (venta #$number).").take(400), op.userName.ifBlank { userName }, localDeviceName, op.createdAt)
+            } else {
+                addClientCredit(op.clientId!!, kept, ClientCredits.CHANGE, saleId, number, "", op.userName, op.deviceId, op.createdAt)
+                creditCashIn(op.deviceId, kept, "Saldo a favor de ${op.clientName} · venta #$number", op.userName, op.createdAt)
+            }
         }
         if (controlled.isNotEmpty()) op.rx?.let { rx ->
             db.controlledQueries.insertRx(saleId, rx.patient.trim().take(80), rx.cedula.trim().take(20), rx.doctor.trim().take(80), rx.exequatur.trim().take(20),
@@ -6499,6 +6509,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             plan?.takeIf { it.credit > 0 }?.let { if (op.clientId == null) throw RuleException("Para dejar una parte a crédito elige el cliente") }
             val cash = op.paymentMethod == PaymentMethods.CASH && plan == null
             val credit = op.paymentMethod == PaymentMethods.CREDIT && plan == null
+            val fullChange = plan?.change ?: if (cash) (op.received - (totals.total - otherPaid - insured + envNet)).coerceAtLeast(0) else 0
+            // Dejar el cambio como saldo a favor sin internet (nivel 45): entra aquí al saldo y a la caja con la venta pendiente.
+            val kept = if (op.keepChange && fullChange > 0) {
+                if (op.clientId == null) throw RuleException("Para dejar el cambio como saldo a favor elige el cliente")
+                fullChange
+            } else 0L
             // Áreas: cada línea va a la cola con su área (la que tiene el producto ahora en este equipo), y así queda en la nube.
             val offAreas = lineAreas(op.lines, op.deviceId, rules)
             checkDeviceArea(op.lines, offAreas, op.deviceId, rules)
@@ -6527,7 +6543,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     "received" to JsonPrimitive(plan?.received ?: if (cash || credit) op.received else (totals.total - otherPaid - insured + envNet).coerceAtLeast(0)),
                     "balance" to JsonPrimitive(plan?.credit ?: if (credit) (totals.total - otherPaid + envNet - op.received).coerceAtLeast(0) else 0),
                     "dueAt" to (if (credit || (plan?.credit ?: 0) > 0) JsonPrimitive(creditDue(op)) else JsonNull),
-                    "changeDue" to JsonPrimitive(plan?.change ?: if (cash) (op.received - (totals.total - otherPaid - insured + envNet)).coerceAtLeast(0) else 0),
+                    "changeDue" to JsonPrimitive(fullChange - kept),
                     "insured" to JsonPrimitive(insured), "creditPaid" to JsonPrimitive(creditPaid),
                     "status" to JsonPrimitive(SaleStatus.OK), "quoteId" to (op.quoteId?.let { JsonPrimitive(it) } ?: JsonNull),
                     "createdAt" to JsonPrimitive(op.createdAt), "deviceId" to JsonPrimitive(op.deviceId),
@@ -6582,6 +6598,24 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     "balance" to JsonPrimitive(creditBefore - creditPaid), "userName" to JsonPrimitive(op.userName), "deviceId" to JsonPrimitive(op.deviceId),
                     "createdAt" to JsonPrimitive(op.createdAt),
                 )))
+                // El cambio que se deja como saldo: entra aquí al saldo del cliente y a la caja ("Saldo a favor recibido", como con
+                // internet, así la caja cuadra igual) hasta que llegue lo de la nube.
+                if (kept > 0) {
+                    RowCodec.upsert(driver, "clientCredit", JsonObject(mapOf(
+                        "id" to JsonPrimitive(pid * 1000 - 810), "clientId" to JsonPrimitive(op.clientId!!), "amount" to JsonPrimitive(kept),
+                        "kind" to JsonPrimitive(ClientCredits.CHANGE), "saleId" to JsonPrimitive(pid), "saleNumber" to JsonPrimitive(number), "note" to JsonPrimitive(""),
+                        "balance" to JsonPrimitive(creditBalanceSync(op.clientId!!) + kept), "userName" to JsonPrimitive(op.userName), "deviceId" to JsonPrimitive(op.deviceId),
+                        "createdAt" to JsonPrimitive(op.createdAt),
+                    )))
+                    db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()?.let { session ->
+                        RowCodec.upsert(driver, "cashMove", JsonObject(mapOf(
+                            "id" to JsonPrimitive(keptCashMoveId(pid)), "sessionId" to JsonPrimitive(session.id), "type" to JsonPrimitive(CashMoveType.IN),
+                            "amount" to JsonPrimitive(kept), "note" to JsonPrimitive("Saldo a favor de ${op.clientName} · venta pendiente P${-number}".take(200)),
+                            "userName" to JsonPrimitive(op.userName), "createdAt" to JsonPrimitive(op.createdAt), "category" to JsonPrimitive(""),
+                            "ref" to JsonPrimitive(ClientCredits.CASH_REF),
+                        )))
+                    }
+                }
                 if (pointsPaid > 0) RowCodec.upsert(driver, "pointMove", JsonObject(mapOf(
                     "id" to JsonPrimitive(pid * 1000 - 850), "clientId" to JsonPrimitive(op.clientId!!), "points" to JsonPrimitive(-op.pointsUsed),
                     "kind" to JsonPrimitive(Loyalty.USED), "amount" to JsonPrimitive(pointsPaid), "saleId" to JsonPrimitive(pid), "saleNumber" to JsonPrimitive(number),
@@ -6623,9 +6657,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         // El cobro se cortó a mitad: queda "por confirmar" hasta que el principal o la nube respondan.
         if (uncertain) metaPut("dudosa.$pid", "1")
-        driver.notifyListeners("sale", "saleItem", "salePay", "product", "stockMove", "outbox", "ecfDoc", "saleOrder", "clientCredit", "pointMove")
+        driver.notifyListeners("sale", "saleItem", "salePay", "product", "stockMove", "outbox", "ecfDoc", "saleOrder", "clientCredit", "pointMove", "cashMove")
         return pid
     }
+
+    /** La entrada de la caja del cambio que se dejó como saldo en una venta pendiente [pid] (se quita al llegar la de la nube). */
+    private fun keptCashMoveId(pid: Long) = pid * 1000 - 870
 
     /**
      * Número de la próxima venta pendiente (P1, P2…). No se repite: sigue contando aunque la cola se vacíe, y nunca queda
@@ -6736,13 +6773,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     // El saldo a favor y los puntos que se usaron sin internet: la nube manda los suyos con la venta.
                     driver.execute(null, "DELETE FROM clientCredit WHERE saleId = ?", 1) { bindLong(0, provisionalSaleId) }
                     driver.execute(null, "DELETE FROM pointMove WHERE saleId = ?", 1) { bindLong(0, provisionalSaleId) }
+                    // La entrada de la caja del cambio que se dejó como saldo: la nube manda la suya con la venta.
+                    RowCodec.delete(driver, "cashMove", keptCashMoveId(provisionalSaleId).toString())
                     db.fiscalQueries.deleteDocsOfSale(provisionalSaleId)
                 }
                 if (db.syncQueries.outboxCount().executeAsOne() == 0L) db.stockMoveQueries.deleteProvisional()
             }
             clearChangeLog()
         }
-        driver.notifyListeners("sale", "saleItem", "salePay", "stockMove", "outbox", "insuranceAuth", "controlledRx", "clientCredit", "pointMove")
+        driver.notifyListeners("sale", "saleItem", "salePay", "stockMove", "outbox", "insuranceAuth", "controlledRx", "clientCredit", "pointMove", "cashMove")
     }
 
     // ---------- Cambios guardados sin conexión (1.71) ----------
@@ -7697,13 +7736,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val r = remote ?: return withContext(io) { applyLocal(op) }.asId()
         val opId = UUID.randomUUID().toString()
         // Las tarjetas de regalo se revisan en la nube (o en el principal): sin conexión no se pueden vender ni usar.
-        // Guardar el cambio como saldo a favor también pide internet (entra a la caja como un movimiento aparte).
         // Pagar con saldo a favor o con puntos sí se puede sin internet, hasta lo que el equipo sabe que tiene el cliente
         // (lo que ya gastó sin internet aquí cuenta): si al llegar tenía menos, la venta queda y lo de más queda "por revisar".
-        val gifts = giftPays.isNotEmpty() || lines.any { it.giftCode.isNotBlank() } || op.keepChange
-        val noGiftOffline = if (op.keepChange && giftPays.isEmpty() && lines.none { it.giftCode.isNotBlank() })
-            "Sin conexión no se puede guardar el cambio como saldo a favor. Apaga \"Dejar el cambio como saldo a favor\" o espera a que vuelva el internet."
-            else "Sin conexión no se pueden vender ni usar tarjetas de regalo. Quítalas de la venta o espera a que vuelva el internet."
+        // Dejar el cambio como saldo a favor también (nivel 45): entra al saldo y a la caja aquí y se confirma al llegar.
+        val gifts = giftPays.isNotEmpty() || lines.any { it.giftCode.isNotBlank() }
+        val noGiftOffline = "Sin conexión no se pueden vender ni usar tarjetas de regalo. Quítalas de la venta o espera a que vuelva el internet."
         if (r.knownOffline && gifts) throw RuleException(noGiftOffline)
         if (r.knownOffline) return withContext(io) { recordSaleOffline(op, opId, false) }
         // Con cambios esperando en la cola (hechos sin internet), la venta va detrás de ellos para llegar en orden

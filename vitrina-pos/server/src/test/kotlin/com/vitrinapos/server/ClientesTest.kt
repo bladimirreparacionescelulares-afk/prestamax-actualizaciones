@@ -1,5 +1,6 @@
 package com.vitrinapos.server
 
+import com.vitrinapos.data.CartLine
 import com.vitrinapos.data.Delivery
 import com.vitrinapos.data.DeliveryStatus
 import com.vitrinapos.data.DeliveryZone
@@ -114,6 +115,18 @@ class ClientesTest {
         PubShopOrderReq(items, "Los Mina", "María Pérez", phone, "Calle 5 #12, Los Mina", "Casa verde", null, null, Shop.PAY_CASH, 0, Shop.SWAP, token = token)
 
     @Test
+    fun repetirJuntaLasNotasDeUnProducto() {
+        // Una promoción partió el arroz en dos líneas (la nota va en la primera); lo que no es del catálogo no se repite.
+        val arroz = CartLine(7, "Arroz", "", 2.0, 5_000, 0, true, null, false).copy(note = "Que no esté vencido")
+        val old = Clientes.repeatItems(listOf(arroz, arroz.copy(qty = 1.0, price = 0, note = ""), CartLine(9, "Leche", "", 1.0, 9_500, 0, true, null, false).copy(note = "Bien fría"),
+            CartLine(null, "Funda", "", 1.0, 500, 0, true, null, false).copy(note = "Grande")))
+        assertEquals(listOf(ShopItemReq(7, 3.0, "Que no esté vencido"), ShopItemReq(9, 1.0, "Bien fría")), old.items)
+        assertEquals(listOf("Funda"), old.noProduct)
+        // Dos notas distintas del mismo producto se juntan, como en el carrito.
+        assertEquals("Que no esté vencido, Maduros", Clientes.repeatItems(listOf(arroz, arroz.copy(note = "Maduros"))).items.single().note)
+    }
+
+    @Test
     fun cuentaPedidosYRepetir() = testApplication {
         val c = api()
         val s = c.business("super@esquina.com", "Súper La Esquina")
@@ -186,8 +199,9 @@ class ClientesTest {
         assertEquals(listOf("super-la-esquina"), m.favorites)
 
         // El pedido con la cuenta: queda en la cuenta, la tienda lo ve verificado, y sale en Mis pedidos.
-        val items = listOf(ShopItemReq(arroz, 2.0), ShopItemReq(aceite, 1.0), ShopItemReq(leche, 3.0))
-        val r1 = c.postJson("/v1/tienda/super-la-esquina/pedido", order(items, "809-555-0142", tok), ses.token, ip = "10.1.0.3")
+        val items = listOf(ShopItemReq(arroz, 2.0, "Que no esté vencido"), ShopItemReq(aceite, 1.0), ShopItemReq(leche, 3.0, "Bien fría"))
+        val r1 = c.postJson("/v1/tienda/super-la-esquina/pedido",
+            order(items, "809-555-0142", tok).copy(ifMissing = Shop.CALL, note = "Toca el timbre del segundo piso"), ses.token, ip = "10.1.0.3")
         assertEquals(HttpStatusCode.OK, r1.status, r1.bodyAsText())
         val placed: PubShopPlaced = r1.body()
         assertTrue(placed.linked)
@@ -216,7 +230,8 @@ class ClientesTest {
         val cards: List<PubShopCard> = c.getWith("/v1/clientes/negocios?enlaces=super-la-esquina,no-existe,../x", null).body()
         assertEquals(listOf("Súper La Esquina"), cards.map { it.name })
 
-        // Repetir: con los precios de hoy; lo que ya no hay se dice.
+        // Repetir: con los precios de hoy; lo que ya no hay se dice. La nota de cada producto, "Si algo no hay" y la nota
+        // para el negocio vuelven como la última vez.
         repo.driver.execute(null, "UPDATE product SET price = 76000 WHERE id = $aceite", 0)
         repo.driver.execute(null, "UPDATE product SET stock = 0 WHERE id = $leche", 0)
         val rep: CliRepeat = c.postJson("/v1/clientes/repetir", CliRepeatReq(orders[0].id), ses.token).body()
@@ -225,6 +240,8 @@ class ClientesTest {
         assertEquals(listOf("Leche Rica 1 L"), rep.missing)
         assertEquals(listOf("Aceite Crisol 1 gl: antes RD$695, ahora RD$760"), rep.changed)
         assertEquals(118_000 + 76_000 + 10_000L, rep.total)
+        assertEquals(listOf("Que no esté vencido", ""), rep.items.map { it.note })
+        assertEquals(Shop.CALL, rep.ifMissing); assertEquals("Toca el timbre del segundo piso", rep.note)
         // Otro cliente no repite pedidos ajenos.
         val other: CliSession = c.postJson("/v1/clientes/registro", CliRegisterReq("Pedro Gómez", "829-555-0002", "pedro@correo.com", "Clave2026"), ip = "10.1.0.5").body()
         assertEquals(HttpStatusCode.NotFound, c.postJson("/v1/clientes/repetir", CliRepeatReq(orders[0].id), other.token).status)

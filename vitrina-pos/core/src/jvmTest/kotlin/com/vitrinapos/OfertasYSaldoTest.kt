@@ -383,9 +383,9 @@ class OfertasYSaldoTest {
         assertEquals(0L, r.db.clientCreditQueries.balanceOf(c.id).executeAsOne())
         val e = assertFailsWith<RuleException> { r.recordSale(listOf(CartLine.of(p)), c, 0, PaymentMethods.CASH, 5_000, null, creditPay = 5_000) }
         assertTrue(e.message!!.contains("saldo a favor"), e.message)
-        // Guardar el cambio como saldo sigue pidiendo internet.
-        val k = assertFailsWith<RuleException> { r.recordSale(listOf(CartLine.of(p)), c, 0, PaymentMethods.CASH, 20_000, null, keepChange = true) }
-        assertTrue(k.message!!.contains("cambio"), k.message)
+        // Guardar el cambio como saldo también se puede sin internet (45): queda en la cola y el saldo de aquí sube enseguida.
+        assertTrue(r.recordSale(listOf(CartLine.of(p)), c, 0, PaymentMethods.CASH, 20_000, null, keepChange = true) < 0)
+        assertEquals(10_000L, r.db.clientCreditQueries.balanceOf(c.id).executeAsOne())
         // Una venta normal sí queda en la cola.
         assertTrue(r.recordSale(listOf(CartLine.of(p)), c, 0, PaymentMethods.CASH, 10_000, null) < 0)
     }
