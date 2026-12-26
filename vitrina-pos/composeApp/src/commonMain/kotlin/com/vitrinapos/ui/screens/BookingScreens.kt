@@ -39,6 +39,7 @@ import com.vitrinapos.data.BookingSlot
 import com.vitrinapos.data.BookingSource
 import com.vitrinapos.data.BookingStatus
 import com.vitrinapos.data.Bookings
+import com.vitrinapos.data.SpaExtras
 import com.vitrinapos.data.Clock
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.Op
@@ -619,6 +620,12 @@ fun BookingFormScreen(kindArg: String) {
     var services by remember { mutableStateOf<List<Product>>(emptyList()) }
     LaunchedEffect(kind) { services = app.repo.bookableServices(kind, web = false) }
     val chosen = remember { mutableStateListOf<Long>() }
+    // Masajes (95): los extras del masaje elegido ("Piedras calientes", +15 min), como en Nueva cita.
+    val extraDefs = rememberSpaExtras()
+    var extras by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    val spaId = chosen.firstOrNull().takeIf { kind == BookingKind.SPA }
+    val extraList = SpaExtras.forService(extraDefs, spaId)
+    LaunchedEffect(spaId, extraList) { extras = extras.filter { id -> extraList.any { it.id == id } }.toSet() }
     var type by remember { mutableStateOf(VehicleType.CARRO) }
     var therapist by remember { mutableStateOf("") }
     val today = Time.startOfDay()
@@ -630,13 +637,14 @@ fun BookingFormScreen(kindArg: String) {
     var plate by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    LaunchedEffect(kind, day, chosen.toList(), therapist) {
-        // En el mostrador se pueden ver todos los días de la semana (el negocio decide).
-        slots = runCatching { app.repo.bookingSlots(kind, Time.local(day).date, chosen.toList(), therapist, now = Time.now() - conf.minHours * 3_600_000L) }.getOrDefault(emptyList())
+    LaunchedEffect(kind, day, chosen.toList(), therapist, extras) {
+        // En el mostrador se pueden ver todos los días de la semana (el negocio decide). Las horas, con los minutos de los extras.
+        slots = runCatching { app.repo.bookingSlots(kind, Time.local(day).date, chosen.toList(), therapist, now = Time.now() - conf.minHours * 3_600_000L, extras = extras.toList()) }.getOrDefault(emptyList())
         if (slot != null && slots.none { it.startAt == slot?.startAt && it.free }) slot = null
     }
     fun priceOf(p: Product) = if (kind == BookingKind.WASH) WashPrices.parse(p.washPrices)?.priceFor(type, p.price) ?: p.price else p.price
-    val total = services.filter { it.id in chosen }.sumOf { priceOf(it) }
+    val extrasPicked = extraList.filter { it.id in extras }
+    val total = services.filter { it.id in chosen }.sumOf { priceOf(it) } + extrasPicked.sumOf { it.price }
     val ok = chosen.isNotEmpty() && slot != null && name.trim().length >= 2 && phone.filter(Char::isDigit).length >= 10
     TrackUnsaved((chosen.isNotEmpty() || name.isNotBlank()) && !busy)
 
@@ -665,6 +673,12 @@ fun BookingFormScreen(kindArg: String) {
                         if (kind == BookingKind.SPA) RadioButton(selected = on, onClick = null) else Checkbox(checked = on, onCheckedChange = null)
                         Text(p.name, modifier = Modifier.weight(1f).padding(start = 6.dp))
                         Text(Money.format(priceOf(p), sym), fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (kind == BookingKind.SPA && spaId != null && extraList.isNotEmpty()) {
+                    val svc = services.firstOrNull { it.id == spaId }
+                    Box(Modifier.padding(top = 6.dp)) {
+                        ApptExtrasPicker(extraList, emptyList(), extras, { extras = it }, svc?.let { Bookings.spaMinutes(it.name) } ?: 60, svc?.price ?: 0, pack = false)
                     }
                 }
                 if (kind == BookingKind.SPA) {
@@ -708,7 +722,8 @@ fun BookingFormScreen(kindArg: String) {
                     busy = true
                     scope.launch {
                         runCatching {
-                            app.repo.createBooking(Op.CreateBooking(kind, at.startAt, chosen.toList(), name, phone, type.name, plate, therapist, note, BookingSource.COUNTER))
+                            app.repo.createBooking(Op.CreateBooking(kind, at.startAt, chosen.toList(), name, phone, type.name, plate, therapist, note, BookingSource.COUNTER,
+                                extras = if (kind == BookingKind.SPA) extras.toList() else emptyList()))
                         }.onSuccess { id ->
                             app.unsaved = null
                             app.toast("Reserva guardada")

@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -207,6 +208,63 @@ class MasajesExtrasUiTest {
 
     private fun shoot(dir: File, g: AppGraph, name: String, w: Int, h: Int, setup: (AppState) -> Unit) = scene(dir, name, w, h) {
         App(g) { app -> app.repo.currentUser.value = app.repo.db.appUserQueries.selectAll().executeAsList().first { it.role == Roles.ADMIN }; setup(app) }
+    }
+
+    /** Reservas en línea encendidas para masajes (todos los días, de 9 a 6, cada hora). */
+    private fun bookingsOn(s: Sample) = runBlocking {
+        val r = s.g.repo
+        r.saveSettings(r.currentSettings().let { st ->
+            st.copy(bookingSpa = com.vitrinapos.data.Bookings.encode(com.vitrinapos.data.Bookings.conf(st, com.vitrinapos.data.BookingKind.SPA).copy(on = true,
+                slug = "spa-armonia", days = "1,2,3,4,5,6,7", open = "09:00", close = "18:00", minHours = 0, maxDays = 30, step = 60, confirm = false)))
+        })
+    }
+
+    /** La captura de lo que se ve ahora (solo con -Dscreenshots=CARPETA). */
+    private fun ComposeUiTest.shotIf(name: String) {
+        val dir = System.getProperty("screenshots")?.let(::File)?.also { it.mkdirs() } ?: return
+        val img = org.jetbrains.skia.Image.makeFromBitmap((this as androidx.compose.ui.test.SkikoComposeUiTest).captureToImage().asSkiaBitmap())
+        File(dir, "$name.png").writeBytes(img.encodeToData(EncodedImageFormat.PNG)!!.bytes)
+    }
+
+    @Test
+    fun reservaDelMostradorEnElCelular() = runDesktopComposeUiTest(width = 412, height = 1400) {
+        val s = sample("ex-mostrador-cel")
+        bookingsOn(s)
+        startApp(s) { it.selectTab(Screen.SpaHome); it.open(Screen.BookingForm(com.vitrinapos.data.BookingKind.SPA)) }
+        onNodeWithText("Relajante 60 min").performClick(); settle()
+        onNodeWithTag("extra-${s.piedras.id}").performClick(); settle()
+        onNodeWithText("Total · 60 min").assertExists()
+        onNodeWithText("RD$2,900.00").assertExists()
+        shotIf("extras-mostrador-celular")
+        s.g.repo.close()
+    }
+
+    @Test
+    fun reservaDelMostradorConExtras() = runDesktopComposeUiTest(width = 1280, height = 1100) {
+        val s = sample("ex-mostrador")
+        bookingsOn(s)
+        startApp(s) { it.selectTab(Screen.SpaHome); it.open(Screen.BookingForm(com.vitrinapos.data.BookingKind.SPA)) }
+        // Sin masaje no hay extras; al elegir el Relajante salen sus casillas y el total de abajo suma los extras.
+        onNodeWithTag("extras-cita").assertDoesNotExist()
+        onNodeWithText("Relajante 60 min").performClick(); settle()
+        onNodeWithTag("extras-cita").assertExists()
+        onNodeWithTag("extra-${s.piedras.id}").performClick(); settle()
+        onNodeWithTag("extra-${s.quince.id}").performClick(); settle()
+        onNodeWithText("Total · 75 min").assertExists()
+        onNodeWithText("RD$3,500.00").assertExists()
+        onNodeWithText("Mañana").performClick(); settle()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("10 am").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("10 am").performClick(); settle()
+        shotIf("extras-mostrador-pc")
+        onNode(hasSetTextAction() and hasText("Nombre")).performTextInput("Rosa Peña")
+        onNode(hasSetTextAction() and hasText("Teléfono (WhatsApp)")).performTextInput("8095550199"); settle()
+        onNodeWithText("Guardar reserva").performClick(); settle()
+        val tomorrow = Time.addDays(Time.startOfDay(), 1)
+        waitUntil(timeoutMillis = 5_000) { runBlocking { s.g.repo.appointmentsBetween(tomorrow, Time.addDays(tomorrow, 1)) }.isNotEmpty() }
+        val a = runBlocking { s.g.repo.appointmentsBetween(tomorrow, Time.addDays(tomorrow, 1)) }.single()
+        assertEquals(75L, a.minutes)
+        assertEquals(listOf("Piedras calientes", "15 minutos más"), SpaExtras.of(a).map { it.name })
+        s.g.repo.close()
     }
 
     @Test
