@@ -1,0 +1,6 @@
+-- Masajes: recordatorio de la cita por WhatsApp automático (93). Lo que respondió el cliente a "Recordatorio de cita" con sus
+-- botones (lo anota la nube al recibir la respuesta): waConfirmedAt = cuándo tocó "Sí, confirmo" (la cita pasa a Confirmada);
+-- waChangeAt = cuándo tocó "Necesito cambiarla" (sale el aviso amarillo en la agenda hasta que el negocio mueve la cita o lo
+-- quita con ✕, que la deja en null). Con los valores por defecto todo queda como antes.
+ALTER TABLE appointment ADD COLUMN waConfirmedAt INTEGER;
+ALTER TABLE appointment ADD COLUMN waChangeAt INTEGER;

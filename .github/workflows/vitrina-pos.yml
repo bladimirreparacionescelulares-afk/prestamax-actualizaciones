@@ -1,0 +1,399 @@
+name: Vitrina POS · compilar y publicar
+on:
+  workflow_dispatch:
+    inputs:
+      publicar:
+        description: Publicar esta versión para que las apps se actualicen solas
+        type: boolean
+        default: false
+      notas:
+        description: Qué trae la versión (sale en el aviso de actualización)
+        type: string
+        default: ""
+      importante:
+        description: Actualización importante (el aviso sale en cada inicio)
+        type: boolean
+        default: false
+      servidor:
+        description: Publicar el servidor de la nube (lo descarga el instalador del Droplet)
+        type: boolean
+        default: false
+  push:
+    paths:
+      - "vitrina-pos/**"
+      - ".github/workflows/vitrina-pos.yml"
+permissions:
+  contents: read
+env:
+  # Única rama desde la que se puede publicar el servidor de la nube.
+  RAMA_PUBLICAR: claude/android-product-catalog-app-oef20t
+concurrency:
+  # Un cambio nuevo (push) cancela la compilación anterior de la misma rama. Una ejecución manual (la que publica)
+  # va en su propio grupo y nunca se cancela a mitad: así no queda una versión publicada a medias.
+  group: vitrina-pos-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+jobs:
+  android:
+    name: APK de Android y pruebas
+    runs-on: ubuntu-latest
+    # 50: con la app más grande, achicar el APK (R8) pasaba de los 30 minutos y la corrida se cancelaba (1.107.0).
+    timeout-minutes: 50
+    defaults:
+      run:
+        working-directory: vitrina-pos
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Pruebas
+        run: ./gradlew :core:jvmTest :composeApp:desktopTest --no-daemon
+      - name: Guardar el informe si una prueba falla
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: informe-pruebas
+          retention-days: 7  # el informe de pruebas solo sirve para revisar un fallo reciente
+          path: |
+            vitrina-pos/composeApp/build/reports/tests
+            vitrina-pos/composeApp/build/test-results
+      - name: Firma propia de la app
+        env:
+          KEYSTORE_B64: ${{ secrets.VITRINA_KEYSTORE_B64 }}
+          PUBLICAR: ${{ inputs.publicar }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/vitrina-release.jks"
+            echo "VITRINA_KEYSTORE_FILE=$RUNNER_TEMP/vitrina-release.jks" >> "$GITHUB_ENV"
+          elif [ "$PUBLICAR" = "true" ]; then
+            echo "::error::Falta el secreto VITRINA_KEYSTORE_B64: sin la firma propia las apps no aceptan la actualización."
+            exit 1
+          fi
+      - name: Compilar APK
+        env:
+          VITRINA_KEYSTORE_PASSWORD: ${{ secrets.VITRINA_KEYSTORE_PASSWORD }}
+          VITRINA_KEY_PASSWORD: ${{ secrets.VITRINA_KEYSTORE_PASSWORD }}
+        run: |
+          ./gradlew :composeApp:assembleRelease --no-daemon
+          VERSION=$(sed -n 's/.*VERSION = "\(.*\)".*/\1/p' core/src/commonMain/kotlin/com/vitrinapos/AppInfo.kt)
+          cp composeApp/build/outputs/apk/release/*.apk "VitrinaPOS-$VERSION.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VitrinaPOS-android
+          retention-days: 1  # solo se usa dentro de la misma corrida: lo que bajan las apps y el servidor está en las entregas
+          path: vitrina-pos/VitrinaPOS-*.apk
+          if-no-files-found: error
+      # Vitrina Pedidos (la app de los clientes, módulo pedidosApp): con la misma firma. Su versión es la de
+      # pedidosApp/build.gradle.kts (aparte de la de Vitrina POS).
+      - name: Compilar Vitrina Pedidos (APK de los clientes)
+        env:
+          VITRINA_KEYSTORE_PASSWORD: ${{ secrets.VITRINA_KEYSTORE_PASSWORD }}
+          VITRINA_KEY_PASSWORD: ${{ secrets.VITRINA_KEYSTORE_PASSWORD }}
+        run: |
+          ./gradlew :pedidosApp:assembleRelease --no-daemon
+          PVERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' pedidosApp/build.gradle.kts)
+          cp pedidosApp/build/outputs/apk/release/*.apk "VitrinaPedidos-$PVERSION.apk"
+      # Nombre aparte a propósito: la publicación de Vitrina POS baja solo los VitrinaPOS-*.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VitrinaPedidos-android
+          retention-days: 1  # solo se usa dentro de la misma corrida: lo que bajan los clientes está en la entrega pedidos-v
+          path: vitrina-pos/VitrinaPedidos-*.apk
+          if-no-files-found: error
+
+  servidor:
+    name: Servidor en la nube (pruebas e imagen)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: vitrina
+          POSTGRES_PASSWORD: vitrina
+          POSTGRES_DB: vitrina_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U vitrina" --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: vitrina-pos
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      # A veces el repositorio de complementos de Gradle falla por un momento: se reintenta la descarga antes de probar.
+      - name: Descargar lo necesario (con reintentos)
+        run: for i in 1 2 3; do ./gradlew :server:help --no-daemon -q && break || { echo "Reintento $i"; sleep $((i*20)); }; done
+      # La huella SHA-256 de la firma de las apps (la misma llave de Vitrina POS y Vitrina Pedidos) va dentro del
+      # servidor: con ella responde /.well-known/assetlinks.json y Chrome abre Vitrina Pedidos sin barra de dirección.
+      # La llave se borra enseguida; no se muestra nada secreto.
+      - name: Huella de la app Vitrina Pedidos (assetlinks.json)
+        env:
+          KEYSTORE_B64: ${{ secrets.VITRINA_KEYSTORE_B64 }}
+          VITRINA_KEYSTORE_PASSWORD: ${{ secrets.VITRINA_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "Sin la firma propia: el servidor no tendrá assetlinks.json."; exit 0; fi
+          umask 077
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/vitrina-release.jks"
+          HUELLA=$(keytool -list -v -keystore "$RUNNER_TEMP/vitrina-release.jks" -alias "${VITRINA_KEY_ALIAS:-androiddebugkey}" \
+            -storepass:env VITRINA_KEYSTORE_PASSWORD 2>/dev/null | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -n1)
+          rm -f "$RUNNER_TEMP/vitrina-release.jks"
+          if [ -z "$HUELLA" ]; then echo "::warning::No se pudo leer la huella de la firma: el servidor no tendrá assetlinks.json."; exit 0; fi
+          mkdir -p server/src/main/resources/pedidos
+          echo "$HUELLA" > server/src/main/resources/pedidos/assetlinks-sha256.txt
+          echo "Huella de la firma lista para assetlinks.json."
+      - name: Pruebas del servidor con PostgreSQL
+        env:
+          TEST_DATABASE_URL: jdbc:postgresql://127.0.0.1:5432/vitrina_test?user=vitrina&password=vitrina
+        run: ./gradlew :server:test :server:installDist :server:distTar --no-daemon
+      - name: Revisar el instalador del Droplet
+        run: |
+          bash -n server/instalar.sh
+          [ "$(grep -v '^[[:space:]]*$' server/instalar.sh | tail -n1)" = "# FIN DEL INSTALADOR DE VITRINA POS" ] \
+            || { echo "::error::Al instalador le falta su marca de final."; exit 1; }
+      - name: Construir la imagen Docker
+        run: docker build -t vitrina-servidor:prueba server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vitrina-server
+          retention-days: 1  # solo se usa dentro de la misma corrida: lo que bajan las apps y el servidor está en las entregas
+          path: vitrina-pos/server/build/distributions/vitrina-server.tar
+          if-no-files-found: error
+
+  windows:
+    name: Instalador de Windows
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: vitrina-pos
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Crear instalador .msi
+        run: ./gradlew :composeApp:packageMsi --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VitrinaPOS-windows
+          retention-days: 1  # solo se usa dentro de la misma corrida: lo que bajan las apps y el servidor está en las entregas
+          path: vitrina-pos/composeApp/build/compose/binaries/main/msi/*.msi
+          if-no-files-found: error
+
+  mac:
+    # Un instalador para cada tipo de Mac: con chip de Apple (M1, M2…) y con procesador Intel.
+    # El de un tipo no abre en el otro ("no es compatible con esta Mac").
+    name: Instalador de Mac (${{ matrix.tipo }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tipo: Apple
+            maquina: macos-15
+          - tipo: Intel
+            maquina: macos-15-intel
+    runs-on: ${{ matrix.maquina }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: vitrina-pos
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Crear instalador .dmg
+        run: |
+          ./gradlew :composeApp:packageDmg --no-daemon
+          echo "Procesador de esta máquina: $(uname -m)"
+          cd composeApp/build/compose/binaries/main/dmg
+          for f in *.dmg; do mv "$f" "${f%.dmg}-Mac-${{ matrix.tipo }}.dmg"; done
+          ls -la
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VitrinaPOS-mac-${{ matrix.tipo }}
+          retention-days: 1  # solo se usa dentro de la misma corrida: lo que bajan las apps y el servidor está en las entregas
+          path: vitrina-pos/composeApp/build/compose/binaries/main/dmg/*.dmg
+          if-no-files-found: error
+
+  publicar-servidor:
+    name: Publicar el servidor
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.servidor }}
+    needs: [servidor]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Una publicación a la vez y sin cancelar la que está en curso.
+    concurrency:
+      group: vitrina-pos-publicar-servidor
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - name: Solo desde la rama del proyecto
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/$RAMA_PUBLICAR" ]; then
+            echo "::error::El servidor solo se publica desde la rama $RAMA_PUBLICAR (esta es $GITHUB_REF_NAME)."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: vitrina-server
+          path: srv
+      - name: Preparar el servidor y el instalador con sus huellas
+        run: |
+          cp vitrina-pos/server/instalar.sh srv/instalar.sh
+          sha256sum srv/vitrina-server.tar | cut -d' ' -f1 > srv/vitrina-server.tar.sha256
+          sha256sum srv/instalar.sh | cut -d' ' -f1 > srv/instalar.sh.sha256
+      # Opcional: si existe el secreto VITRINA_MINISIGN_KEY (llave secreta de minisign creada sin contraseña con
+      # "minisign -G -W"), se firman el servidor y el instalador. El Droplet exige la firma solo si tiene la llave
+      # pública en /etc/vitrina/minisign.pub. Sin el secreto todo funciona igual (solo con la huella sha256).
+      - name: Firma opcional (minisign)
+        env:
+          FIRMA: ${{ secrets.VITRINA_MINISIGN_KEY }}
+        run: |
+          if [ -z "$FIRMA" ]; then echo "Sin firma (no hay secreto VITRINA_MINISIGN_KEY)."; exit 0; fi
+          sudo apt-get install -y -q minisign >/dev/null
+          umask 077
+          printf '%s\n' "$FIRMA" > "$RUNNER_TEMP/minisign.key"
+          for f in srv/vitrina-server.tar srv/instalar.sh; do minisign -S -s "$RUNNER_TEMP/minisign.key" -m "$f" < /dev/null; done
+          rm -f "$RUNNER_TEMP/minisign.key"
+      - name: Subir a la entrega "vitrina-servidor"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          VERSION=$(sed -n 's/.*VERSION = "\(.*\)".*/\1/p' vitrina-pos/core/src/commonMain/kotlin/com/vitrinapos/AppInfo.kt)
+          TAG=vitrina-servidor
+          # Orden: cada archivo seguido de su huella (y las firmas, si hay). El instalador del Droplet revisa la huella
+          # y reintenta si justo la encuentra a medio cambiar.
+          ARCHIVOS=(srv/vitrina-server.tar srv/vitrina-server.tar.sha256 srv/instalar.sh srv/instalar.sh.sha256)
+          for f in srv/*.minisig; do [ -e "$f" ] && ARCHIVOS+=("$f"); done
+          NOTAS="Servidor de la nube $VERSION ($GITHUB_SHA). Lo descargan el instalador del Droplet y vitrina-actualizar."
+          # Una sola entrega fija para el servidor (no empieza con "vitrina-v": las apps no la ven como actualización).
+          if gh api "repos/$GH_REPO/releases/tags/$TAG" >/dev/null 2>&1; then
+            for f in "${ARCHIVOS[@]}"; do gh release upload "$TAG" "$f" --clobber; done
+            gh release edit "$TAG" --notes "$NOTAS"
+          else
+            # Primera vez: se crea como borrador, se suben todos los archivos y al final se publica (sin marcarla
+            # como "última versión": esa es la de PrestaMax). Un borrador viejo de un intento cortado se borra antes.
+            for ID in $(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id"); do
+              gh api -X DELETE "repos/$GH_REPO/releases/$ID"
+            done
+            ID=$(gh api -X POST "repos/$GH_REPO/releases" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
+              -f name="Servidor de Vitrina POS" -f body="$NOTAS" -F draft=true -F prerelease=true -f make_latest=false --jq .id)
+            gh release upload "$TAG" "${ARCHIVOS[@]}"
+            gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=false -f make_latest=false >/dev/null
+          fi
+
+  publicar:
+    name: Publicar la versión
+    # Si GitHub no tiene máquina Mac libre, se publica igual lo de Android y Windows (el de Mac sale en la próxima).
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.publicar && needs.android.result == 'success' && needs.windows.result == 'success' }}
+    needs: [android, windows, mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Una publicación a la vez y sin cancelar la que está en curso.
+    concurrency:
+      group: vitrina-pos-publicar-apps
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: entregas
+          pattern: VitrinaPOS-*
+          merge-multiple: true
+      - name: Crear la entrega en GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NOTAS: ${{ inputs.notas }}
+          IMPORTANTE: ${{ inputs.importante }}
+        run: |
+          VERSION=$(sed -n 's/.*VERSION = "\(.*\)".*/\1/p' vitrina-pos/core/src/commonMain/kotlin/com/vitrinapos/AppInfo.kt)
+          TAG="vitrina-v$VERSION"
+          if gh api "repos/$GH_REPO/releases/tags/$TAG" >/dev/null 2>&1; then
+            # Ya publicada: solo se agregan los instaladores que le faltan (por ejemplo, un Mac que GitHub canceló por
+            # falta de máquinas). Nunca se reemplaza un archivo que ya está.
+            TIENE=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[].name')
+            FALTAN=0
+            for f in entregas/*; do
+              n=$(basename "$f" | tr ' ' '.')   # GitHub guarda los espacios del nombre como puntos
+              if ! grep -qxF "$n" <<< "$TIENE"; then echo "Falta $n: se agrega."; gh release upload "$TAG" "$f"; FALTAN=$((FALTAN+1)); fi
+            done
+            if [ "$FALTAN" = 0 ]; then
+              echo "::error::La versión $VERSION ya está publicada con todos sus archivos. Sube el número en AppInfo.kt."
+              exit 1
+            fi
+            exit 0
+          fi
+          BODY="$NOTAS"
+          if [ "$IMPORTANTE" = "true" ]; then BODY="[importante] $BODY"; fi
+          ls -la entregas
+          # Si un intento anterior se cortó, puede haber quedado un borrador con esta etiqueta: se borra.
+          for ID in $(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id"); do
+            gh api -X DELETE "repos/$GH_REPO/releases/$ID"
+          done
+          # 1) borrador (las apps no ven los borradores), 2) se suben todos los archivos, 3) se publica al final.
+          # make_latest=false: la "última versión" del repositorio es el canal de PrestaMax y no se toca.
+          ID=$(gh api -X POST "repos/$GH_REPO/releases" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
+            -f name="Vitrina POS $VERSION" -f body="$BODY" -F draft=true -F prerelease=false -f make_latest=false --jq .id)
+          gh release upload "$TAG" entregas/*
+          gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=false -f make_latest=false >/dev/null
+      # Vitrina Pedidos (la app de los clientes) va en su propia entrega "pedidos-v<versión>", NUNCA en la vitrina-v: las
+      # apps viejas de Vitrina POS toman el primer .apk de la vitrina-v como su actualización. Solo se publica cuando su
+      # versión (pedidosApp/build.gradle.kts) es nueva; si ya está, no se toca (volver a publicar Vitrina POS no falla).
+      # Corre aunque el paso de arriba haya parado (por ejemplo, "ya está publicada").
+      - uses: actions/download-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: VitrinaPedidos-android
+          path: pedidos
+      - name: Publicar Vitrina Pedidos (entrega aparte)
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          PVERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' vitrina-pos/pedidosApp/build.gradle.kts)
+          TAG="pedidos-v$PVERSION"
+          if gh api "repos/$GH_REPO/releases/tags/$TAG" >/dev/null 2>&1; then
+            echo "Vitrina Pedidos $PVERSION ya está publicada: no se toca. Para publicar otra, sube versionName en pedidosApp/build.gradle.kts."
+            exit 0
+          fi
+          ls -la pedidos
+          for ID in $(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id"); do
+            gh api -X DELETE "repos/$GH_REPO/releases/$ID"
+          done
+          # Borrador, se sube el APK y al final se publica (sin marcarla como "última versión": esa es la de PrestaMax).
+          ID=$(gh api -X POST "repos/$GH_REPO/releases" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
+            -f name="Vitrina Pedidos $PVERSION" -f body="App de los clientes para Android. Se descarga desde la página: /sitio/descargar/pedidos" \
+            -F draft=true -F prerelease=false -f make_latest=false --jq .id)
+          gh release upload "$TAG" pedidos/VitrinaPedidos-*.apk
+          gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=false -f make_latest=false >/dev/null

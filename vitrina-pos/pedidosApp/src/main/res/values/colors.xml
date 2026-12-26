@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Los mismos colores de la página (manifiesto de /pedidos). -->
+    <color name="verde">#11796A</color>
+    <color name="fondo">#F5F7F6</color>
+    <color name="blanco">#FFFFFF</color>
+    <color name="texto">#13201C</color>
+    <color name="gris">#5B6B66</color>
+    <color name="linea">#E3E9E7</color>
+    <color name="ic_launcher_fondo">#128574</color>
+</resources>

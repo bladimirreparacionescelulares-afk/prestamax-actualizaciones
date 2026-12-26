@@ -1,0 +1,10 @@
+-- Masajes (94): las faltas perdonadas de los clientes (ver NoShow.sq). Con la tabla vacía todo queda como antes.
+CREATE TABLE IF NOT EXISTS noShowPardon (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  appointmentId INTEGER NOT NULL,
+  userName TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS noShowPardon_appt ON noShowPardon(appointmentId);

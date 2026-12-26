@@ -1,0 +1,6 @@
+-- Firmas en pantalla del recibo de descargo (el empleado y quien firma por el negocio), como trazos.
+ALTER TABLE severance ADD COLUMN empSign TEXT NOT NULL DEFAULT '';
+ALTER TABLE severance ADD COLUMN empSignAt INTEGER;
+ALTER TABLE severance ADD COLUMN bizSign TEXT NOT NULL DEFAULT '';
+ALTER TABLE severance ADD COLUMN bizSignAt INTEGER;
+ALTER TABLE severance ADD COLUMN bizSigner TEXT NOT NULL DEFAULT '';

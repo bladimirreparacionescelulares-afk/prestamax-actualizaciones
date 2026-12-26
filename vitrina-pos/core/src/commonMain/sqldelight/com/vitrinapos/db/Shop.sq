@@ -1,0 +1,175 @@
+-- Vitrina Pedidos (81): lo que trae el pedido que hizo el cliente por el enlace del negocio (el pedido es un pedido a
+-- domicilio más: deliveryId). code: el número y la clave del enlace de seguimiento ("58-K7Q2M9XA"). customerId: la cuenta
+-- del cliente (fase 2; null en la fase 1). phoneKey: los últimos 10 dígitos del teléfono (para los límites y el bloqueo).
+-- payMethod: EFECTIVO, TARJETA o TRANSFERENCIA (como lo eligió); payPhoto: la foto del comprobante de la transferencia.
+-- ifMissing: "Si algo no hay…" (CAMBIAR, LLAMAR o QUITAR). rnc / rncName: pidió factura con RNC (crédito fiscal; se hace
+-- en la tienda). eta: el tiempo que se le dijo ("40–60 min"). acceptedAt / acceptedBy: lo aceptó la tienda (o solo).
+-- rejectReason: por qué no se pudo tomar (lo ve el cliente). savings: lo que se ahorró con ofertas y promociones.
+-- verified (82): pidió con su cuenta y el correo confirmado ("cliente verificado ✓").
+-- paymentId, points, pointsMoney, clientId (83): pagó con "Tarjeta ahora", los puntos que apartó y el cliente vinculado.
+CREATE TABLE shopOrder (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  deliveryId INTEGER NOT NULL UNIQUE,
+  code TEXT NOT NULL DEFAULT '',
+  customerId INTEGER,
+  phoneKey TEXT NOT NULL DEFAULT '',
+  payMethod TEXT NOT NULL DEFAULT '',
+  payPhoto TEXT NOT NULL DEFAULT '',
+  ifMissing TEXT NOT NULL DEFAULT '',
+  rnc TEXT NOT NULL DEFAULT '',
+  rncName TEXT NOT NULL DEFAULT '',
+  eta TEXT NOT NULL DEFAULT '',
+  acceptedAt INTEGER,
+  acceptedBy TEXT NOT NULL DEFAULT '',
+  rejectReason TEXT NOT NULL DEFAULT '',
+  savings INTEGER NOT NULL DEFAULT 0,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL,
+  verified INTEGER NOT NULL DEFAULT 0,
+  paymentId INTEGER,
+  points INTEGER NOT NULL DEFAULT 0,
+  pointsMoney INTEGER NOT NULL DEFAULT 0,
+  clientId INTEGER
+);
+CREATE INDEX shopOrder_code ON shopOrder(code);
+CREATE INDEX shopOrder_phone ON shopOrder(phoneKey);
+CREATE INDEX shopOrder_customer ON shopOrder(customerId);
+
+-- "En la app" de cada producto (id = el producto): shown = 1 sale (con "Solo los que yo marque"), 0 = no sale nunca.
+CREATE TABLE shopItem (
+  id INTEGER PRIMARY KEY,
+  shown INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+
+-- Los teléfonos que el negocio bloqueó ("Bloquear este cliente"): no pueden pedir por la app. active = 0: desbloqueado.
+-- customerId (82): la cuenta de Vitrina Pedidos del pedido bloqueado (también queda bloqueada).
+CREATE TABLE shopBlock (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  phoneKey TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  userName TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL,
+  customerId INTEGER
+);
+CREATE INDEX shopBlock_phone ON shopBlock(phoneKey);
+
+-- Fase 3 (83): la cuenta de Vitrina Pedidos vinculada a un cliente del negocio (ver 83.sqm).
+CREATE TABLE shopLink (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  customerId INTEGER NOT NULL,
+  clientId INTEGER NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  verified INTEGER NOT NULL DEFAULT 0,
+  auto INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  userName TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX shopLink_customer ON shopLink(customerId);
+CREATE INDEX shopLink_client ON shopLink(clientId);
+
+insertOrder:
+INSERT INTO shopOrder(deliveryId, code, customerId, phoneKey, payMethod, payPhoto, ifMissing, rnc, rncName, eta, savings, createdAt, updatedAt, verified)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+setAccepted:
+UPDATE shopOrder SET acceptedAt = ?, acceptedBy = ?, eta = ?, updatedAt = ? WHERE deliveryId = ?;
+
+setRejected:
+UPDATE shopOrder SET rejectReason = ?, updatedAt = ? WHERE deliveryId = ?;
+
+orderByCode:
+SELECT * FROM shopOrder WHERE code = ?;
+
+orderOf:
+SELECT * FROM shopOrder WHERE deliveryId = ?;
+
+orderByPayment:
+SELECT * FROM shopOrder WHERE paymentId = ? LIMIT 1;
+
+-- Los pedidos por la app de un teléfono, con su estado (para el límite de los nuevos y "3er pedido").
+ofPhone:
+SELECT d.id, d.status, d.pay, d.createdAt FROM shopOrder o JOIN delivery d ON d.id = o.deliveryId WHERE o.phoneKey = ? ORDER BY d.createdAt;
+
+-- Los pedidos por la app de una cuenta de Vitrina Pedidos (fase 2: el límite de los nuevos y "3er pedido").
+ofCustomer:
+SELECT d.id, d.status, d.pay, d.createdAt FROM shopOrder o JOIN delivery d ON d.id = o.deliveryId WHERE o.customerId = ? ORDER BY d.createdAt;
+
+-- Los teléfonos que ya recibieron (y pagaron) un pedido a domicilio de cualquier forma: no son "nuevos".
+deliveredToPhone:
+SELECT COUNT(*) FROM delivery WHERE status = 'ENTREGADO' AND phone <> '' AND substr(replace(replace(replace(replace(replace(phone, '-', ''), ' ', ''), '(', ''), ')', ''), '+', ''), -10) = ?;
+
+itemsAll:
+SELECT * FROM shopItem;
+
+itemOf:
+SELECT * FROM shopItem WHERE id = ?;
+
+itemInsert:
+INSERT INTO shopItem(id, shown, createdAt, updatedAt) VALUES (?, ?, ?, ?);
+
+itemUpdate:
+UPDATE shopItem SET shown = ?, updatedAt = ? WHERE id = ?;
+
+blockedOf:
+SELECT * FROM shopBlock WHERE phoneKey = ? AND active = 1 LIMIT 1;
+
+blockOf:
+SELECT * FROM shopBlock WHERE phoneKey = ? LIMIT 1;
+
+-- La cuenta bloqueada en este negocio (al bloquear el teléfono de un pedido hecho con ella).
+blockedCustomer:
+SELECT * FROM shopBlock WHERE customerId = ? AND active = 1 LIMIT 1;
+
+blocksActive:
+SELECT * FROM shopBlock WHERE active = 1 ORDER BY createdAt DESC;
+
+blockInsert:
+INSERT INTO shopBlock(phoneKey, name, reason, active, userName, createdAt, updatedAt, customerId) VALUES (?, ?, ?, 1, ?, ?, ?, ?);
+
+blockSet:
+UPDATE shopBlock SET active = ?, name = ?, reason = ?, userName = ?, updatedAt = ?, customerId = ? WHERE id = ?;
+
+-- Fase 3 (83): lo que pagó en la app (tarjeta y puntos) y el cliente vinculado.
+setAppPay:
+UPDATE shopOrder SET paymentId = ?, points = ?, pointsMoney = ?, clientId = ?, updatedAt = ? WHERE deliveryId = ?;
+
+-- Los puntos apartados en pedidos de la app que siguen abiertos (de un cliente, sin contar un pedido).
+pointsReserved:
+SELECT COALESCE(SUM(o.points), 0) FROM shopOrder o JOIN delivery d ON d.id = o.deliveryId
+WHERE o.clientId = ? AND o.points > 0 AND d.status IN ('NUEVO', 'PREPARANDO', 'EN_CAMINO') AND d.id <> ?;
+
+linkOfCustomer:
+SELECT * FROM shopLink WHERE customerId = ? AND active = 1 ORDER BY id DESC LIMIT 1;
+
+linkOfClient:
+SELECT * FROM shopLink WHERE clientId = ? AND active = 1 ORDER BY id DESC;
+
+linkAnyOfCustomer:
+SELECT * FROM shopLink WHERE customerId = ? ORDER BY id DESC LIMIT 1;
+
+linkInsert:
+INSERT INTO shopLink(customerId, clientId, name, phone, email, verified, auto, active, userName, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?);
+
+linkSet:
+UPDATE shopLink SET clientId = ?, name = ?, phone = ?, email = ?, verified = ?, auto = ?, active = ?, userName = ?, updatedAt = ? WHERE id = ?;
+
+-- Las cuentas que pidieron por la app con este teléfono (para "Vincular" desde la ficha del cliente).
+customersOfPhone:
+SELECT o.customerId, d.clientName, d.phone, MAX(o.verified) AS verified, MAX(o.createdAt) AS lastAt FROM shopOrder o JOIN delivery d ON d.id = o.deliveryId
+WHERE o.customerId IS NOT NULL AND o.phoneKey = ? GROUP BY o.customerId ORDER BY lastAt DESC LIMIT 5;
+
+lastId:
+SELECT last_insert_rowid();
+
+version:
+SELECT (SELECT COUNT(*) + COALESCE(MAX(updatedAt), 0) FROM shopOrder) + (SELECT COUNT(*) + COALESCE(MAX(updatedAt), 0) FROM shopItem)
+  + (SELECT COUNT(*) + COALESCE(MAX(updatedAt), 0) FROM shopBlock) + (SELECT COUNT(*) + COALESCE(MAX(updatedAt), 0) FROM shopLink);

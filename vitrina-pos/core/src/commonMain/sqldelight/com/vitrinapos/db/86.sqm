@@ -1,0 +1,9 @@
+-- Venta al por mayor (86): las cotizaciones y los pedidos a domicilio también van por mayor, igual que el carrito.
+-- quote.wholesale: 1 = cotización por mayor (botón "Por mayor" o cliente por mayor); wholesaleBy: quién lo dejó.
+-- quoteItem.wholesale / retailPrice: como en saleItem (0 = detalle, 1 = % general, 2 = precio fijo; el precio de detalle).
+-- delivery.wholesale: 1 = el pedido a domicilio se tomó por mayor (su venta queda como venta por mayor).
+ALTER TABLE quote ADD COLUMN wholesale INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE quote ADD COLUMN wholesaleBy TEXT NOT NULL DEFAULT '';
+ALTER TABLE quoteItem ADD COLUMN wholesale INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE quoteItem ADD COLUMN retailPrice INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE delivery ADD COLUMN wholesale INTEGER NOT NULL DEFAULT 0;

@@ -1,0 +1,29 @@
+-- Carnet de permisos (87): un encargado autoriza lo que el cajero no puede pasando su carnet por el lector (o mostrando
+-- "Mi carnet" en su celular) en vez de escribir el PIN. El carnet no lleva PIN ni clave: lleva una firma del negocio, del
+-- empleado y del número de su carnet. Todo con valores por defecto: lo de antes se lee igual y, apagado, nada cambia.
+-- appUser.staffCard: 0 = lo que trae su rol (el administrador sí), 1 = sí, 2 = no.
+-- appUser.staffCardNo: el número de su carnet (al imprimir otro o anularlo sube y el viejo deja de servir).
+-- appUser.staffCardPrintedAt: cuándo se imprimió el carnet de ahora (0 = no tiene uno impreso o se anuló).
+-- appUser.staffCardSeed: la semilla de "Mi carnet" (solo le llega a su propio celular y a los equipos del negocio).
+ALTER TABLE appUser ADD COLUMN staffCard INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE appUser ADD COLUMN staffCardNo INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE appUser ADD COLUMN staffCardPrintedAt INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE appUser ADD COLUMN staffCardSeed TEXT NOT NULL DEFAULT '';
+-- authLog: cada autorización (con PIN, con el carnet o con Mi carnet): qué, a quién (el cajero), quién autorizó y cómo.
+-- method: PIN, CARNET o MI_CARNET; withPin = 1 si además puso su PIN (acciones delicadas). uid: para no anotarla dos veces.
+CREATE TABLE IF NOT EXISTS authLog (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid TEXT NOT NULL DEFAULT '',
+  action TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  cashier TEXT NOT NULL DEFAULT '',
+  byId INTEGER,
+  byName TEXT NOT NULL DEFAULT '',
+  method TEXT NOT NULL,
+  withPin INTEGER NOT NULL DEFAULT 0,
+  cardNo INTEGER NOT NULL DEFAULT 0,
+  deviceId TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS authLog_created ON authLog(createdAt);
+CREATE INDEX IF NOT EXISTS authLog_by ON authLog(byId);

@@ -1,0 +1,22 @@
+-- Entrar mercancía desde la factura del suplidor (61). Todo con valores por defecto: lo de antes se lee igual.
+-- En la factura recibida: la compra con la que entró al inventario (una sola vez), o que es un gasto y su categoría,
+-- cuándo y quién.
+ALTER TABLE ecfReceived ADD COLUMN purchaseId INTEGER;
+ALTER TABLE ecfReceived ADD COLUMN inventory TEXT NOT NULL DEFAULT '';
+ALTER TABLE ecfReceived ADD COLUMN expenseCategory TEXT NOT NULL DEFAULT '';
+ALTER TABLE ecfReceived ADD COLUMN enteredAt INTEGER;
+ALTER TABLE ecfReceived ADD COLUMN enteredBy TEXT NOT NULL DEFAULT '';
+-- Lo que Vitrina recuerda de cada suplidor: su artículo es este producto y cada empaque trae tantas unidades.
+CREATE TABLE IF NOT EXISTS supplierItem (
+  key TEXT NOT NULL PRIMARY KEY,
+  supplierRnc TEXT NOT NULL,
+  itemKey TEXT NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  productId INTEGER NOT NULL,
+  packQty REAL NOT NULL DEFAULT 1,
+  packName TEXT NOT NULL DEFAULT '',
+  uses INTEGER NOT NULL DEFAULT 1,
+  byUser TEXT NOT NULL DEFAULT '',
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS supplierItem_rnc ON supplierItem(supplierRnc);

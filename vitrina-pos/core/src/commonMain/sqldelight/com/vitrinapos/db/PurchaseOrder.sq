@@ -1,0 +1,46 @@
+-- Pedido por recibir (63): lo que se le pidió a un proveedor desde el pedido sugerido ("Convertir en compra"). No suma
+-- existencias: cuando llega la mercancía se abre, se revisa y se registra la compra (y el pedido se quita).
+-- [lines]: JSON con las líneas (SupplierOrders.OrderLine).
+-- [receiving] (74): lo que se lleva recibido con el escáner (Receiving.ReceiveDraft); '' = sin empezar.
+CREATE TABLE purchaseOrder (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  supplierId INTEGER,
+  supplierName TEXT NOT NULL DEFAULT '',
+  lines TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  byUser TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL,
+  receiving TEXT NOT NULL DEFAULT ''
+);
+
+all:
+SELECT * FROM purchaseOrder ORDER BY createdAt DESC, id DESC;
+
+byId:
+SELECT * FROM purchaseOrder WHERE id = ?;
+
+insert:
+INSERT INTO purchaseOrder(supplierId, supplierName, lines, note, branchId, byUser, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+update:
+UPDATE purchaseOrder SET supplierId = ?, supplierName = ?, lines = ?, note = ?, byUser = ?, updatedAt = ? WHERE id = ?;
+
+lastId:
+SELECT last_insert_rowid();
+
+remove:
+DELETE FROM purchaseOrder WHERE id = ?;
+
+-- Recibir mercancía (74): lo que se lleva recibido ('' = nada).
+setReceiving:
+UPDATE purchaseOrder SET receiving = ?, byUser = ?, updatedAt = ? WHERE id = ?;
+
+-- Lo que faltó queda pendiente en el pedido (y se borra lo recibido).
+setRemaining:
+UPDATE purchaseOrder SET lines = ?, note = ?, receiving = '', byUser = ?, updatedAt = ? WHERE id = ?;
+
+-- Recibir sin pedido: un pedido sin líneas con lo que se lleva recibido.
+insertReceiving:
+INSERT INTO purchaseOrder(supplierId, supplierName, lines, note, branchId, byUser, createdAt, updatedAt, receiving) VALUES (?, ?, '', '', ?, ?, ?, ?, ?);

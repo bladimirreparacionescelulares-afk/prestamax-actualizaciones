@@ -1,0 +1,38 @@
+-- Versión 21 -> 22: cuentas por pagar.
+CREATE TABLE payable (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  supplierId INTEGER,
+  supplierName TEXT NOT NULL DEFAULT '',
+  concept TEXT NOT NULL DEFAULT '',
+  docNumber TEXT NOT NULL DEFAULT '',
+  purchaseId INTEGER,
+  receivedId INTEGER,
+  amount INTEGER NOT NULL,
+  balance INTEGER NOT NULL,
+  dueAt INTEGER,
+  status TEXT NOT NULL DEFAULT 'OPEN',
+  recurring TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX payable_status ON payable(status);
+CREATE INDEX payable_purchase ON payable(purchaseId);
+CREATE INDEX payable_received ON payable(receivedId);
+CREATE TABLE payablePayment (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  payableId INTEGER NOT NULL,
+  amount INTEGER NOT NULL,
+  method TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OK',
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL
+);
+CREATE INDEX payablePayment_payable ON payablePayment(payableId);
+CREATE INDEX payablePayment_created ON payablePayment(createdAt);

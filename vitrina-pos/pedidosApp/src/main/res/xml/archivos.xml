@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- La imagen de la pantalla de entrada que se le pasa a Chrome. -->
+    <files-path name="twa_splash" path="twa_splash/" />
+    <!-- La foto que se toma con la cámara (comprobante, lista) cuando la página abre dentro de la app. -->
+    <cache-path name="fotos" path="fotos/" />
+</paths>

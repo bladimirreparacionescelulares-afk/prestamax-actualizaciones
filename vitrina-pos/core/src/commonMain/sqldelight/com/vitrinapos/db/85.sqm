@@ -1,0 +1,15 @@
+-- Venta al por mayor (85): un solo nivel, precio normal menos el % general (Configuración → Venta al por mayor), nunca
+-- debajo del costo. Todo con valores por defecto: lo de antes se lee igual y, con la venta al por mayor apagada, nada cambia.
+-- product.wholesaleMode: 0 = usa el % general, 1 = precio fijo por mayor (wholesalePrice), 2 = no se vende por mayor.
+-- product.wholesaleMin: "Por mayor desde N unidades" (0 = solo a clientes por mayor o con el botón "Por mayor").
+ALTER TABLE product ADD COLUMN wholesaleMode INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE product ADD COLUMN wholesalePrice INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE product ADD COLUMN wholesaleMin REAL NOT NULL DEFAULT 0;
+-- client.wholesale: 1 = "Cliente por mayor" (al escogerlo en Vender, toda la venta baja a precio por mayor).
+ALTER TABLE client ADD COLUMN wholesale INTEGER NOT NULL DEFAULT 0;
+-- sale.wholesale: 1 = venta por mayor (toda la venta: cliente por mayor o el botón "Por mayor").
+ALTER TABLE sale ADD COLUMN wholesale INTEGER NOT NULL DEFAULT 0;
+-- saleItem.wholesale: 0 = precio de detalle, 1 = por mayor con el % general, 2 = precio fijo por mayor.
+-- saleItem.retailPrice: el precio que tenía al detalle (para el tachado, "Ahorró" y los reportes; 0 = no fue por mayor).
+ALTER TABLE saleItem ADD COLUMN wholesale INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE saleItem ADD COLUMN retailPrice INTEGER NOT NULL DEFAULT 0;

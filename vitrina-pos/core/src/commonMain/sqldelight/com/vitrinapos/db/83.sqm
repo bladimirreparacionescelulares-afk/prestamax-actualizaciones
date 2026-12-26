@@ -1,0 +1,30 @@
+-- Vitrina Pedidos, fase 3 (83): pagar con tarjeta en la app, los puntos y el fiao del cliente vinculado.
+-- shopOrder.paymentId: el cobro en línea (tabla payment) con que pagó "Tarjeta ahora" (el pedido entra ya pagado).
+-- shopOrder.points / pointsMoney: los puntos que apartó para pagar (y lo que valían al pedir); se gastan al cobrar el pedido
+-- y quedan libres si se rechaza, se anula o no se entrega (solo cuentan los pedidos abiertos).
+-- shopOrder.clientId: el cliente del negocio con que estaba vinculada su cuenta al pedir.
+ALTER TABLE shopOrder ADD COLUMN paymentId INTEGER;
+ALTER TABLE shopOrder ADD COLUMN points INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE shopOrder ADD COLUMN pointsMoney INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE shopOrder ADD COLUMN clientId INTEGER;
+
+-- La cuenta de Vitrina Pedidos de un cliente del negocio ("Vincular con su cuenta de Vitrina Pedidos"): con el vínculo ve
+-- sus puntos en la app y, si tiene crédito, puede pedir fiao. name / phone / email: lo de la cuenta al vincular (para
+-- reconocerla). verified: el correo de la cuenta está confirmado. auto: lo vinculó la nube sola (el correo confirmado es
+-- el mismo del cliente). active = 0: desvinculado.
+CREATE TABLE IF NOT EXISTS shopLink (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  customerId INTEGER NOT NULL,
+  clientId INTEGER NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  verified INTEGER NOT NULL DEFAULT 0,
+  auto INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  userName TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS shopLink_customer ON shopLink(customerId);
+CREATE INDEX IF NOT EXISTS shopLink_client ON shopLink(clientId);

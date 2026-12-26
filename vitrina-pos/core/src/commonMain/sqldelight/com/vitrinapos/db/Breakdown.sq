@@ -1,0 +1,36 @@
+-- Carnicería (66): cada despiece de una pieza (cerdo entero, cuarto de res…) en sus cortes.
+CREATE TABLE breakdown (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  pieceId INTEGER NOT NULL,
+  pieceName TEXT NOT NULL,
+  -- Lo que se despiezó, en la unidad de la pieza (kg), y lo que costó (centavos).
+  weight REAL NOT NULL,
+  unit TEXT NOT NULL,
+  cost INTEGER NOT NULL,
+  -- Los cortes: JSON de BreakdownCut (producto, cantidad en su unidad, precio, costo repartido).
+  cuts TEXT NOT NULL,
+  -- Hueso y grasa: lo que no se vende, en la unidad de la pieza.
+  lossQty REAL NOT NULL DEFAULT 0,
+  -- Lo que vale si se vende todo (centavos).
+  saleValue INTEGER NOT NULL DEFAULT 0,
+  userName TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX breakdown_piece ON breakdown(pieceId);
+
+insert:
+INSERT INTO breakdown(pieceId, pieceName, weight, unit, cost, cuts, lossQty, saleValue, userName, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+byPiece:
+SELECT * FROM breakdown WHERE pieceId = ? ORDER BY createdAt DESC, id DESC LIMIT ?;
+
+recent:
+SELECT * FROM breakdown ORDER BY createdAt DESC, id DESC LIMIT ?;
+
+byId:
+SELECT * FROM breakdown WHERE id = ?;
+
+lastId:
+SELECT last_insert_rowid();

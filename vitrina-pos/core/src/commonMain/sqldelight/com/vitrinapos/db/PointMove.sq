@@ -1,0 +1,55 @@
+-- Puntos para clientes (74): cada movimiento (+ o -) con los puntos que quedaron después. El saldo nunca baja de cero.
+-- kind: GANADO (en una venta), USADO (para pagar una venta; amount = lo que se descontó, en centavos), VENCIDO (no compró
+-- en los meses de la configuración), AJUSTE (a mano, con su motivo), QUITADO (los ganados que se quitan al devolver o
+-- anular la venta) o DEVUELTO (los usados que vuelven al devolver o anular la venta).
+-- amount: en GANADO, lo que dio puntos; en USADO y DEVUELTO, el dinero que valen (centavos).
+CREATE TABLE pointMove (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  clientId INTEGER NOT NULL,
+  points INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  amount INTEGER NOT NULL DEFAULT 0,
+  saleId INTEGER,
+  saleNumber INTEGER,
+  note TEXT NOT NULL DEFAULT '',
+  balance INTEGER NOT NULL DEFAULT 0,
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX pointMove_client ON pointMove(clientId);
+CREATE INDEX pointMove_sale ON pointMove(saleId);
+
+insert:
+INSERT INTO pointMove(clientId, points, kind, amount, saleId, saleNumber, note, balance, userName, deviceId, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+lastId:
+SELECT last_insert_rowid();
+
+balanceOf:
+SELECT CAST(COALESCE(SUM(points), 0) AS INTEGER) FROM pointMove WHERE clientId = ?;
+
+byClient:
+SELECT * FROM pointMove WHERE clientId = ? ORDER BY createdAt DESC, id DESC;
+
+bySale:
+SELECT * FROM pointMove WHERE saleId = ? ORDER BY id;
+
+-- Lo pagado con puntos en las ventas de un periodo (venta → centavos), para el reporte por forma de pago.
+paidBetween:
+SELECT saleId, CAST(SUM(amount) AS INTEGER) AS paid FROM pointMove WHERE kind = 'USADO' AND saleId IS NOT NULL AND createdAt >= ? AND createdAt < ? GROUP BY saleId;
+
+-- Los puntos de cada cliente que tiene, con su último movimiento de compra o ajuste.
+balances:
+SELECT clientId, CAST(SUM(points) AS INTEGER) AS balance,
+  CAST(COALESCE(MAX(CASE WHEN kind IN ('GANADO', 'USADO', 'AJUSTE') THEN createdAt END), 0) AS INTEGER) AS lastAt
+FROM pointMove GROUP BY clientId HAVING SUM(points) > 0;
+
+-- La última compra o ajuste del cliente con puntos (para saber si se le vencieron).
+lastMove:
+SELECT CAST(COALESCE(MAX(createdAt), 0) AS INTEGER) FROM pointMove WHERE clientId = ? AND kind IN ('GANADO', 'USADO', 'AJUSTE');
+
+-- La última compra del cliente (sin contar [id]): una compra sin puntos también cuenta para que no venzan.
+lastSale:
+SELECT CAST(COALESCE(MAX(createdAt), 0) AS INTEGER) FROM sale WHERE clientId = ? AND status = 'OK' AND id != ?;

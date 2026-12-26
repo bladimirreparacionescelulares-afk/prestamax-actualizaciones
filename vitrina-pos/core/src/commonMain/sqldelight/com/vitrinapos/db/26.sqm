@@ -1,0 +1,13 @@
+-- Versión 26 -> 27: importaciones de productos (para ver qué se importó y deshacerlo en 24 horas).
+CREATE TABLE importLog (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  batch TEXT NOT NULL,
+  fileName TEXT NOT NULL DEFAULT '',
+  created INTEGER NOT NULL DEFAULT 0,
+  updated INTEGER NOT NULL DEFAULT 0,
+  undo TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OK',
+  userName TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL
+);
+CREATE INDEX importLog_batch ON importLog(batch);

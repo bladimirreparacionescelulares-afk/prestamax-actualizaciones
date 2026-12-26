@@ -1,0 +1,34 @@
+-- Versión 27 -> 28: lavadero de vehículos (turnos con ticket y precios por tamaño de vehículo).
+CREATE TABLE washTicket (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  day TEXT NOT NULL,
+  number INTEGER NOT NULL,
+  code TEXT NOT NULL,
+  plate TEXT NOT NULL DEFAULT '',
+  vehicleType TEXT NOT NULL DEFAULT 'CARRO',
+  color TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  clientId INTEGER,
+  clientName TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  items TEXT NOT NULL DEFAULT '',
+  total INTEGER NOT NULL DEFAULT 0,
+  minutes INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'QUEUE',
+  bay INTEGER NOT NULL DEFAULT 0,
+  washer TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  reservation TEXT NOT NULL DEFAULT '',
+  saleId INTEGER,
+  userName TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  startedAt INTEGER,
+  readyAt INTEGER,
+  deliveredAt INTEGER,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX washTicket_day ON washTicket(day);
+CREATE INDEX washTicket_code ON washTicket(code);
+CREATE INDEX washTicket_plate ON washTicket(plate);
+ALTER TABLE product ADD COLUMN washPrices TEXT NOT NULL DEFAULT '';

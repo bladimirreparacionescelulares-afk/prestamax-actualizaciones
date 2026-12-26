@@ -1,0 +1,67 @@
+CREATE TABLE client (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  docId TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL,
+  -- Ventas a crédito: lo máximo que puede deber (0 = sin crédito).
+  creditLimit INTEGER NOT NULL DEFAULT 0,
+  -- Centro de masajes: alergias, lesiones y preferencias que se ven antes de cada sesión.
+  healthNotes TEXT NOT NULL DEFAULT '',
+  -- Cumpleaños (MM-DD) y consentimiento firmado con las respuestas del cuestionario de salud.
+  birthday TEXT NOT NULL DEFAULT '',
+  consentAt INTEGER,
+  consentNotes TEXT NOT NULL DEFAULT '',
+  -- Bajas (67): 1 = archivado (no sale en las listas ni al elegir cliente; se puede recuperar).
+  archived INTEGER NOT NULL DEFAULT 0,
+  -- Venta al por mayor (85): 1 = cliente por mayor (al escogerlo en Vender, toda la venta va a precio por mayor).
+  wholesale INTEGER NOT NULL DEFAULT 0,
+  -- WhatsApp automático (89): 1 = aceptó recibir avisos por WhatsApp; waOptAt = cuándo aceptó o se dio de baja.
+  waOptIn INTEGER NOT NULL DEFAULT 0,
+  waOptAt INTEGER
+);
+
+selectAll:
+SELECT * FROM client ORDER BY name COLLATE NOCASE;
+
+selectById:
+SELECT * FROM client WHERE id = ?;
+
+insert:
+INSERT INTO client(name, phone, email, docId, address, notes, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+update:
+UPDATE client SET name = ?, phone = ?, email = ?, docId = ?, address = ?, notes = ? WHERE id = ?;
+
+setHealthNotes:
+UPDATE client SET healthNotes = ? WHERE id = ?;
+
+setBirthday:
+UPDATE client SET birthday = ? WHERE id = ?;
+
+setConsent:
+UPDATE client SET consentAt = ?, consentNotes = ? WHERE id = ?;
+
+withBirthday:
+SELECT * FROM client WHERE birthday != '';
+
+setCreditLimit:
+UPDATE client SET creditLimit = ? WHERE id = ?;
+
+delete:
+DELETE FROM client WHERE id = ?;
+
+setArchived:
+UPDATE client SET archived = ? WHERE id = ?;
+
+setWholesale:
+UPDATE client SET wholesale = ? WHERE id = ?;
+
+setWaOpt:
+UPDATE client SET waOptIn = ?, waOptAt = ? WHERE id = ?;
+
+lastId:
+SELECT last_insert_rowid();

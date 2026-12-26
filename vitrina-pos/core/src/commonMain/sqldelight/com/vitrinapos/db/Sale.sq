@@ -1,0 +1,216 @@
+CREATE TABLE sale (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  number INTEGER NOT NULL,
+  clientId INTEGER,
+  clientName TEXT NOT NULL,
+  gross INTEGER NOT NULL,
+  discount INTEGER NOT NULL,
+  tax INTEGER NOT NULL,
+  total INTEGER NOT NULL,
+  costTotal INTEGER NOT NULL,
+  taxIncluded INTEGER NOT NULL,
+  paymentMethod TEXT NOT NULL,
+  received INTEGER NOT NULL,
+  changeDue INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'OK',
+  quoteId INTEGER,
+  createdAt INTEGER NOT NULL,
+  deviceId TEXT NOT NULL DEFAULT '',
+  userId INTEGER,
+  userName TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  -- Venta a crédito: lo que falta por cobrar y cuándo vence (null = de contado).
+  balance INTEGER NOT NULL DEFAULT 0,
+  dueAt INTEGER,
+  -- Lo que se pagó con tarjetas de regalo de monto (no entra a la caja).
+  giftPaid INTEGER NOT NULL DEFAULT 0,
+  -- Lo que cubrió el seguro (ARS) en una venta de farmacia: no entra a la caja.
+  insured INTEGER NOT NULL DEFAULT 0,
+  -- Vender y cobrar en caja: quien preparó el pedido (gana la comisión) y el pedido. Quien cobró es userId/userName.
+  sellerId INTEGER,
+  sellerName TEXT NOT NULL DEFAULT '',
+  orderId INTEGER,
+  -- Áreas del negocio (58): el área de la venta (0 = de varias áreas; NULL = sin áreas).
+  areaId INTEGER,
+  -- Lo que se pagó con el saldo a favor del cliente (64): no entra a la caja.
+  creditPaid INTEGER NOT NULL DEFAULT 0,
+  -- Venta al por mayor (85): 1 = toda la venta por mayor (cliente por mayor o el botón "Por mayor").
+  wholesale INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX sale_created ON sale(createdAt);
+CREATE INDEX sale_client ON sale(clientId);
+CREATE INDEX sale_number ON sale(number);
+CREATE INDEX sale_balance ON sale(balance);
+
+-- taxRate: tasa de ITBIS que se usó en la línea (18, 16); NULL = exenta o anterior a la 49 (usa la tasa del negocio).
+CREATE TABLE saleItem (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  saleId INTEGER NOT NULL,
+  productId INTEGER,
+  name TEXT NOT NULL,
+  code TEXT NOT NULL,
+  qty REAL NOT NULL,
+  price INTEGER NOT NULL,
+  cost INTEGER NOT NULL,
+  taxable INTEGER NOT NULL,
+  serials TEXT NOT NULL DEFAULT '',
+  packQty REAL NOT NULL DEFAULT 1,
+  taxRate REAL,
+  -- Áreas del negocio (58): el área del producto al venderlo (los reportes no cambian si después lo mueven).
+  areaId INTEGER,
+  -- Ofertas (64): el precio normal cuando se vendió en oferta (0 = sin oferta).
+  listPrice INTEGER NOT NULL DEFAULT 0,
+  -- Servicios con precio y costo al vender (65): el detalle que se escribió ("Samsung A15 · 356789…").
+  detail TEXT NOT NULL DEFAULT '',
+  -- Descuento del producto (72): el por ciento con que se vendió (0 = oferta o sin rebaja; vale con listPrice).
+  listPct INTEGER NOT NULL DEFAULT 0,
+  -- Promociones (74): el letrero del ticket ("Promo lleva 3 paga 2", "Combo desayuno"; vale con listPrice).
+  promo TEXT NOT NULL DEFAULT '',
+  -- Venta al por mayor (85): 0 = detalle, 1 = por mayor (% general), 2 = precio fijo por mayor; el precio de detalle (0 = no fue por mayor).
+  wholesale INTEGER NOT NULL DEFAULT 0,
+  retailPrice INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX saleItem_sale ON saleItem(saleId);
+CREATE INDEX saleItem_product ON saleItem(productId);
+
+selectRecent:
+SELECT * FROM sale ORDER BY createdAt DESC, id DESC LIMIT ?;
+
+selectBetween:
+SELECT * FROM sale WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt DESC, id DESC;
+
+selectById:
+SELECT * FROM sale WHERE id = ?;
+
+selectByNumber:
+SELECT * FROM sale WHERE number = ? ORDER BY createdAt DESC LIMIT 1;
+
+selectByClient:
+SELECT * FROM sale WHERE clientId = ? ORDER BY createdAt DESC, id DESC;
+
+setCredit:
+UPDATE sale SET balance = ?, dueAt = ? WHERE id = ?;
+
+setBalance:
+UPDATE sale SET balance = ? WHERE id = ?;
+
+receivables:
+SELECT * FROM sale WHERE balance > 0 AND status = 'OK' ORDER BY coalesce(dueAt, createdAt), id;
+
+openByClient:
+SELECT * FROM sale WHERE clientId = ? AND balance > 0 AND status = 'OK' ORDER BY coalesce(dueAt, createdAt), id;
+
+balanceOfClient:
+SELECT COALESCE(SUM(balance), 0) FROM sale WHERE clientId = ? AND status = 'OK';
+
+nextNumber:
+SELECT COALESCE(MAX(number), 0) + 1 FROM sale;
+
+insert:
+INSERT INTO sale(number, clientId, clientName, gross, discount, tax, total, costTotal, taxIncluded, paymentMethod, received, changeDue, status, quoteId, createdAt, deviceId, userId, userName)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OK', ?, ?, ?, ?, ?);
+
+deleteProvisional:
+DELETE FROM sale WHERE id < 0;
+
+deleteProvisionalItems:
+DELETE FROM saleItem WHERE saleId < 0 OR id < 0;
+
+setStatus:
+UPDATE sale SET status = ? WHERE id = ?;
+
+lastId:
+SELECT last_insert_rowid();
+
+insertItem:
+INSERT INTO saleItem(saleId, productId, name, code, qty, price, cost, taxable, serials, packQty, taxRate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+itemById:
+SELECT * FROM saleItem WHERE id = ?;
+
+itemsBySale:
+SELECT * FROM saleItem WHERE saleId = ? ORDER BY id;
+
+itemsBetween:
+SELECT saleItem.* FROM saleItem JOIN sale ON sale.id = saleItem.saleId
+WHERE sale.status = 'OK' AND sale.createdAt >= ? AND sale.createdAt < ?;
+
+-- Historial por partes (2.7e): las más recientes primero, de a poco.
+selectPage:
+SELECT * FROM sale WHERE createdAt >= ? ORDER BY createdAt DESC, id DESC LIMIT ?;
+
+-- Cuántas ventas y cuánto se vendió desde una fecha (lo calcula la base, sin cargar las ventas).
+summarySince:
+SELECT count(*) AS n, CAST(coalesce(sum(total - giftPaid), 0) AS INTEGER) AS amount FROM sale WHERE status = 'OK' AND createdAt >= ?;
+
+-- Más vendidos del periodo (y de una sucursal, si se elige): lo suma la base.
+topProducts:
+SELECT max(saleItem.name) AS name, CAST(sum(saleItem.qty) AS REAL) AS qty, CAST(sum(round(saleItem.qty * saleItem.price)) AS INTEGER) AS amount
+FROM saleItem JOIN sale ON sale.id = saleItem.saleId
+WHERE sale.status = 'OK' AND sale.createdAt >= :from AND sale.createdAt < :to AND (:branch IS NULL OR sale.branchId = :branch)
+GROUP BY coalesce(saleItem.productId, saleItem.name)
+ORDER BY amount DESC
+LIMIT :limit;
+
+-- Ventas anteriores a una fecha (para traerlas de la nube a un equipo con historial reciente, 2.7f).
+olderThan:
+SELECT * FROM sale WHERE createdAt < ? ORDER BY createdAt DESC, id DESC LIMIT ?;
+
+olderOfClient:
+SELECT * FROM sale WHERE clientId = ? AND createdAt < ? ORDER BY createdAt DESC, id DESC LIMIT ?;
+
+setGiftPaid:
+UPDATE sale SET giftPaid = ? WHERE id = ?;
+
+setCreditPaid:
+UPDATE sale SET creditPaid = ? WHERE id = ?;
+
+setItemDetail:
+UPDATE saleItem SET detail = ? WHERE id = ?;
+
+-- La última vez que se vendió un producto (para "Último: …" al venderlo otra vez).
+lastItemOfProduct:
+SELECT saleItem.*, sale.createdAt AS soldAt FROM saleItem JOIN sale ON sale.id = saleItem.saleId
+WHERE saleItem.productId = ? AND sale.status = 'OK' ORDER BY sale.createdAt DESC, saleItem.id DESC LIMIT 1;
+
+setItemListPrice:
+UPDATE saleItem SET listPrice = ? WHERE id = ?;
+
+setItemListPct:
+UPDATE saleItem SET listPct = ? WHERE id = ?;
+
+setItemWholesale:
+UPDATE saleItem SET wholesale = ?, retailPrice = ? WHERE id = ?;
+
+setSaleWholesale:
+UPDATE sale SET wholesale = ? WHERE id = ?;
+
+-- Venta al por mayor (85): las líneas de las ventas de un periodo, para "Por detalle" y "Por mayor" en Reportes.
+wholesaleLines:
+SELECT s.id AS saleId, s.branchId, s.wholesale AS saleWholesale, s.total, s.tax, s.gross, s.giftPaid,
+       i.qty, i.price, i.cost, i.wholesale AS lineWholesale, i.areaId
+FROM saleItem i JOIN sale s ON s.id = i.saleId
+WHERE s.createdAt >= ? AND s.createdAt < ? AND s.status = 'OK';
+
+setItemPromo:
+UPDATE saleItem SET promo = ? WHERE id = ?;
+
+setInsured:
+UPDATE sale SET insured = ? WHERE id = ?;
+
+-- Reportes para la DGII: ITBIS de las ventas de un mes.
+taxBetween:
+SELECT coalesce(sum(tax), 0) FROM sale WHERE status = 'OK' AND createdAt >= ? AND createdAt < ?;
+
+-- Vender y cobrar en caja: la venta queda a nombre de quien preparó el pedido.
+setSeller:
+UPDATE sale SET sellerId = ?, sellerName = ?, orderId = ? WHERE id = ?;
+
+-- Los abonos de una orden del taller: las ventas con la línea "Abono reparación REP-0143" (las anuladas no cuentan).
+repairDepositItems:
+SELECT s.id, s.number, s.paymentMethod, s.createdAt, s.userName, i.price, i.detail
+FROM saleItem i JOIN sale s ON s.id = i.saleId
+WHERE i.code = ? AND i.name = ? AND s.status = 'OK'
+ORDER BY s.createdAt, s.id;

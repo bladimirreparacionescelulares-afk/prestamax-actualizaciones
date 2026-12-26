@@ -1,0 +1,3 @@
+-- Versión 16 -> 17: centro de masajes, fase C (recordatorios de citas y paquetes de regalo).
+ALTER TABLE appointment ADD COLUMN remindedAt INTEGER;
+ALTER TABLE clientPackage ADD COLUMN giftFrom TEXT NOT NULL DEFAULT '';

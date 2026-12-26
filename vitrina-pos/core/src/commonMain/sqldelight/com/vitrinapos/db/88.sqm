@@ -1,0 +1,108 @@
+-- Fiados de equipos (88): un celular (o cualquier equipo) que se vende en cuotas. La venta del equipo es una venta a crédito
+-- de siempre (saleId): el inicial es su abono inicial y cada cuota es un abono a esa venta (Por cobrar, Caja y bancos y los
+-- reportes lo ven como cualquier cobro). Aquí queda lo propio del fiado: el cliente y sus fotos, el equipo, el plan de cuotas,
+-- el recargo por atraso, el contrato firmado, los mensajes y lo del bloqueo automático (Fase 2: Samsung Knox Guard).
+-- Montos en centavos. price: precio del equipo; down: el inicial; rate: el % de interés sobre lo financiado (simple);
+-- interest: el interés de todo el plan; total: lo financiado + el interés (la suma de las cuotas). freq: S (semanal, freqDay =
+-- día de la semana 1 a 7), Q (quincenal: 15 y 30) o M (mensual, freqDay = el día del mes). cuotas: "AAAA-MM-DD:monto;…".
+-- planFrom: lo abonado a la venta antes del plan de ahora (el inicial; al reprogramar, todo lo pagado hasta ese día) y planAt:
+-- desde cuándo corre el plan de ahora. lateFee: recargo por día de atraso después de graceDays días de gracia. feesCarried:
+-- recargos de planes anteriores (al reprogramar); feesPaid y feesWaived: lo cobrado y lo perdonado de los recargos.
+-- photoFront, photoBack, photoFace: cédula de frente, de reverso y la foto del cliente. contract: las cláusulas al firmar.
+-- status: ACTIVO, SALDADO o ANULADO (el equipo volvió). lockProvider ('' o knox), lockDeviceId, lockState (none, reminder,
+-- locked, released) y lockLog: lo del bloqueo automático (Fase 2). events: el historial y los mensajes ("hora\ttipo\ttexto").
+CREATE TABLE IF NOT EXISTS fiado (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  number INTEGER NOT NULL,
+  saleId INTEGER,
+  clientId INTEGER,
+  clientName TEXT NOT NULL DEFAULT '',
+  clientPhone TEXT NOT NULL DEFAULT '',
+  clientEmail TEXT NOT NULL DEFAULT '',
+  clientDoc TEXT NOT NULL DEFAULT '',
+  refName TEXT NOT NULL DEFAULT '',
+  refPhone TEXT NOT NULL DEFAULT '',
+  photoFront TEXT NOT NULL DEFAULT '',
+  photoBack TEXT NOT NULL DEFAULT '',
+  photoFace TEXT NOT NULL DEFAULT '',
+  productId INTEGER,
+  device TEXT NOT NULL DEFAULT '',
+  brand TEXT NOT NULL DEFAULT '',
+  imei TEXT NOT NULL DEFAULT '',
+  price INTEGER NOT NULL,
+  down INTEGER NOT NULL DEFAULT 0,
+  downMethod TEXT NOT NULL DEFAULT '',
+  rate REAL NOT NULL DEFAULT 0,
+  interest INTEGER NOT NULL DEFAULT 0,
+  total INTEGER NOT NULL,
+  freq TEXT NOT NULL,
+  freqDay INTEGER NOT NULL DEFAULT 0,
+  cuotas TEXT NOT NULL,
+  planFrom INTEGER NOT NULL DEFAULT 0,
+  planAt INTEGER NOT NULL DEFAULT 0,
+  lateFee INTEGER NOT NULL DEFAULT 0,
+  graceDays INTEGER NOT NULL DEFAULT 0,
+  feesCarried INTEGER NOT NULL DEFAULT 0,
+  feesPaid INTEGER NOT NULL DEFAULT 0,
+  feesWaived INTEGER NOT NULL DEFAULT 0,
+  contract TEXT NOT NULL DEFAULT '',
+  signClient TEXT NOT NULL DEFAULT '',
+  signSeller TEXT NOT NULL DEFAULT '',
+  signedAt INTEGER,
+  status TEXT NOT NULL DEFAULT 'ACTIVO',
+  closedAt INTEGER,
+  closeReason TEXT NOT NULL DEFAULT '',
+  lockProvider TEXT NOT NULL DEFAULT '',
+  lockDeviceId TEXT NOT NULL DEFAULT '',
+  lockState TEXT NOT NULL DEFAULT 'none',
+  lockLog TEXT NOT NULL DEFAULT '',
+  events TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS fiado_sale ON fiado(saleId);
+CREATE INDEX IF NOT EXISTS fiado_client ON fiado(clientId);
+-- Cada cobro del fiado: lo que fue recargo (fee: una venta aparte "Recargo por atraso", feeSaleId) y lo que fue a las cuotas
+-- (cuota: un abono a la venta del equipo, con su recibo creditNumber). status: OK / ANULADO.
+CREATE TABLE IF NOT EXISTS fiadoPay (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  fiadoId INTEGER NOT NULL,
+  amount INTEGER NOT NULL,
+  fee INTEGER NOT NULL DEFAULT 0,
+  cuota INTEGER NOT NULL DEFAULT 0,
+  method TEXT NOT NULL,
+  accountId INTEGER,
+  creditNumber INTEGER,
+  feeSaleId INTEGER,
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OK',
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS fiadoPay_fiado ON fiadoPay(fiadoId);
+CREATE INDEX IF NOT EXISTS fiadoPay_created ON fiadoPay(createdAt);
+-- "Pagué por transferencia": el comprobante que sube el cliente desde su página. Espera hasta que el negocio lo aprueba en
+-- la app (entonces se cobra como una transferencia, payId) o lo rechaza (reason). status: PENDIENTE, APROBADO o RECHAZADO.
+CREATE TABLE IF NOT EXISTS fiadoProof (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  fiadoId INTEGER NOT NULL,
+  amount INTEGER NOT NULL,
+  photo TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'PENDIENTE',
+  payId INTEGER,
+  decidedBy TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS fiadoProof_fiado ON fiadoProof(fiadoId);
+-- Fiados de equipos (88): el enlace de "Pagar mi cuota" de la página del cliente va a las cuotas de ese fiado.
+ALTER TABLE payLink ADD COLUMN fiadoId INTEGER;

@@ -1,0 +1,265 @@
+-- Fiados de equipos (88): un celular (o cualquier equipo) que se vende en cuotas. La venta del equipo es una venta a crédito
+-- de siempre (saleId): el inicial es su abono inicial y cada cuota es un abono a esa venta (Por cobrar, Caja y bancos y los
+-- reportes lo ven como cualquier cobro). Aquí queda lo propio del fiado: el cliente y sus fotos, el equipo, el plan de cuotas,
+-- el recargo por atraso, el contrato firmado, los mensajes y lo del bloqueo automático (Fase 2: Samsung Knox Guard).
+-- Montos en centavos. price: precio del equipo; down: el inicial; rate: el % de interés sobre lo financiado (simple);
+-- interest: el interés de todo el plan; total: lo financiado + el interés (la suma de las cuotas). freq: S (semanal, freqDay =
+-- día de la semana 1 a 7), Q (quincenal: 15 y 30) o M (mensual, freqDay = el día del mes). cuotas: "AAAA-MM-DD:monto;…".
+-- planFrom: lo abonado a la venta antes del plan de ahora (el inicial; al reprogramar, todo lo pagado hasta ese día) y planAt:
+-- desde cuándo corre el plan de ahora. lateFee: recargo por día de atraso después de graceDays días de gracia. feesCarried:
+-- recargos de planes anteriores (al reprogramar); feesPaid y feesWaived: lo cobrado y lo perdonado de los recargos.
+-- photoFront, photoBack, photoFace: cédula de frente, de reverso y la foto del cliente. contract: las cláusulas al firmar.
+-- status: ACTIVO, SALDADO, ANULADO (el equipo volvió) o RECUPERADO (90: el negocio recuperó el equipo por falta de pago). lockProvider ('' o knox), lockDeviceId, lockState (none, reminder,
+-- locked, released) y lockLog: lo del bloqueo automático (Fase 2). events: el historial y los mensajes ("hora\ttipo\ttexto").
+CREATE TABLE fiado (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  number INTEGER NOT NULL,
+  saleId INTEGER,
+  clientId INTEGER,
+  clientName TEXT NOT NULL DEFAULT '',
+  clientPhone TEXT NOT NULL DEFAULT '',
+  clientEmail TEXT NOT NULL DEFAULT '',
+  clientDoc TEXT NOT NULL DEFAULT '',
+  refName TEXT NOT NULL DEFAULT '',
+  refPhone TEXT NOT NULL DEFAULT '',
+  photoFront TEXT NOT NULL DEFAULT '',
+  photoBack TEXT NOT NULL DEFAULT '',
+  photoFace TEXT NOT NULL DEFAULT '',
+  productId INTEGER,
+  device TEXT NOT NULL DEFAULT '',
+  brand TEXT NOT NULL DEFAULT '',
+  imei TEXT NOT NULL DEFAULT '',
+  price INTEGER NOT NULL,
+  down INTEGER NOT NULL DEFAULT 0,
+  downMethod TEXT NOT NULL DEFAULT '',
+  rate REAL NOT NULL DEFAULT 0,
+  interest INTEGER NOT NULL DEFAULT 0,
+  total INTEGER NOT NULL,
+  freq TEXT NOT NULL,
+  freqDay INTEGER NOT NULL DEFAULT 0,
+  cuotas TEXT NOT NULL,
+  planFrom INTEGER NOT NULL DEFAULT 0,
+  planAt INTEGER NOT NULL DEFAULT 0,
+  lateFee INTEGER NOT NULL DEFAULT 0,
+  graceDays INTEGER NOT NULL DEFAULT 0,
+  feesCarried INTEGER NOT NULL DEFAULT 0,
+  feesPaid INTEGER NOT NULL DEFAULT 0,
+  feesWaived INTEGER NOT NULL DEFAULT 0,
+  contract TEXT NOT NULL DEFAULT '',
+  signClient TEXT NOT NULL DEFAULT '',
+  signSeller TEXT NOT NULL DEFAULT '',
+  signedAt INTEGER,
+  status TEXT NOT NULL DEFAULT 'ACTIVO',
+  closedAt INTEGER,
+  closeReason TEXT NOT NULL DEFAULT '',
+  lockProvider TEXT NOT NULL DEFAULT '',
+  lockDeviceId TEXT NOT NULL DEFAULT '',
+  lockState TEXT NOT NULL DEFAULT 'none',
+  lockLog TEXT NOT NULL DEFAULT '',
+  events TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL,
+  sellerId INTEGER,
+  sellerName TEXT NOT NULL DEFAULT '',
+  commissionPct REAL NOT NULL DEFAULT 0,
+  commission INTEGER NOT NULL DEFAULT 0,
+  collectorId INTEGER,
+  collectorName TEXT NOT NULL DEFAULT '',
+  extras TEXT NOT NULL DEFAULT '',
+  recoverValue INTEGER NOT NULL DEFAULT 0,
+  recoverCond TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX fiado_sale ON fiado(saleId);
+CREATE INDEX fiado_client ON fiado(clientId);
+-- Cada cobro del fiado: lo que fue recargo (fee: una venta aparte "Recargo por atraso", feeSaleId) y lo que fue a las cuotas
+-- (cuota: un abono a la venta del equipo, con su recibo creditNumber). status: OK / ANULADO.
+CREATE TABLE fiadoPay (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  fiadoId INTEGER NOT NULL,
+  amount INTEGER NOT NULL,
+  fee INTEGER NOT NULL DEFAULT 0,
+  cuota INTEGER NOT NULL DEFAULT 0,
+  method TEXT NOT NULL,
+  accountId INTEGER,
+  creditNumber INTEGER,
+  feeSaleId INTEGER,
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OK',
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL,
+  paymentId INTEGER,
+  overpay INTEGER NOT NULL DEFAULT 0,
+  overpayBackAt INTEGER,
+  overpayBack TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX fiadoPay_fiado ON fiadoPay(fiadoId);
+CREATE INDEX fiadoPay_created ON fiadoPay(createdAt);
+-- "Pagué por transferencia": el comprobante que sube el cliente desde su página. Espera hasta que el negocio lo aprueba en
+-- la app (entonces se cobra como una transferencia, payId) o lo rechaza (reason). status: PENDIENTE, APROBADO o RECHAZADO.
+CREATE TABLE fiadoProof (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  fiadoId INTEGER NOT NULL,
+  amount INTEGER NOT NULL,
+  photo TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'PENDIENTE',
+  payId INTEGER,
+  decidedBy TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX fiadoProof_fiado ON fiadoProof(fiadoId);
+-- Mensajes de clientes (90): lo que escriben por WhatsApp (los recibe el webhook de la nube; "BAJA" no se guarda aquí).
+-- fiadoId: su fiado activo, si tiene. status: NUEVO, VISTO o RESPONDIDO.
+CREATE TABLE clientMsg (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  clientId INTEGER,
+  fiadoId INTEGER,
+  phone TEXT NOT NULL DEFAULT '',
+  text TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'NUEVO',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX clientMsg_client ON clientMsg(clientId);
+
+insert:
+INSERT INTO fiado(number, saleId, clientId, clientName, clientPhone, clientEmail, clientDoc, refName, refPhone, photoFront, photoBack, photoFace,
+  productId, device, brand, imei, price, down, downMethod, rate, interest, total, freq, freqDay, cuotas, planFrom, planAt, lateFee, graceDays,
+  contract, signClient, signSeller, signedAt, events, userName, deviceId, createdAt, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+nextNumber:
+SELECT coalesce(max(number), 0) + 1 FROM fiado;
+
+byId:
+SELECT * FROM fiado WHERE id = ?;
+
+byNumber:
+SELECT * FROM fiado WHERE number = ?;
+
+bySale:
+SELECT * FROM fiado WHERE saleId = ?;
+
+listAll:
+SELECT * FROM fiado ORDER BY createdAt DESC, id DESC;
+
+active:
+SELECT * FROM fiado WHERE status = 'ACTIVO' ORDER BY createdAt, id;
+
+ofClient:
+SELECT * FROM fiado WHERE clientId = ? ORDER BY createdAt DESC;
+
+setPlan:
+UPDATE fiado SET freq = ?, freqDay = ?, cuotas = ?, planFrom = ?, planAt = ?, feesCarried = ?, events = ?, updatedAt = ? WHERE id = ?;
+
+setStatus:
+UPDATE fiado SET status = ?, closedAt = ?, closeReason = ?, events = ?, updatedAt = ? WHERE id = ?;
+
+setFees:
+UPDATE fiado SET feesPaid = ?, feesWaived = ?, events = ?, updatedAt = ? WHERE id = ?;
+
+setSign:
+UPDATE fiado SET signClient = ?, signSeller = ?, signedAt = ?, events = ?, updatedAt = ? WHERE id = ?;
+
+setEvents:
+UPDATE fiado SET events = ?, updatedAt = ? WHERE id = ?;
+
+setPhotos:
+UPDATE fiado SET photoFront = ?, photoBack = ?, photoFace = ?, updatedAt = ? WHERE id = ?;
+
+setLock:
+UPDATE fiado SET lockProvider = ?, lockDeviceId = ?, lockState = ?, lockLog = ?, updatedAt = ? WHERE id = ?;
+
+version:
+SELECT coalesce(max(updatedAt), 0) + (SELECT count(*) FROM fiado) + (SELECT coalesce(max(updatedAt), 0) FROM fiadoPay) + (SELECT coalesce(max(updatedAt), 0) FROM fiadoProof) FROM fiado;
+
+payInsert:
+INSERT INTO fiadoPay(fiadoId, amount, fee, cuota, method, accountId, creditNumber, feeSaleId, note, userName, deviceId, createdAt, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+payById:
+SELECT * FROM fiadoPay WHERE id = ?;
+
+paysOf:
+SELECT * FROM fiadoPay WHERE fiadoId = ? ORDER BY createdAt, id;
+
+paysBetween:
+SELECT * FROM fiadoPay WHERE createdAt >= ? AND createdAt < ? AND status = 'OK' ORDER BY createdAt;
+
+payByFeeSale:
+SELECT * FROM fiadoPay WHERE feeSaleId = ?;
+
+payByCredit:
+SELECT * FROM fiadoPay WHERE creditNumber = ?;
+
+paySetStatus:
+UPDATE fiadoPay SET status = ?, updatedAt = ? WHERE id = ?;
+
+proofInsert:
+INSERT INTO fiadoProof(fiadoId, amount, photo, note, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?);
+
+proofById:
+SELECT * FROM fiadoProof WHERE id = ?;
+
+proofsOf:
+SELECT * FROM fiadoProof WHERE fiadoId = ? ORDER BY createdAt DESC;
+
+proofsPending:
+SELECT * FROM fiadoProof WHERE status = 'PENDIENTE' ORDER BY createdAt;
+
+proofDecide:
+UPDATE fiadoProof SET status = ?, payId = ?, decidedBy = ?, reason = ?, updatedAt = ? WHERE id = ?;
+
+-- ---------- Mejoras (90) ----------
+
+setPeople:
+UPDATE fiado SET sellerId = ?, sellerName = ?, commissionPct = ?, collectorId = ?, collectorName = ?, extras = ?, updatedAt = ? WHERE id = ?;
+
+setCollector:
+UPDATE fiado SET collectorId = ?, collectorName = ?, events = ?, updatedAt = ? WHERE id = ?;
+
+setCommission:
+UPDATE fiado SET commission = ?, updatedAt = ? WHERE id = ?;
+
+setRecovered:
+UPDATE fiado SET status = 'RECUPERADO', closedAt = ?, closeReason = ?, recoverValue = ?, recoverCond = ?, feesCarried = ?, events = ?, updatedAt = ? WHERE id = ?;
+
+setFeesCarried:
+UPDATE fiado SET feesCarried = ?, updatedAt = ? WHERE id = ?;
+
+payLinkInfo:
+UPDATE fiadoPay SET paymentId = ?, overpay = ?, updatedAt = ? WHERE id = ?;
+
+payOverpayBack:
+UPDATE fiadoPay SET overpayBackAt = ?, overpayBack = ?, updatedAt = ? WHERE id = ?;
+
+overpaysPending:
+SELECT * FROM fiadoPay WHERE overpay > 0 AND overpayBackAt IS NULL AND status = 'OK' ORDER BY createdAt;
+
+msgInsert:
+INSERT INTO clientMsg(clientId, fiadoId, phone, text, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?);
+
+msgById:
+SELECT * FROM clientMsg WHERE id = ?;
+
+msgsAll:
+SELECT * FROM clientMsg ORDER BY createdAt DESC, id DESC LIMIT 300;
+
+msgsOfFiado:
+SELECT * FROM clientMsg WHERE fiadoId = ? ORDER BY createdAt DESC LIMIT 50;
+
+msgSetStatus:
+UPDATE clientMsg SET status = ?, updatedAt = ? WHERE id = ?;
+
+msgVersion:
+SELECT coalesce(max(updatedAt), 0) + count(*) FROM clientMsg;

@@ -1,0 +1,29 @@
+-- Lo que se paga a la TSS y a la DGII de la nómina (sin contarlo otra vez como gasto) y la liquidación de empleados.
+CREATE TABLE govPayment (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  period TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  surcharge INTEGER NOT NULL DEFAULT 0,
+  source TEXT NOT NULL DEFAULT 'BANK',
+  ref TEXT NOT NULL DEFAULT '',
+  byUser TEXT NOT NULL DEFAULT '',
+  voided INTEGER NOT NULL DEFAULT 0,
+  paidAt INTEGER NOT NULL,
+  createdAt INTEGER NOT NULL
+);
+
+CREATE TABLE severance (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER NOT NULL,
+  userName TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL,
+  lastDay TEXT NOT NULL,
+  gross INTEGER NOT NULL,
+  net INTEGER NOT NULL,
+  employer INTEGER NOT NULL,
+  detail TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'CASH',
+  byUser TEXT NOT NULL DEFAULT '',
+  paidAt INTEGER NOT NULL
+);

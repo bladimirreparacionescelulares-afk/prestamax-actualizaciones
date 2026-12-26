@@ -1,0 +1,6 @@
+-- Taller (73): lo que solo ve el taller y el presupuesto aprobado. Todo con valores por defecto: las órdenes de antes se leen igual.
+-- diagnosis: el diagnóstico del técnico (nunca sale en el recibo, la venta, la página del cliente ni el WhatsApp).
+-- approvedAt / approvedVia: cuándo y por dónde aprobó el cliente el presupuesto ('' = sin aprobar; WhatsApp, En persona o Llamada).
+ALTER TABLE repairOrder ADD COLUMN diagnosis TEXT NOT NULL DEFAULT '';
+ALTER TABLE repairOrder ADD COLUMN approvedAt INTEGER;
+ALTER TABLE repairOrder ADD COLUMN approvedVia TEXT NOT NULL DEFAULT '';

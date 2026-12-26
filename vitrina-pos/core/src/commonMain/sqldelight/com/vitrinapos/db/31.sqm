@@ -1,0 +1,5 @@
+-- Versión 31 -> 32: carnet del socio del lavadero (código y clave de su enlace) y último aviso de renovación.
+ALTER TABLE washMember ADD COLUMN code TEXT NOT NULL DEFAULT '';
+ALTER TABLE washMember ADD COLUMN secret TEXT NOT NULL DEFAULT '';
+ALTER TABLE washMember ADD COLUMN remindedAt INTEGER;
+CREATE INDEX washMember_code ON washMember(code);
