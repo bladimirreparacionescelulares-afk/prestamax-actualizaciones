@@ -262,7 +262,10 @@ suspend fun com.vitrinapos.AppState.sendToScale(items: List<Pair<ScaleSend.Row, 
  */
 fun com.vitrinapos.AppState.sendToScaleQuietly(ids: Collection<Long>) {
     scope.launch {
-        val items = ScaleSend.itemsFor(repo.products.value, ids.toSet(), settingsNow.scaleCodeLen)
+        // Los recién guardados se leen de la base: la lista de productos se pone al día un momento después y tendría el precio de antes.
+        val fresh = ids.mapNotNull { id -> runCatching { repo.productById(id) }.getOrNull() }.associateBy { it.id }
+        val list = repo.products.value.map { fresh[it.id] ?: it } + fresh.values.filter { f -> repo.products.value.none { it.id == f.id } }
+        val items = ScaleSend.itemsFor(list, ids.toSet(), settingsNow.scaleCodeLen)
         if (items.isEmpty()) { toastError("No se pudo enviar a la báscula: ese producto no se puede enviar"); return@launch }
         val what = if (items.size == 1) items.single().first.name else "${items.size} productos"
         runCatching { sendToScale(items, ScaleMode.UPDATE, single = items.size == 1) { _, _ -> } }
