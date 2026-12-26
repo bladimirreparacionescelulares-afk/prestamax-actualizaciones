@@ -8,12 +8,15 @@ import com.vitrinapos.data.Repository
 import com.vitrinapos.data.Time
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -24,6 +27,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import java.io.File
 import java.io.IOException
 import java.net.DatagramPacket
@@ -93,6 +97,15 @@ class SyncClient(
     }
 
     fun start() {
+        // Nómina y cédulas en un equipo compartido (HrSync, nivel 44): al cambiar quién está en el equipo, se esconde lo que
+        // ya no puede ver (también al abrir la app sin nadie) o se pide lo que le falta; y se cierra la sesión de quien salió.
+        scope.launch {
+            combine(repo.currentUser, repo.users) { u, all -> com.vitrinapos.data.HrPrivacy.level(u, all) }.distinctUntilChanged().collect {
+                try { hideHr() } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+                hrCatchUpLater()
+            }
+        }
+        scope.launch { repo.currentUser.collect { u -> closeSession(keep = u?.id) } }
         loop = scope.launch {
             var backoff = 1_000L
             while (isActive) {
@@ -101,6 +114,7 @@ class SyncClient(
                     pull()
                     setOnline()
                     catchUpLater()
+                    hrCatchUpLater()
                     flushPhotos()
                     backoff = 1_000L
                     // Espera cambios del principal (responde en cuanto hay algo nuevo, o a los 25 s).
@@ -108,6 +122,7 @@ class SyncClient(
                         val resp = call(ApiRequest("wait", since = lastSeq), timeoutMs = 35_000)
                         apply(resp)
                         setOnline()
+                        hrCatchUpLater()
                         if (repo.pendingSales.value > 0) flushOutbox()
                     }
                 } catch (e: CancellationException) {
@@ -145,7 +160,9 @@ class SyncClient(
 
     /** Envía una solicitud cifrada al principal. */
     private suspend fun call(req: ApiRequest, timeoutMs: Int = 15_000): ApiResponse = withContext(repo.platform.io) {
-        val body = Crypto.seal(key, json.encodeToString(ApiRequest.serializer(), req).toByteArray())
+        // Cada pedido dice lo que entiende este equipo y lleva la sesión de quien está (el principal filtra con ella).
+        val sent = req.copy(level = NET_LEVEL, session = req.session.ifBlank { sessionToken() })
+        val body = Crypto.seal(key, json.encodeToString(ApiRequest.serializer(), sent).toByteArray())
         val raw = try {
             MiniHttpClient.post(host, port, "/api", body, mapOf("X-Device" to repo.deviceId), timeoutMs)
         } catch (e: SocketTimeoutException) {
@@ -177,7 +194,7 @@ class SyncClient(
      * [NET_LEVEL_RESYNC] no sabe dar tablas sueltas y manda todo desde el inicio (sin el historial viejo): pesa más, pero
      * queda igual de bien. Devuelve cuántas filas llegaron.
      */
-    suspend fun catchUpSchema(): Int = SchemaSync.catchUp(repo, lastSeq, pullLock) { tables, from ->
+    suspend fun catchUpSchema(): Int = SchemaSync.catchUp(repo, lastSeq, pullLock, { HrSync.incoming(repo, it) }) { tables, from ->
         call(ApiRequest("changes", since = from, recent = true, tables = tables), timeoutMs = 30_000)
     }
 
@@ -197,6 +214,7 @@ class SyncClient(
         if (resp.epoch.isNotBlank() && epoch != resp.epoch) {
             // El principal es otro o restauró un respaldo: se copian sus datos desde cero.
             withContext(repo.platform.io) { repo.clearSharedData() }
+            HrSync.reset(repo)
             repo.metaPut("epoch", resp.epoch)
             lastSeq = 0
             if (resp.last > 0 || resp.changes.isNotEmpty()) {
@@ -204,16 +222,96 @@ class SyncClient(
                 return@withLock
             }
         }
-        if (resp.changes.isEmpty()) {
+        // En un equipo compartido, sin lo privado de Recursos Humanos si quien está no lo ve (HrSync; un principal de antes lo manda todo).
+        val changes = HrSync.incoming(repo, resp)
+        if (changes.isEmpty()) {
             if (resp.last > lastSeq) lastSeq = resp.last
             return@withLock
         }
         withContext(repo.platform.io) {
-            repo.applyRemoteChanges(resp.changes.map { Triple(it.t, it.k, it.row) })
+            repo.applyRemoteChanges(changes.map { Triple(it.t, it.k, it.row) })
         }
         lastSeq = resp.last
-        fetchMissingImages(resp.changes)
+        fetchMissingImages(changes)
     }
+
+    // ---------- Lo privado de Recursos Humanos (nivel 44) ----------
+
+    /** La sesión que abrió en el principal quien entró con su PIN en este equipo. Solo en memoria: el PIN no se guarda. */
+    private data class HrSession(val userId: Long, val token: String, val expires: Long)
+
+    @Volatile private var hrSession: HrSession? = null
+
+    /** Entrar y salir van en orden (así el principal se queda con la sesión de quien entró último). */
+    private val sessionLock = Mutex()
+
+    /** La sesión de quien está ahora en el equipo, mientras no venza ("" si no tiene). */
+    private fun sessionToken(): String {
+        val s = hrSession ?: return ""
+        return if (s.userId == repo.currentUser.value?.id && Time.now() < s.expires) s.token else ""
+    }
+
+    /** Lo llama la app cuando alguien entra con su PIN en este equipo: abre su sesión en el principal. */
+    fun userEntered(userId: Long, pin: String) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { if (loginUser(userId, pin)) hrCatchUpLater() }
+    }
+
+    /**
+     * Abre en el principal la sesión de [userId] (que ya está en el equipo) con el PIN que acaba de escribir: el PIN va
+     * solo esta vez, cifrado como todo lo que viaja por la red del local, y el principal lo revisa con sus datos. Con un
+     * principal de antes del nivel 44, o sin conexión, no se abre (lo privado sigue escondido). Devuelve si se abrió.
+     */
+    suspend fun loginUser(userId: Long, pin: String): Boolean = sessionLock.withLock {
+        // La sesión de antes se reemplaza (el principal guarda una sola por equipo).
+        hrSession = null
+        if ((principalLevel ?: NET_LEVEL) < NET_LEVEL_HR_LOCAL) return@withLock false
+        val resp = try { call(ApiRequest("hrLogin", userId = userId, pin = pin)) } catch (e: CancellationException) { throw e } catch (e: Exception) { return@withLock false }
+        val o = resp.result as? JsonObject ?: return@withLock false
+        val s = HrSession(userId, o.str("token") ?: return@withLock false, o["expires"]?.jsonPrimitive?.longOrNull ?: return@withLock false)
+        // Mientras se abría, salió o entró otra persona: se cierra enseguida.
+        if (repo.currentUser.value?.id != userId) { runCatching { call(ApiRequest("hrLogout", session = s.token)) }; return@withLock false }
+        hrSession = s
+        true
+    }
+
+    /** Cierra en el principal la sesión abierta en este equipo (salió quien estaba o entró otro). [keep]: la deja si es de ese usuario. */
+    suspend fun closeSession(keep: Long? = null): Unit = sessionLock.withLock {
+        val s = hrSession ?: return@withLock
+        if (keep != null && s.userId == keep) return@withLock
+        hrSession = null
+        runCatching { call(ApiRequest("hrLogout", session = s.token)) }
+    }
+
+    /** "Cambiar de usuario": se cierra su sesión en el principal. */
+    fun logoutUser() {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { closeSession() }
+    }
+
+    @Volatile private var hrJob: Job? = null
+
+    /**
+     * Entró alguien que ve más de Recursos Humanos de lo que tiene este equipo: se piden de nuevo esas tablas, aparte, con
+     * su sesión en el principal (sin ella las mandaría igual de escondidas). Si falla, se repite en la próxima vuelta.
+     */
+    private fun hrCatchUpLater() {
+        if (!HrSync.needsCatchUp(repo) || hrJob?.isActive == true) return
+        val noUsers = com.vitrinapos.data.Hr.loginUsers(repo.users.value).isEmpty()
+        if (!noUsers && sessionToken().isEmpty()) return
+        hrJob = scope.launch {
+            try { catchUpHr() } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+        }
+    }
+
+    /** Pide de nuevo al principal, con la sesión de quien está, las tablas de Recursos Humanos que este equipo tiene escondidas. Devuelve cuántas filas llegaron. */
+    suspend fun catchUpHr(): Int = HrSync.catchUp(repo, pullLock) { tables, from ->
+        call(ApiRequest("changes", since = from, recent = true, tables = tables), timeoutMs = 30_000)
+    }
+
+    /** Sin la sesión (venció a las 8 horas) no se puede pedir: hace falta volver a entrar con el PIN. */
+    override fun refreshHr() { hrCatchUpLater() }
+
+    /** Esconde de este equipo lo de Recursos Humanos que quien está no puede ver. Devuelve cuántas filas cambió. */
+    suspend fun hideHr(): Int = HrSync.wipe(repo, pullLock)
 
     private suspend fun fetchMissingImages(changes: List<Change>) {
         val names = changes.mapNotNull { c ->

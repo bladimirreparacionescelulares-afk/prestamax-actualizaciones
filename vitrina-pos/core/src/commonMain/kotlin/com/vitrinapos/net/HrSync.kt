@@ -8,19 +8,20 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Nómina y cédulas en un equipo compartido conectado a la nube ([HrPrivacy]). La nube manda lo privado solo si quien
- * entró en el equipo puede verlo; aquí se lleva la cuenta de cómo está la copia del equipo:
+ * Nómina y cédulas en un equipo compartido conectado a la nube o al principal de la red del local ([HrPrivacy]). La nube
+ * (o el principal, desde el nivel 44) manda lo privado solo si quien entró en el equipo puede verlo; aquí se lleva la
+ * cuenta de cómo está la copia del equipo:
  * - Lo que llega se guarda como lo ve quien está ahora en el equipo ([incoming]), aunque la nube lo haya mandado completo
  *   (una espera de cambios que salió con la sesión de antes).
  * - Al salir quien podía verlo (o al abrir la app sin nadie), la copia se deja sin lo privado ([wipe]).
  * - Al entrar alguien que ve más de lo que tiene el equipo, se piden de nuevo, completas, las tablas de Recursos Humanos
  *   con su sesión ([catchUp], como [SchemaSync]).
  *
- * Se enciende solo cuando la nube dice que filtra para este equipo ([ApiResponse.privacy]); con un servidor de antes o en el
- * celular personal de un empleado (que tiene su propia regla) no hace nada.
+ * Se enciende solo cuando la nube o el principal dicen que filtran para este equipo ([ApiResponse.privacy]); con un servidor
+ * o un principal de antes, o en el celular personal de un empleado (que tiene su propia regla), no hace nada.
  */
 object HrSync {
-    /** "1": la nube filtra lo de Recursos Humanos para este equipo. */
+    /** "1": la nube (o el principal de la red del local) filtra lo de Recursos Humanos para este equipo. */
     const val META_ON = "hrPrivacy.on"
 
     /** Con qué nivel está la copia de este equipo (lo que falta se pide al entrar alguien que ve más). */
@@ -35,8 +36,9 @@ object HrSync {
     /** Lo último que se pidió de nuevo o se escondió (cuándo y qué), para revisar un equipo. */
     const val META_LOG = "hrPrivacy.log"
 
-    /** Solo mientras el equipo trabaja con la nube (si sale de ella o pasa a la red del local, no cuenta). */
-    fun active(repo: Repository) = repo.metaGet(META_ON) == "1" && repo.role == com.vitrinapos.data.NetRole.CLOUD
+    /** Solo mientras el equipo trabaja con la nube o conectado a un principal (si pasa a trabajar solo o a ser el principal, no cuenta). */
+    fun active(repo: Repository) = repo.metaGet(META_ON) == "1" &&
+        (repo.role == com.vitrinapos.data.NetRole.CLOUD || repo.role == com.vitrinapos.data.NetRole.CLIENT)
 
     fun held(repo: Repository): Int = repo.metaGet(META_HELD)?.toIntOrNull() ?: HrPrivacy.FULL
 

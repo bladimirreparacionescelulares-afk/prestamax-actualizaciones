@@ -1,9 +1,11 @@
 package com.vitrinapos.net
 
+import com.vitrinapos.data.HrPrivacy
 import com.vitrinapos.data.Op
 import com.vitrinapos.data.OpRules
 import com.vitrinapos.data.Repository
 import com.vitrinapos.data.Time
+import com.vitrinapos.db.AppUser
 import com.vitrinapos.db.Device
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,6 +13,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.io.File
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -52,11 +56,13 @@ class SyncServer(
     fun revoke(id: String) {
         synchronized(repo.writeLock) { repo.db.syncQueries.deviceRevoke(id) }
         synchronized(keys) { keys.remove(id) }
+        repo.metaPut(sessionKey(id), "")
     }
 
     fun forget(id: String) {
         synchronized(repo.writeLock) { repo.db.syncQueries.deviceDelete(id) }
         synchronized(keys) { keys.remove(id) }
+        repo.metaPut(sessionKey(id), "")
     }
 
     fun start() {
@@ -126,13 +132,13 @@ class SyncServer(
 
     private fun answer(req: ApiRequest, deviceId: String = ""): ApiResponse = when (req.type) {
         "ping" -> ApiResponse(epoch = epoch, last = repo.maxSeq())
-        "changes" -> changes(req.since, req.recent, req.tables.takeIf { it.isNotEmpty() })
+        "changes" -> changes(req, deviceId, req.since, req.recent, req.tables.takeIf { it.isNotEmpty() })
         "history" -> ApiResponse(changes = repo.historyRows(req.history ?: com.vitrinapos.net.HistoryQuery()))
         "wait" -> {
             if (repo.maxSeq() <= req.since) {
                 runBlocking { withTimeoutOrNull(25_000) { repo.changeSignal.first { it > req.since } } }
             }
-            changes(req.since)
+            changes(req, deviceId, req.since)
         }
         "op" -> {
             val op = req.op ?: error("Operación vacía")
@@ -141,11 +147,14 @@ class SyncServer(
                 ApiResponse(result = Json.parseToJsonElement(previous), orphanEncf = repo.voidOrphan(op))
             } else {
                 val device = repo.db.syncQueries.deviceGet(deviceId).executeAsOneOrNull()?.name ?: ""
+                oldDeviceHr(op, req)
                 val (checked, actor) = verified(op, req, deviceId)
                 val (result, repeated) = repo.applyLocalOnce(checked, actor, device, opId = req.opId)
                 ApiResponse(result = result, last = repo.maxSeq(), orphanEncf = if (repeated) repo.voidOrphan(checked) else "")
             }
         }
+        "hrLogin" -> hrLogin(req, deviceId)
+        "hrLogout" -> hrLogout(req, deviceId)
         "fiscalCert" -> {
             // Solo si el administrador permitió firmar en las cajas; viaja dentro del canal cifrado del equipo.
             val raw = repo.fiscal.certificateForDevices()
@@ -207,12 +216,70 @@ class SyncServer(
         return stamped to user.name
     }
 
-    private fun changes(since: Long, recent: Boolean = false, tables: List<String>? = null): ApiResponse {
+    private fun changes(req: ApiRequest, deviceId: String, since: Long, recent: Boolean = false, tables: List<String>? = null): ApiResponse {
         val limit = 400L
         // Primera descarga de un equipo: sin el historial viejo (2.7f). [tables]: un equipo que se actualizó pide de nuevo
         // solo las tablas que no conocía (todas sus filas de ahora, por páginas con su propio número).
         val page = repo.changesPage(since, limit, recent, tables)
-        return ApiResponse(epoch = epoch, last = page.last, more = page.more, changes = page.changes)
+        // Salarios, cédulas y la nómina solo si quien entró en el equipo puede verlos (como la nube). Sin sesión, vencida o
+        // un equipo de antes: como quien no tiene el permiso.
+        val privacy = privacyFor(req, deviceId)
+        val f = HrPrivacy.filter(page.changes, privacy)
+        return ApiResponse(epoch = epoch, last = page.last, more = page.more, changes = f.changes, privacy = privacy, redacted = f.altered)
+    }
+
+    // ---------- La sesión de quien entró en un equipo (nivel 44) ----------
+
+    /**
+     * Alguien entró con su PIN en un equipo conectado: se revisa el PIN con los datos del principal (con el mismo límite de
+     * intentos fallidos que la pantalla de entrada) y se abre su sesión en ese equipo, que vence a las [SESSION_TTL]. Cada
+     * equipo tiene una sola: la de quien entró después la reemplaza. Se guarda solo la huella de la sesión, nunca el PIN.
+     */
+    private fun hrLogin(req: ApiRequest, deviceId: String): ApiResponse {
+        val u = req.userId?.let { repo.db.appUserQueries.selectById(it).executeAsOneOrNull() }?.takeIf { it.active == 1L }
+            ?: throw Denied("Ese usuario no existe o está desactivado")
+        if (u.usesApp == 0L) throw Denied("${u.name} no tiene entrada al programa")
+        return when (val res = repo.pinAttempt(u, req.pin, true)) {
+            is com.vitrinapos.data.Repository.PinResult.Ok -> {
+                val token = Crypto.randomToken(32)
+                val exp = Time.now() + SESSION_TTL
+                repo.metaPut(sessionKey(deviceId), "${Crypto.sha256Hex(token)}:${u.id}:$exp")
+                ApiResponse(result = buildJsonObject { put("token", token); put("expires", exp) })
+            }
+            is com.vitrinapos.data.Repository.PinResult.Wrong -> throw Denied("PIN incorrecto. Te quedan ${res.attemptsLeft} intentos.")
+            is com.vitrinapos.data.Repository.PinResult.Locked -> throw Denied("Demasiados intentos con este usuario. Espera unos minutos.")
+        }
+    }
+
+    /** Salió quien estaba en el equipo (o entró otro): se cierra su sesión, si todavía es la de ese equipo. */
+    private fun hrLogout(req: ApiRequest, deviceId: String): ApiResponse {
+        val held = repo.metaGet(sessionKey(deviceId))?.substringBefore(':')
+        if (req.session.isNotBlank() && held == Crypto.sha256Hex(req.session)) repo.metaPut(sessionKey(deviceId), "")
+        return ApiResponse()
+    }
+
+    /** Quién tiene abierta la sesión que manda el equipo (null: sin sesión, de otro equipo, vencida o el usuario ya no entra). */
+    private fun sessionUser(req: ApiRequest, deviceId: String, users: List<AppUser>, now: Long): AppUser? {
+        if (req.session.isBlank()) return null
+        val parts = repo.metaGet(sessionKey(deviceId))?.split(':')?.takeIf { it.size == 3 } ?: return null
+        if (parts[0] != Crypto.sha256Hex(req.session) || (parts[2].toLongOrNull() ?: 0) <= now) return null
+        return users.firstOrNull { it.id == parts[1].toLongOrNull() && com.vitrinapos.data.Hr.canEnter(it) }
+    }
+
+    /** Lo que ve de Recursos Humanos el equipo que pide, según su sesión ([HrPrivacy.level], con los permisos de ahora). */
+    private fun privacyFor(req: ApiRequest, deviceId: String): Int {
+        val users = repo.db.appUserQueries.selectAll().executeAsList()
+        return HrPrivacy.level(sessionUser(req, deviceId, users, Time.now()), users)
+    }
+
+    /**
+     * Un equipo de antes del nivel 44 recibe lo privado escondido y no sabe esperar a que llegue: una ficha o una nómina
+     * hecha allí borraría en el principal el salario, la cédula o la cuenta. Eso se hace desde el principal o un equipo al día.
+     */
+    private fun oldDeviceHr(op: Op, req: ApiRequest) {
+        if (req.level >= NET_LEVEL_HR_LOCAL) return
+        val need = HrPrivacy.needs(op) ?: return
+        if (need > HrPrivacy.level(null, repo.db.appUserQueries.selectAll().executeAsList())) throw Denied(OLD_DEVICE_HR_TEXT)
     }
 
     // ---------- Para que los equipos encuentren al principal ----------
@@ -240,5 +307,14 @@ class SyncServer(
 
     companion object {
         const val DISCOVERY_ASK = "VITRINA-POS?"
+
+        /** La sesión de quien entró en un equipo vence sola a las 8 horas, como en la nube. */
+        const val SESSION_TTL = 8 * 60 * 60_000L
+
+        const val OLD_DEVICE_HR_TEXT = "Este equipo tiene una versión vieja de Vitrina POS y no tiene completos los datos de los empleados. " +
+            "Actualízalo para cambiar fichas, salarios o la nómina (o hazlo desde el equipo principal)."
+
+        /** Dónde guarda el principal la sesión de cada equipo: huella:usuario:vence. */
+        private fun sessionKey(deviceId: String) = "hrSession.$deviceId"
     }
 }

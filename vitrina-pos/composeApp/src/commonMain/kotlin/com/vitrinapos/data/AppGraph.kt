@@ -137,6 +137,8 @@ class AppGraph(val platform: Platform) {
         stopNetwork()
         val r = repo
         r.clearSharedData()
+        // Lo de Recursos Humanos se copia desde cero con lo que mande el principal.
+        com.vitrinapos.net.HrSync.reset(r)
         r.metaPut("serverHost", host)
         r.metaPut("serverPort", port.toString())
         r.metaPut("serverName", resp.serverName)

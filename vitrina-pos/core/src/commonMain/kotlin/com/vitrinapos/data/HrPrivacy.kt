@@ -22,8 +22,9 @@ import kotlinx.serialization.json.longOrNull
  *   el flujo de dinero cuadran), los avances, comisiones y liquidaciones sin el nombre, y no llegan los bonos y
  *   descuentos, el historial, los documentos ni las horas extras.
  *
- * La nube filtra con [filter] lo que manda; el equipo usa lo mismo para su copia ([redact]) cuando sale quien podía verlo.
- * Lo de la nube queda completo (respaldos, otros equipos).
+ * La nube (y el principal de la red del local, con la sesión que abre cada equipo) filtra con [filter] lo que manda; el
+ * equipo usa lo mismo para su copia ([redact]) cuando sale quien podía verlo. Lo de la nube y del principal queda completo
+ * (respaldos, otros equipos).
  */
 object HrPrivacy {
     const val NONE = 0
@@ -37,6 +38,9 @@ object HrPrivacy {
     const val CASH_NOTE = "Pago a empleados"
 
     const val WAIT_TEXT = "Se están bajando de la nube los datos de Recursos Humanos (salarios y fichas). Espera unos segundos y vuelve a intentarlo."
+
+    /** Lo mismo en un equipo conectado al principal: si su sesión venció (8 horas), hay que volver a entrar con el PIN. */
+    const val WAIT_TEXT_LOCAL = "Se están bajando del equipo principal los datos de Recursos Humanos (salarios y fichas). Espera unos segundos y vuelve a intentarlo. Si sigue igual, toca Cambiar de usuario y entra de nuevo con tu PIN."
 
     /**
      * El nivel que necesita este equipo para mandar [op] sin borrar nada en la nube: las que llevan la ficha o el salario

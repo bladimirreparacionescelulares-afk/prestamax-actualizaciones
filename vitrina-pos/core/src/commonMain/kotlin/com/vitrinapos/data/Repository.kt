@@ -1024,7 +1024,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             // Nómina y cédulas en un equipo compartido: si a este equipo todavía le falta lo de Recursos Humanos (se está
             // bajando), una ficha o una nómina hecha con lo escondido borraría en la nube el salario, la cédula o la cuenta.
             HrPrivacy.needs(op)?.let { need ->
-                if (withContext(io) { com.vitrinapos.net.HrSync.missing(this@Repository, need) }) { r.refreshHr(); throw RuleException(HrPrivacy.WAIT_TEXT) }
+                if (withContext(io) { com.vitrinapos.net.HrSync.missing(this@Repository, need) }) {
+                    r.refreshHr(); throw RuleException(if (role == NetRole.CLIENT) HrPrivacy.WAIT_TEXT_LOCAL else HrPrivacy.WAIT_TEXT)
+                }
             }
             // Si se cortó la conexión mientras se guardaba y la persona lo intenta otra vez igual, se manda con el mismo
             // identificador: si la primera vez sí llegó, la nube no lo hace dos veces.

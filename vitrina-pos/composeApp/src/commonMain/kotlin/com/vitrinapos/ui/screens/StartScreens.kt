@@ -225,6 +225,8 @@ fun LoginScreen(users: List<com.vitrinapos.db.AppUser>) {
                 app.repo.currentUser.value = chosen
                 // En la nube, el mismo PIN abre la sesión del usuario en el servidor.
                 app.graph.cloud?.userEntered(chosen.id, lastPin)
+                // Conectado a un principal, abre su sesión allí (lo privado de Recursos Humanos llega según ella).
+                app.graph.client?.userEntered(chosen.id, lastPin)
                 // Ponchar obligatorio: al entrar con su PIN se le poncha la entrada (si no la tiene).
                 if (chosen.clockRequired == 1L && com.vitrinapos.data.Attendance.IN in com.vitrinapos.data.Attendance.nextKinds(app.repo.lastClock(chosen.id), com.vitrinapos.data.Time.now()))
                     lastPin.let { pin -> scope.launch { runCatching { app.toast(app.punch(chosen, com.vitrinapos.data.Attendance.IN, pin)) } } }

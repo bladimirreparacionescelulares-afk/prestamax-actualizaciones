@@ -270,14 +270,19 @@ fun NetworkScreen(onClose: (() -> Unit)? = null) {
     when (confirm) {
         NetRole.SERVER -> ConfirmDialog(
             "Usar como equipo principal",
-            "Este equipo guardará los datos y los demás se conectarán a él por la red del local. Debe estar encendido y con la app abierta para que los demás trabajen conectados.",
+            "Este equipo guardará los datos y los demás se conectarán a él por la red del local. Debe estar encendido y con la app abierta para que los demás trabajen conectados." +
+                (if (role == NetRole.CLIENT && com.vitrinapos.net.HrSync.missing(app.repo, com.vitrinapos.data.HrPrivacy.FULL))
+                    " La copia de este equipo no trae los salarios, las cédulas ni la nómina de los empleados (solo llegan con alguien de Recursos Humanos en el equipo)." else ""),
             "Activar",
             onConfirm = { scope.launch { withContext(app.platform.io) { graph.becomeServer() }; app.toast("Este equipo ahora es el principal") } },
             onDismiss = { confirm = null },
         )
         NetRole.SOLO -> ConfirmDialog(
             "Trabajar solo",
-            if (role == NetRole.CLIENT) "Este equipo deja de recibir los cambios del principal y se queda con una copia de los datos de este momento."
+            if (role == NetRole.CLIENT) "Este equipo deja de recibir los cambios del principal y se queda con una copia de los datos de este momento." +
+                // Nómina y cédulas en un equipo compartido: sin alguien de Recursos Humanos en el equipo, la copia no las trae.
+                (if (com.vitrinapos.net.HrSync.missing(app.repo, com.vitrinapos.data.HrPrivacy.FULL))
+                    " La copia no trae los salarios, las cédulas ni la nómina de los empleados (solo llegan con alguien de Recursos Humanos en el equipo)." else "")
             else "Los equipos conectados ya no podrán trabajar con los datos de este equipo hasta que vuelvas a activarlo como principal.",
             "Trabajar solo",
             onConfirm = { graph.becomeSolo(); app.toast("Este equipo ahora trabaja solo") },

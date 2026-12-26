@@ -61,8 +61,11 @@ const val PROTOCOL_VERSION = 1
  *   fiscal) que se elige al cobrarlo.
  * - 43: Reservas en línea separadas: cada módulo (lavadero y masajes) con su página y sus ajustes (bookingWash y
  *   bookingSpa) y "Se reserva en Masajes" en el servicio (bookSpa). A uno de antes no se le manda (los perdería).
+ * - 44: Lo privado de Recursos Humanos en la red del local: el equipo abre en el principal la sesión de quien entró con su
+ *   PIN ("hrLogin" y "hrLogout", con [ApiRequest.session]) y el principal le manda salarios, cédulas y la nómina según ella
+ *   ([com.vitrinapos.data.HrPrivacy], como la nube). Un equipo de antes (sin [ApiRequest.level]) los recibe escondidos.
  */
-const val NET_LEVEL = 43
+const val NET_LEVEL = 44
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -146,6 +149,8 @@ const val NET_LEVEL_OFFLINE_MORE = 40
 const val NET_LEVEL_LINE_NOTES = 42
 /** Desde este nivel el principal guarda las páginas de reservas de cada módulo y "Se reserva en Masajes" en el servicio. */
 const val NET_LEVEL_BOOKING_SPLIT = 43
+/** Desde este nivel el principal abre la sesión de quien entra con su PIN y manda lo privado de Recursos Humanos según ella. */
+const val NET_LEVEL_HR_LOCAL = 44
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)
@@ -173,6 +178,10 @@ data class ApiRequest(
     val history: HistoryQuery? = null,
     /** "changes" de solo estas tablas (vacío: todas). Un equipo que se actualizó vuelve a pedir lo que no conocía ([SchemaSync]). */
     val tables: List<String> = emptyList(),
+    /** Red del local (44): la sesión que abrió en el principal quien entró con su PIN en este equipo ("hrLogin"). */
+    val session: String = "",
+    /** Red del local: lo que entiende el equipo que pide ([NET_LEVEL]); 0 = un equipo de antes (no lo manda). */
+    val level: Int = 0,
 )
 
 /** Pedido de ventas viejas: una venta (por id o número), o las anteriores a [before] (de un cliente o todas). */
@@ -216,9 +225,9 @@ data class ApiResponse(
      */
     val planRev: Long = 0,
     /**
-     * Solo en la nube, con los cambios de un equipo compartido: con qué nivel de Recursos Humanos van las filas
-     * ([com.vitrinapos.data.HrPrivacy], según quién entró en el equipo). null: completas (un servidor de antes o el
-     * celular personal de un empleado, que tiene su propia regla).
+     * En la nube (y en la red del local desde el nivel 44), con los cambios de un equipo compartido: con qué nivel de
+     * Recursos Humanos van las filas ([com.vitrinapos.data.HrPrivacy], según quién entró en el equipo). null: completas
+     * (un servidor o un principal de antes, o el celular personal de un empleado, que tiene su propia regla).
      */
     val privacy: Int? = null,
     /** Con [privacy]: alguna fila de esta página llegó sin lo privado (o no llegó). */
