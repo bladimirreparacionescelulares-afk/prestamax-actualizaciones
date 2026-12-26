@@ -280,7 +280,7 @@ private fun BookingSettings(app: AppState, s: AppSettings, kind: String, state: 
     var c by state
     var d by remember(s) { mutableStateOf(s) }
     if (c.slug.isBlank()) c = c.copy(slug = (Bookings.slug(s.businessName).ifBlank { "mi-negocio" }).let { if (kind == Bookings.primaryKind(s)) it else Bookings.secondSlug(it, kind) })
-    val dirty = c != saved || d.bookingPerHour != s.bookingPerHour || d.bookingPerPhone != s.bookingPerPhone || d.bookingMapsUrl != s.bookingMapsUrl
+    val dirty = c != saved || d.bookingPerHour != s.bookingPerHour
     var busy by remember { mutableStateOf(false) }
     TrackUnsaved(dirty && !busy)
     val link = if (base.isBlank()) "" else "$base/${saved.slug.ifBlank { c.slug }}"
@@ -298,7 +298,10 @@ private fun BookingSettings(app: AppState, s: AppSettings, kind: String, state: 
                 app.repo.updateSettings { now ->
                     var next = d.copy(bookingSlug = now.bookingSlug)
                     // Las dos páginas quedan guardadas: así el enlace de la otra no cambia aunque se apague un módulo.
-                    val mine = Bookings.encode(c.copy(slug = Bookings.slug(c.slug)))
+                    // La Protección y el Google Maps quedan en esta página desde la primera vez que se guarda (antes eran del negocio):
+                    // así sigue con el enlace que tenía y, si se borra, esta página ya no muestra "Cómo llegar".
+                    val mine = Bookings.encode(c.copy(slug = Bookings.slug(c.slug), perPhone = c.perPhone.takeIf { it > 0 } ?: now.bookingPerPhone,
+                        mapsUrl = c.mapsUrl ?: now.bookingMapsUrl))
                     val otherKind = if (kind == BookingKind.WASH) BookingKind.SPA else BookingKind.WASH
                     val other = if ((if (otherKind == BookingKind.WASH) now.bookingWash else now.bookingSpa).isBlank()) Bookings.encode(Bookings.conf(now, otherKind)) else null
                     next = if (kind == BookingKind.WASH) next.copy(bookingWash = mine, bookingSpa = other ?: now.bookingSpa) else next.copy(bookingSpa = mine, bookingWash = other ?: now.bookingWash)
@@ -437,16 +440,18 @@ private fun BookingSettings(app: AppState, s: AppSettings, kind: String, state: 
             }
         }
         HorizontalDivider(Modifier.padding(vertical = 10.dp), color = ex.line)
-        val shared = if (s.modCarwash && s.modSpa) " (igual en tus dos páginas)" else ""
+        // Protección y Google Maps: de esta página (si nunca se guardaron aquí, salen los del negocio).
+        val perPhone = c.perPhone.takeIf { it > 0 } ?: s.bookingPerPhone
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Protección$shared", fontSize = 15.sp)
-                Text("Máximo ${d.bookingPerPhone} ${if (d.bookingPerPhone == 1) "reserva" else "reservas"} por teléfono al día · contra robots", fontSize = 13.sp, color = ex.muted)
+                Text("Protección", fontSize = 15.sp)
+                Text("Máximo $perPhone ${if (perPhone == 1) "reserva" else "reservas"} por teléfono al día en esta página · contra robots", fontSize = 13.sp, color = ex.muted)
             }
-            Stepper(d.bookingPerPhone, canEdit, min = 1, max = 10) { d = d.copy(bookingPerPhone = it) }
+            Stepper(perPhone, canEdit, min = 1, max = 10) { c = c.copy(perPhone = it) }
         }
         HorizontalDivider(Modifier.padding(vertical = 10.dp), color = ex.line)
-        TextInput(d.bookingMapsUrl, { d = d.copy(bookingMapsUrl = it.trim().take(300)) }, "Enlace de Google Maps para “Cómo llegar” (opcional)$shared")
+        TextInput(c.mapsUrl ?: s.bookingMapsUrl, { c = c.copy(mapsUrl = it.trim().take(300)) }, "Enlace de Google Maps para “Cómo llegar” en esta página (opcional)",
+            hint = if (s.modCarwash && s.modSpa) "Sirve si los masajes están en otro local o en otra entrada. Si lo dejas vacío, esta página no muestra “Cómo llegar”." else null)
         if (canEdit) Button(onClick = { save() }, enabled = dirty && !busy && Clock.parse(c.open) != null && Clock.parse(c.close) != null && Bookings.slug(c.slug).length >= 3,
             shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "Guardando…" else "Guardar") }
         else Text("Solo quien tiene permiso de Configuración cambia estos ajustes.", fontSize = 13.sp, color = ex.muted, modifier = Modifier.padding(top = 8.dp))

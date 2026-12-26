@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -217,20 +218,22 @@ private fun WhatToCharge() {
         Spacer(Modifier.height(6.dp))
         // Depósito de reservas.
         val where = listOfNotNull("lavadero".takeIf { s.modCarwash }, "masajes".takeIf { s.modSpa }).joinToString(" y ").replaceFirstChar { it.uppercase() }.ifBlank { "Reservas" }
+        // Con lavadero y masajes, cada página tiene su depósito (sus filas salen debajo, cada una con su "Cambiar").
+        val two = s.modCarwash && s.modSpa
         ChargeRow("Depósito de reservas",
-            "$where · ${s.payDepositPct} % del total, mínimo ${Money.format(s.payDepositMin, s.currencySymbol)} · se devuelve si cancela con ${s.payCancelHours} h",
+            if (two) "$where · lo que se pide para apartar la cita"
+            else "$where · ${s.payDepositPct} % del total, mínimo ${Money.format(s.payDepositMin, s.currencySymbol)} · se devuelve si cancela con ${s.payCancelHours} h",
             s.payDeposit, ready, s.payDepositProvider, enabled = ready.isNotEmpty() || paypal,
             onProvider = { p -> save { it.copy(payDepositProvider = p) } },
             onToggle = { on -> save { it.copy(payDeposit = on, payDepositProvider = if (Payments.ready(it, it.payDepositProvider) || ready.isEmpty()) it.payDepositProvider else ready.first(),
                 payDepositPaypal = it.payDepositPaypal || (on && ready.isEmpty())) } },
             paypal = if (paypal) s.payDepositPaypal else null, onPaypal = { v -> save { it.copy(payDepositPaypal = v) } },
-            hint = "Toca para cambiar el porcentaje, el mínimo y las horas", onClick = { edit = !edit })
-        if (edit) DepositRules { edit = false }
+            hint = if (two) null else "Toca para cambiar el porcentaje, el mínimo y las horas", onClick = { if (!two) edit = !edit })
+        if (two) DepositPages() else if (edit) DepositRules { edit = false }
         if (ready.isEmpty() && !paypal) Text("Conecta Azul, CardNET o PayPal (o enciende la práctica) para poder encender un cobro." +
             (if (Payments.ready(s, Payments.PAYPAL) && s.payPaypalRate <= 0) " A PayPal le falta la tasa del dólar." else ""), fontSize = 12.sp, color = ex.warn)
         if (s.payDeposit && com.vitrinapos.data.BookingKind.all.none { com.vitrinapos.data.Bookings.moduleOn(s, it) && com.vitrinapos.data.Bookings.conf(s, it).on })
             Text("Tu página de reservas está apagada: el depósito se pide cuando la enciendas en Reservas en línea.", fontSize = 12.sp, color = ex.warn)
-        else if (s.payDeposit && s.modCarwash && s.modSpa) Text("Lo que cambies aquí va a tus dos páginas de reservas; cada una puede pedir otro depósito (o ninguno) en su Reservas en línea.", fontSize = 12.sp, color = ex.muted)
         HorizontalDivider(color = ex.line, modifier = Modifier.padding(vertical = 4.dp))
         if (s.modCarwash || s.modSpa) AutoMembersRow()
         HorizontalDivider(color = ex.line, modifier = Modifier.padding(vertical = 4.dp))
@@ -332,24 +335,69 @@ private fun SoonRow(title: String, sub: String) {
     }
 }
 
+/**
+ * Lavadero y masajes: el depósito de cada página de reservas, con su "Cambiar" (abre [DepositRules] solo para esa página).
+ * En el celular, el texto corto.
+ */
 @Composable
-private fun DepositRules(onDone: () -> Unit) {
+private fun DepositPages() {
+    val app = LocalAppState.current
+    val s = app.settings
+    val ex = AppTheme.extra
+    var editing by remember { mutableStateOf<String?>(null) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val phone = maxWidth < 520.dp
+        // En la computadora, con una raya a la izquierda (son parte del renglón de arriba).
+        val line = ex.line
+        Column(Modifier.fillMaxWidth().then(if (phone) Modifier else Modifier.drawBehind { drawRect(line, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) }
+            .padding(start = 13.dp)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(com.vitrinapos.data.BookingKind.WASH, com.vitrinapos.data.BookingKind.SPA).forEach { k ->
+                val c = com.vitrinapos.data.Bookings.conf(s, k)
+                val min = Money.format(c.depositMin, s.currencySymbol)
+                val rule = when {
+                    !c.deposit -> "No pide depósito"
+                    phone -> "${c.depositPct} %" + (if (c.depositMin > 0) " · mín. $min" else "") + " · ${c.cancelHours} h"
+                    else -> "${c.depositPct} % del total" + (if (c.depositMin > 0) " · mínimo $min" else "") + " · se devuelve si cancela con ${c.cancelHours} h"
+                }
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(ex.line.copy(alpha = 0.45f)).padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(Color(com.vitrinapos.data.Bookings.swatch(c.color, k).main)))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(com.vitrinapos.data.BookingKind.label(k), fontWeight = FontWeight.SemiBold)
+                        Text(rule, fontSize = 12.sp, color = ex.muted)
+                    }
+                    if (app.can(com.vitrinapos.data.Permission.SETTINGS))
+                        TextButton(onClick = { editing = if (editing == k) null else k }) { Text("Cambiar", fontWeight = FontWeight.Bold) }
+                }
+            }
+            editing?.let { k -> key(k) { DepositRules(kind = k) { editing = null } } }
+        }
+    }
+}
+
+/** El porcentaje, el mínimo y las horas del depósito: de todo (un solo módulo) o, con [kind], solo de esa página de reservas. */
+@Composable
+private fun DepositRules(kind: String? = null, onDone: () -> Unit) {
     val app = LocalAppState.current
     val s = app.settings
     val scope = rememberSafeScope()
-    var pct by remember { mutableStateOf(s.payDepositPct.toString()) }
-    var min by remember { mutableStateOf<Long?>(s.payDepositMin) }
-    var hours by remember { mutableStateOf(s.payCancelHours.toString()) }
+    val page = kind?.let { com.vitrinapos.data.Bookings.conf(s, it) }
+    var pct by remember { mutableStateOf((page?.depositPct ?: s.payDepositPct).toString()) }
+    var min by remember { mutableStateOf<Long?>(page?.depositMin ?: s.payDepositMin) }
+    var hours by remember { mutableStateOf((page?.cancelHours ?: s.payCancelHours).toString()) }
     val pctN = pct.toIntOrNull()
     val hoursN = hours.toIntOrNull()
-    val ok = pctN != null && pctN in 1..100 && (min ?: -1) >= 0 && hoursN != null && hoursN in 0..72
+    // La página acepta hasta 720 horas (como en su Reservas en línea); lo de todo, hasta 72.
+    val ok = pctN != null && pctN in 1..100 && (min ?: -1) >= 0 && hoursN != null && hoursN in 0..(if (kind != null) 720 else 72)
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (kind != null) Text("Depósito de la página de ${if (kind == com.vitrinapos.data.BookingKind.WASH) "lavadero" else "masajes"}", fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextInput(pct, { pct = it.filter(Char::isDigit).take(3) }, "% del total", Modifier.weight(1f), keyboard = KeyboardType.Number,
                 error = if (pctN == null || pctN !in 1..100) "De 1 a 100" else null)
             MoneyInput(min, { min = it }, "Mínimo", Modifier.weight(1f))
-            TextInput(hours, { hours = it.filter(Char::isDigit).take(2) }, "Horas para cancelar", Modifier.weight(1f), keyboard = KeyboardType.Number)
+            TextInput(hours, { hours = it.filter(Char::isDigit).take(if (kind != null) 3 else 2) }, "Horas para cancelar", Modifier.weight(1f), keyboard = KeyboardType.Number)
         }
         Text("Ejemplo: una reserva de ${Money.format(145_000, s.currencySymbol)} pide ${Money.format(Payments.deposit(145_000, pctN ?: 0, min ?: 0), s.currencySymbol)}. " +
             "Si cancela con ${hoursN ?: 0} horas o más de anticipación, se le devuelve; si cancela después o no viene, el depósito se queda.", fontSize = 12.sp)
@@ -358,10 +406,13 @@ private fun DepositRules(onDone: () -> Unit) {
                 scope.launch {
                     runCatching {
                         app.repo.updateSettings {
-                            // Va a las dos páginas de reservas (lavadero y masajes), que guardan cada una lo suyo.
-                            fun page(k: String) = com.vitrinapos.data.Bookings.encode(com.vitrinapos.data.Bookings.conf(it, k).copy(depositPct = pctN!!, depositMin = min ?: 0, cancelHours = hoursN!!))
-                            it.copy(payDepositPct = pctN!!, payDepositMin = min ?: 0, payCancelHours = hoursN!!)
-                                .copy(bookingWash = page(com.vitrinapos.data.BookingKind.WASH), bookingSpa = page(com.vitrinapos.data.BookingKind.SPA))
+                            if (kind != null) com.vitrinapos.data.Bookings.depositForPage(it, kind, pctN!!, min ?: 0, hoursN!!)
+                            else {
+                                // Va a las dos páginas de reservas (lavadero y masajes), que guardan cada una lo suyo.
+                                fun page(k: String) = com.vitrinapos.data.Bookings.encode(com.vitrinapos.data.Bookings.conf(it, k).copy(depositPct = pctN!!, depositMin = min ?: 0, cancelHours = hoursN!!))
+                                it.copy(payDepositPct = pctN!!, payDepositMin = min ?: 0, payCancelHours = hoursN!!)
+                                    .copy(bookingWash = page(com.vitrinapos.data.BookingKind.WASH), bookingSpa = page(com.vitrinapos.data.BookingKind.SPA))
+                            }
                         }
                     }
                         .onSuccess { app.toast("Guardado"); onDone() }.onFailure { app.toast(it.message ?: "No se pudo guardar") }

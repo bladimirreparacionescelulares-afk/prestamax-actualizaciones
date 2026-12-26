@@ -5,7 +5,9 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.SkikoComposeUiTest
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import com.vitrinapos.data.AppGraph
@@ -20,6 +22,7 @@ import com.vitrinapos.platform.DesktopPlatform
 import com.vitrinapos.ui.screens.BookingPreview
 import com.vitrinapos.ui.screens.washCardLink
 import kotlinx.coroutines.cancel
+import com.vitrinapos.ui.screens.PayPreview
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import kotlin.coroutines.EmptyCoroutineContext
@@ -36,7 +39,7 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalTestApi::class)
 class ReservasSeparadasUiTest {
-    @AfterTest fun off() { BookingPreview.base = null; BookingPreview.tab = null }
+    @AfterTest fun off() { BookingPreview.base = null; BookingPreview.tab = null; PayPreview.on = false }
 
     private class Biz(val g: AppGraph, val camaras: Long, val masaje: Long)
 
@@ -169,5 +172,64 @@ class ReservasSeparadasUiTest {
             scope.cancel()
             r.close()
         }
+    }
+
+    /** Cobros en línea con lavadero y masajes: cada página con su depósito y su "Cambiar" (guarda solo esa página). */
+    @Test
+    fun elDepositoDeCadaPaginaEnCobros() {
+        val b = biz("rs-ui-deposito")
+        runBlocking { b.g.repo.updateSettings { it.copy(payPractice = true, payDeposit = true, payDepositProvider = com.vitrinapos.data.Payments.PRACTICE) } }
+        PayPreview.on = true
+        app(b.g, phone = false, { it.open(Screen.PayOnline) }) {
+            waitFor { has("Lavadero y masajes · lo que se pide para apartar la cita") }
+            assertFalse(has("Lo que cambies aquí va a tus dos páginas"))
+            // Las dos páginas, con lo que sacan de Cobros en línea (nunca se guardaron): 30 %, 2 h.
+            assertEquals(2, onAllNodesWithText("30 % del total", substring = true).fetchSemanticsNodes().size)
+            onAllNodes(hasClickAction() and hasText("Cambiar")).get(1).tap(); settle()
+            waitFor { has("Depósito de la página de masajes") }
+            onNode(hasSetTextAction() and hasText("% del total", substring = true)).performTextReplacement("40"); settle()
+            onNode(hasClickAction() and hasText("Guardar")).tap(); settle()
+            waitFor { Bookings.conf(b.g.repo.currentSettings(), BookingKind.SPA).depositPct == 40 }
+            waitFor { has("40 % del total") }
+        }
+        val s = b.g.repo.currentSettings()
+        assertEquals(30, Bookings.conf(s, BookingKind.WASH).depositPct)
+        assertEquals(30, s.payDepositPct)
+        // En el celular, el texto corto.
+        app(b.g, phone = true, { it.open(Screen.PayOnline) }) {
+            waitFor { has("40 % · ") && has("30 % · ") }
+            assertFalse(has("40 % del total"))
+        }
+        b.g.repo.close()
+        // Con un solo módulo, como antes (sin las filas de cada página).
+        val n = biz("rs-ui-deposito-uno", spa = false)
+        app(n.g, phone = false, { it.open(Screen.PayOnline) }) {
+            waitFor { has("Toca para cambiar el porcentaje, el mínimo y las horas") }
+            assertFalse(has("lo que se pide para apartar la cita"))
+        }
+        n.g.repo.close()
+    }
+
+    /** Protección y Google Maps de cada página: al actualizar sale lo del negocio; si se borra el enlace, esa página ya no lo muestra. */
+    @Test
+    fun proteccionYMapsDeCadaPagina() {
+        val b = biz("rs-ui-maps")
+        runBlocking { b.g.repo.updateSettings { it.copy(bookingPerPhone = 3, bookingMapsUrl = "https://maps.app.goo.gl/local-1") } }
+        BookingPreview.base = "https://reservas.facturaprord.online"
+        app(b.g, phone = false, { it.selectTab(Screen.WashHome); it.open(Screen.Bookings(BookingKind.SPA)) }) {
+            waitFor { has("Máximo 3 reservas por teléfono al día en esta página · contra robots") }
+            assertFalse(has("igual en tus dos páginas"))
+            assertTrue(has("Sirve si los masajes están en otro local o en otra entrada"))
+            assertTrue(has("https://maps.app.goo.gl/local-1"))
+            onNode(hasSetTextAction() and hasText("Cómo llegar", substring = true)).performTextReplacement(""); settle()
+            onNode(hasClickAction() and hasText("Guardar")).tap(); settle()
+            waitFor { Bookings.conf(b.g.repo.currentSettings(), BookingKind.SPA).mapsUrl == "" }
+        }
+        val s = b.g.repo.currentSettings()
+        // Masajes quedó con lo suyo (sin "Cómo llegar"); el lavadero sigue con el del negocio.
+        assertEquals(3, Bookings.conf(s, BookingKind.SPA).perPhone)
+        assertEquals("", Bookings.mapsUrl(s, BookingKind.SPA))
+        assertEquals("https://maps.app.goo.gl/local-1", Bookings.mapsUrl(s, BookingKind.WASH))
+        b.g.repo.close()
     }
 }

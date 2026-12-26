@@ -241,4 +241,98 @@ class ReservasSeparadasTest {
         val n = DriverManager.getConnection(url2).use { c -> c.createStatement().use { s -> s.executeQuery("SELECT count(*) FROM product WHERE bookSpa = 1").use { it.next(); it.getInt(1) } } }
         assertEquals(0, n)
     }
+
+    // ---------- Protección, Google Maps y depósito de cada página ----------
+
+    @Test
+    fun proteccionYMapsDeCadaPagina() = runBlocking<Unit> {
+        val r = repo("rs-proteccion", carwash = true, spa = true)
+        r.saveSettings(r.currentSettings().copy(bookingPerPhone = 3, bookingMapsUrl = "https://maps.app.goo.gl/local-1"))
+        val s = r.currentSettings()
+        // Sin guardar nada (al actualizar): las dos páginas salen con lo del negocio.
+        for (k in BookingKind.all) {
+            assertEquals(0, Bookings.conf(s, k).perPhone); assertNull(Bookings.conf(s, k).mapsUrl)
+            assertEquals(3, Bookings.perPhone(s, k)); assertEquals("https://maps.app.goo.gl/local-1", Bookings.mapsUrl(s, k))
+        }
+        // Masajes con su enlace y su máximo; el lavadero con el enlace borrado (ya no muestra "Cómo llegar").
+        r.saveSettings(s.copy(bookingSpa = Bookings.encode(Bookings.conf(s, BookingKind.SPA).copy(perPhone = 1, mapsUrl = " https://maps.app.goo.gl/spa-local-2 ")),
+            bookingWash = Bookings.encode(Bookings.conf(s, BookingKind.WASH).copy(mapsUrl = ""))))
+        val n = r.currentSettings()
+        assertEquals(1, Bookings.perPhone(n, BookingKind.SPA)); assertEquals("https://maps.app.goo.gl/spa-local-2", Bookings.mapsUrl(n, BookingKind.SPA))
+        assertEquals(3, Bookings.perPhone(n, BookingKind.WASH)); assertEquals("", Bookings.mapsUrl(n, BookingKind.WASH))
+        // Lo del negocio no cambió.
+        assertEquals(3, n.bookingPerPhone); assertEquals("https://maps.app.goo.gl/local-1", n.bookingMapsUrl)
+    }
+
+    @Test
+    fun bookingConfViejoYNuevo() {
+        // Lo que guardó la 1.111.1 (sin Protección ni Google Maps): se lee con lo del negocio.
+        val old = """{"on":true,"slug":"bladitech-spa","name":"Bladi Spa","color":"rosa","days":"2,3","open":"10:00","close":"20:00","confirm":false,""" +
+            """"maxDays":14,"step":30,"minHours":1,"hidden":"","deposit":true,"depositPct":30,"depositMin":50000,"cancelHours":12}"""
+        val c = Bookings.parse(old)!!
+        assertEquals("Bladi Spa", c.name); assertEquals(0, c.perPhone); assertNull(c.mapsUrl)
+        // Lo nuevo siempre lleva los dos campos (también el enlace "del negocio", null), y algo que no se conoce se ignora.
+        val enc = Bookings.encode(c)
+        assertTrue("\"perPhone\":0" in enc && "\"mapsUrl\":null" in enc, enc)
+        assertEquals(c, Bookings.parse(enc.dropLast(1) + ""","algoDelFuturo":7}"""))
+        assertEquals("", Bookings.parse(Bookings.encode(c.copy(mapsUrl = "")))!!.mapsUrl)
+        assertEquals(10, Bookings.parse(Bookings.encode(c.copy(perPhone = 40)))!!.perPhone)
+    }
+
+    @Test
+    fun unEquipoDeAntesNoBorraLoNuevo() = runBlocking<Unit> {
+        val r = repo("rs-viejo", carwash = true, spa = true)
+        val s = r.currentSettings()
+        r.saveSettings(s.copy(bookingSpa = Bookings.encode(Bookings.conf(s, BookingKind.SPA).copy(perPhone = 4, mapsUrl = ""))))
+        // Un equipo de la 1.111.1 cambia el nombre de la página: manda su JSON sin perPhone ni mapsUrl.
+        val viejo = Bookings.encode(Bookings.conf(r.currentSettings(), BookingKind.SPA).copy(name = "Spa Nuevo"))
+            .replace(Regex(",\"perPhone\":\\d+"), "").replace(Regex(",\"mapsUrl\":(null|\"[^\"]*\")"), "")
+        assertFalse("perPhone" in viejo || "mapsUrl" in viejo, viejo)
+        r.applyLocal(Op.SaveSettings(mapOf("bookingSpa" to viejo)))
+        val spa = Bookings.conf(r.currentSettings(), BookingKind.SPA)
+        assertEquals("Spa Nuevo", spa.name); assertEquals(4, spa.perPhone); assertEquals("", spa.mapsUrl)
+        // Uno nuevo que manda los campos sí los cambia (también "del negocio", null).
+        r.applyLocal(Op.SaveSettings(mapOf("bookingSpa" to Bookings.encode(spa.copy(perPhone = 0, mapsUrl = null)))))
+        Bookings.conf(r.currentSettings(), BookingKind.SPA).let { assertEquals(0, it.perPhone); assertNull(it.mapsUrl) }
+        // Sin nada guardado antes, llega igual.
+        assertEquals(viejo, Bookings.keepNewFields("", viejo))
+    }
+
+    @Test
+    fun elLimitePorTelefonoEsDeCadaPagina() = runBlocking<Unit> {
+        val r = repo("rs-telefono", carwash = true, spa = true)
+        val masaje = r.saveProduct(service("Masaje relajante 60 min", bookSpa = true))
+        val lavado = r.saveProduct(service("Lavado completo", wash = WashPrices(mapOf("CARRO" to 50_000L), minutes = 40)))
+        val s = r.currentSettings().copy(bookingPerPhone = 2)
+        r.saveSettings(s.copy(bookingSpa = Bookings.encode(Bookings.conf(s, BookingKind.SPA).copy(perPhone = 1, deposit = false)),
+            bookingWash = Bookings.encode(Bookings.conf(s, BookingKind.WASH).copy(deposit = false))))
+        val at = Time.addDays(Time.startOfDay(), 1) + 9 * 3_600_000L
+        fun wash(h: Int) = r.applyLocal(Op.CreateBooking(BookingKind.WASH, at + h * 3_600_000L, listOf(lavado), "Juan Pérez", "8095550102", "CARRO"))
+        fun spa(h: Int) = r.applyLocal(Op.CreateBooking(BookingKind.SPA, at + h * 3_600_000L, listOf(masaje), "Juan Pérez", "8095550102"))
+        // El lavadero (2, del negocio) y masajes (1, el suyo) cuentan aparte: las reservas de una no le quitan lugar a la otra.
+        wash(0); wash(1); spa(2)
+        assertTrue("Ya tienes 2 reservas" in assertFailsWith<RuleException> { wash(3) }.message!!)
+        assertTrue("Ya tienes 1 reserva ese día" in assertFailsWith<RuleException> { spa(4) }.message!!)
+    }
+
+    @Test
+    fun elDepositoDeUnaPaginaDesdeCobros() = runBlocking<Unit> {
+        val r = repo("rs-deposito", carwash = true, spa = true)
+        val s = r.currentSettings()
+        // Negocio que nunca guardó las páginas: las dos sacan el depósito de Cobros en línea (25 %, RD$100, 12 h).
+        assertTrue(s.bookingWash.isBlank() && s.bookingSpa.isBlank())
+        // "Cambiar" en masajes (que tenía el depósito apagado): solo masajes cambia, y se enciende.
+        r.saveSettings(s.copy(bookingSpa = Bookings.encode(Bookings.conf(s, BookingKind.SPA).copy(deposit = false))))
+        r.updateSettings { Bookings.depositForPage(it, BookingKind.SPA, 30, 50_000, 24) }
+        val n = r.currentSettings()
+        Bookings.conf(n, BookingKind.SPA).let { assertTrue(it.deposit); assertEquals(30, it.depositPct); assertEquals(50_000, it.depositMin); assertEquals(24, it.cancelHours) }
+        Bookings.conf(n, BookingKind.WASH).let { assertEquals(25, it.depositPct); assertEquals(10_000, it.depositMin); assertEquals(12, it.cancelHours) }
+        // Lo de todo no cambió; el lavadero quedó guardado como se veía (su enlace de siempre).
+        assertEquals(25, n.payDepositPct); assertEquals(10_000, n.payDepositMin); assertEquals(12, n.payCancelHours)
+        assertTrue(n.bookingWash.isNotBlank()); assertEquals("bladitech", Bookings.conf(n, BookingKind.WASH).slug)
+        // Ahora el lavadero: masajes no se toca.
+        r.updateSettings { Bookings.depositForPage(it, BookingKind.WASH, 20, 20_000, 24) }
+        val m = r.currentSettings()
+        assertEquals(20, Bookings.conf(m, BookingKind.WASH).depositPct); assertEquals(30, Bookings.conf(m, BookingKind.SPA).depositPct)
+    }
 }

@@ -20,6 +20,9 @@ object BookingKind {
  * [AppSettings.bookingSpa]; vacío = se saca de los ajustes de antes (ver [Bookings.conf]).
  * [name] vacío = el nombre del negocio. [hidden]: servicios que no salen en la página. El proveedor del depósito
  * (Cobros en línea) es del negocio; aquí, si esta página lo pide y cuánto.
+ * [perPhone]: "Protección", cuántas reservas por teléfono al día en esta página (0 = las del negocio, [AppSettings.bookingPerPhone]).
+ * [mapsUrl]: el enlace de Google Maps para "Cómo llegar" de esta página (null = el del negocio, [AppSettings.bookingMapsUrl];
+ * vacío = esta página no lo muestra). Ver [Bookings.perPhone] y [Bookings.mapsUrl].
  */
 @Serializable
 data class BookingConf(
@@ -39,6 +42,8 @@ data class BookingConf(
     val depositPct: Int = 20,
     val depositMin: Long = 0,
     val cancelHours: Int = 24,
+    val perPhone: Int = 0,
+    val mapsUrl: String? = null,
 ) {
     fun hiddenIds(): Set<Long> = hidden.split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
 }
@@ -191,8 +196,32 @@ object Bookings {
         days = days(c.days).sorted().joinToString(","), open = c.open.trim().take(8), close = c.close.trim().take(8),
         maxDays = c.maxDays.coerceIn(1, 90), step = c.step.coerceIn(15, 120), minHours = c.minHours.coerceIn(0, 72),
         hidden = c.hiddenIds().take(2000).joinToString(","), depositPct = c.depositPct.coerceIn(0, 100), depositMin = c.depositMin.coerceAtLeast(0),
-        cancelHours = c.cancelHours.coerceIn(0, 720),
+        cancelHours = c.cancelHours.coerceIn(0, 720), perPhone = c.perPhone.coerceIn(0, 10), mapsUrl = c.mapsUrl?.trim()?.take(300),
     )
+
+    /** "Protección" de la página de [kind]: cuántas reservas por teléfono al día (la suya o, si no tiene, la del negocio). */
+    fun perPhone(s: AppSettings, kind: String): Int = conf(s, kind).perPhone.takeIf { it > 0 } ?: s.bookingPerPhone
+
+    /** El enlace de "Cómo llegar" de la página de [kind] (el suyo o, si nunca se guardó, el del negocio; vacío = no sale). */
+    fun mapsUrl(s: AppSettings, kind: String): String = conf(s, kind).mapsUrl ?: s.bookingMapsUrl
+
+    /** Lo que se guarda en cada página desde que tiene su Protección y su Google Maps (un equipo de antes no lo conoce). */
+    private val NEW_KEYS = listOf("perPhone", "mapsUrl")
+
+    /**
+     * Un equipo de antes guarda la página sin [BookingConf.perPhone] ni [BookingConf.mapsUrl] (no los conoce): se quedan los
+     * que ya tenía guardados, para que no se borren. [old] = lo guardado; [incoming] = lo que llega. Si nada falta, llega igual.
+     */
+    fun keepNewFields(old: String, incoming: String): String {
+        val json = kotlinx.serialization.json.Json
+        val inc = runCatching { json.parseToJsonElement(incoming) as? kotlinx.serialization.json.JsonObject }.getOrNull() ?: return incoming
+        val missing = NEW_KEYS.filter { it !in inc }
+        if (missing.isEmpty() || old.isBlank()) return incoming
+        val prev = runCatching { json.parseToJsonElement(old) as? kotlinx.serialization.json.JsonObject }.getOrNull() ?: return incoming
+        val keep = missing.mapNotNull { k -> prev[k]?.let { k to it } }
+        if (keep.isEmpty()) return incoming
+        return kotlinx.serialization.json.JsonObject(inc + keep).toString()
+    }
 
     /** El nombre que sale en la página (el del negocio si no se puso otro). */
     fun pageName(s: AppSettings, kind: String) = conf(s, kind).name.ifBlank { s.businessName }
@@ -210,6 +239,18 @@ object Bookings {
     /** El módulo cuya página tiene ese enlace (o null). */
     fun kindOfSlug(s: AppSettings, slug: String): String? =
         BookingKind.all.sortedBy { it != BookingKind.WASH }.firstOrNull { moduleOn(s, it) && conf(s, it).slug.isNotBlank() && conf(s, it).slug == slug }
+
+    /**
+     * Cobros en línea → "Cambiar" en la fila de una página: el depósito de esa página (se enciende en ella) y nada más. Lo
+     * de todo ([AppSettings.payDepositPct]…) no cambia; la otra página queda guardada como se veía si todavía no lo estaba
+     * (como al guardar en Reservas en línea), así no cambia nada en ella.
+     */
+    fun depositForPage(s: AppSettings, kind: String, pct: Int, min: Long, hours: Int): AppSettings {
+        val mine = encode(conf(s, kind).copy(deposit = true, depositPct = pct, depositMin = min, cancelHours = hours))
+        val other = if (kind == BookingKind.WASH) BookingKind.SPA else BookingKind.WASH
+        val otherRaw = (if (other == BookingKind.WASH) s.bookingWash else s.bookingSpa).ifBlank { encode(conf(s, other)) }
+        return if (kind == BookingKind.WASH) s.copy(bookingWash = mine, bookingSpa = otherRaw) else s.copy(bookingSpa = mine, bookingWash = otherRaw)
+    }
 
     /** ¿La página de [kind] pide depósito? (el negocio cobra depósitos en Cobros en línea y esta página lo usa). */
     fun depositOn(s: AppSettings, kind: String) = conf(s, kind).deposit && Payments.depositOn(s)

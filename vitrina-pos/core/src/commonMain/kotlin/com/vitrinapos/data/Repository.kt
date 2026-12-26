@@ -1156,7 +1156,17 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.SaveSettings -> {
                         // Cambio de ambiente de la DGII: no con comprobantes sin enviar, y lo de antes queda en su ambiente.
                         op.values["fiscalEnv"]?.let { fiscal.beforeEnvChange(it) }
-                        op.values.forEach { (k, v) -> db.settingQueries.upsert(k, v) }; JsonNull
+                        // Las páginas de reservas guardadas desde un equipo de antes no borran su Protección ni su Google Maps.
+                        val pages = if (op.values.keys.any { it == "bookingWash" || it == "bookingSpa" }) currentSettings() else null
+                        op.values.forEach { (k, v) ->
+                            val keep = when {
+                                pages == null -> v
+                                k == "bookingWash" -> Bookings.keepNewFields(pages.bookingWash, v)
+                                k == "bookingSpa" -> Bookings.keepNewFields(pages.bookingSpa, v)
+                                else -> v
+                            }
+                            db.settingQueries.upsert(k, keep)
+                        }; JsonNull
                     }
                     is Op.SaveCategory -> JsonPrimitive(saveCategoryLocal(op))
                     is Op.DeleteCategory -> { deleteCategoryLocal(op); JsonNull }
@@ -3844,8 +3854,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (web) {
             checkWebTime(op.kind, op.startAt, minutes, now)
             val day = Time.startOfDay(op.startAt)
-            if (db.bookingQueries.ofPhone(phone, day, Time.addDays(day, 1)).executeAsOne() >= s.bookingPerPhone)
-                throw RuleException("Ya tienes ${s.bookingPerPhone} ${if (s.bookingPerPhone == 1) "reserva" else "reservas"} ese día. Si necesitas otra, escríbenos.")
+            // "Protección" de esta página: se cuentan solo las reservas de esta página (el lavadero no le quita lugar a masajes).
+            val perPhone = Bookings.perPhone(s, op.kind)
+            if (db.bookingQueries.ofPhone(phone, op.kind, day, Time.addDays(day, 1)).executeAsOne() >= perPhone)
+                throw RuleException("Ya tienes $perPhone ${if (perPhone == 1) "reserva" else "reservas"} ese día. Si necesitas otra, escríbenos.")
         } else if (op.startAt < now - 3_600_000L) throw RuleException("Esa hora ya pasó")
         val code = Bookings.newCode { db.bookingQueries.byCode(it).executeAsOneOrNull() != null }
         val total = items.sumOf { Math.round(it.price * it.qty) }

@@ -279,7 +279,7 @@ class Reservas(private val s: VitrinaServer) {
         val sw = Bookings.swatch(c.color, kind)
         return PubInfo(
             c.slug, b.name, b.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() },
-            st.businessTagline, st.address, com.vitrinapos.data.whatsappNumber(st.phone, st.whatsappCountry) ?: "", st.bookingMapsUrl,
+            st.businessTagline, st.address, com.vitrinapos.data.whatsappNumber(st.phone, st.whatsappCountry) ?: "", Bookings.mapsUrl(st, kind),
             "${Bookings.daysLabel(Bookings.days(c.days))} ${Clock.label(open)} – ${Clock.label(close)}",
             if (openToday) "Abierto · cierra ${Clock.label(close)}" else "Cerrado ahora",
             all, VehicleType.entries.map { PubVehicle(it.name, it.label) }, days, token(c.slug), c.confirm, st.currencySymbol,

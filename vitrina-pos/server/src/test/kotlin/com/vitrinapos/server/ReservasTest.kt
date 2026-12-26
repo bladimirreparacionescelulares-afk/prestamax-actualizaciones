@@ -441,4 +441,54 @@ class ReservasTest {
         assertEquals(cc.biz, server.control.bookingBusiness("centro-c-spa-2"))
         assertEquals(b.biz, server.control.bookingBusiness("centro-c-spa"))
     }
+
+    /** Protección y "Cómo llegar" de cada página: el límite por teléfono cuenta solo las reservas de esa página. */
+    @Test
+    fun proteccionYMapsPorPagina() = testApplication {
+        val c = api()
+        val s = c.business("maps@tech.com", "Bladitech", "CARWASH")
+        val repo = server.tenants.repo(s.biz)
+        repo.seedWashServices()
+        server.control.addExtraModule(s.biz, Modules.SPA, 0)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(everyDay + mapOf("modSpa" to "true", "bookingSlug" to "bladitech", "bookingPerPhone" to "2",
+            "bookingMapsUrl" to "https://maps.app.goo.gl/local-1", "spaTherapists" to "Bladimir Rodríguez:30;José Reyes:30"))).status)
+        val masaje = c.op(s, Op.SaveProduct(com.vitrinapos.data.ProductDraft(null, "Masaje relajante", "", null, null, 0, 180_000, 0.0, 0.0, "servicio",
+            true, false, null, "", isService = true, bookSpa = true), "")).body<ApiResponse>().result.jsonPrimitive.long
+        // Al actualizar (nada guardado en las páginas): las dos muestran el enlace del negocio.
+        assertEquals("https://maps.app.goo.gl/local-1", c.get("/v1/reservas/bladitech/datos").body<PubInfo>().maps)
+        assertEquals("https://maps.app.goo.gl/local-1", c.get("/v1/reservas/bladitech-spa/datos").body<PubInfo>().maps)
+
+        // Masajes en otro local, con 1 reserva por teléfono; el lavadero borra su enlace.
+        val B = com.vitrinapos.data.Bookings
+        val st = repo.currentSettings()
+        val spaConf = B.conf(st, BookingKind.SPA).copy(perPhone = 1, mapsUrl = "https://maps.app.goo.gl/spa-local-2", deposit = false, confirm = false)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("bookingSpa" to B.encode(spaConf),
+            "bookingWash" to B.encode(B.conf(st, BookingKind.WASH).copy(mapsUrl = "", deposit = false, confirm = false))))).status)
+        assertEquals("", c.get("/v1/reservas/bladitech/datos").body<PubInfo>().maps)
+        assertEquals("https://maps.app.goo.gl/spa-local-2", c.get("/v1/reservas/bladitech-spa/datos").body<PubInfo>().maps)
+
+        // El mismo teléfono: 1 en masajes (la suya) y 2 en el lavadero (la del negocio), contadas aparte.
+        val tokSpa = Reservas(server).token("bladitech-spa", System.currentTimeMillis() - 10_000)
+        val tokWash = Reservas(server).token("bladitech", System.currentTimeMillis() - 10_000)
+        val lavado = repo.bookableServices(BookingKind.WASH).first().id
+        val phone = "8095550177"
+        val spa1 = c.postJson("/v1/reservas/bladitech-spa", req(listOf(masaje), tomorrowAt(10), phone, token = tokSpa, kind = BookingKind.SPA), ip = "10.0.3.1")
+        assertEquals(HttpStatusCode.OK, spa1.status, spa1.bodyAsText())
+        val spa2 = c.postJson("/v1/reservas/bladitech-spa", req(listOf(masaje), tomorrowAt(13), phone, token = tokSpa, kind = BookingKind.SPA), ip = "10.0.3.2")
+        assertEquals(HttpStatusCode.UnprocessableEntity, spa2.status); assertTrue("Ya tienes 1 reserva ese día" in spa2.bodyAsText(), spa2.bodyAsText())
+        for ((i, h) in listOf(9, 11).withIndex()) {
+            val w = c.postJson("/v1/reservas/bladitech", req(listOf(lavado), tomorrowAt(h), phone, token = tokWash), ip = "10.0.3.${3 + i}")
+            assertEquals(HttpStatusCode.OK, w.status, w.bodyAsText())
+        }
+        val w3 = c.postJson("/v1/reservas/bladitech", req(listOf(lavado), tomorrowAt(15), phone, token = tokWash), ip = "10.0.3.9")
+        assertEquals(HttpStatusCode.UnprocessableEntity, w3.status); assertTrue("Ya tienes 2 reservas" in w3.bodyAsText(), w3.bodyAsText())
+
+        // Un equipo de antes guarda la página de masajes (sin conocer perPhone ni mapsUrl): no se borran.
+        val viejo = B.encode(B.conf(repo.currentSettings(), BookingKind.SPA).copy(name = "Bladi Spa"))
+            .replace(Regex(",\"perPhone\":\\d+"), "").replace(Regex(",\"mapsUrl\":(null|\"[^\"]*\")"), "")
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("bookingSpa" to viejo))).status)
+        val info: PubInfo = c.get("/v1/reservas/bladitech-spa/datos").body()
+        assertEquals("Bladi Spa", info.name); assertEquals("https://maps.app.goo.gl/spa-local-2", info.maps)
+        assertEquals(1, B.perPhone(repo.currentSettings(), BookingKind.SPA))
+    }
 }

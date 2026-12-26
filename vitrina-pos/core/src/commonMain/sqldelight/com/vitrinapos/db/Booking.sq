@@ -55,9 +55,9 @@ UPDATE booking SET washTicketId = ?, status = 'ARRIVED', updatedAt = ? WHERE id 
 active:
 SELECT * FROM booking WHERE kind = ? AND startAt >= ? AND startAt < ? AND status IN ('NEW', 'CONFIRMED', 'HOLD') ORDER BY startAt;
 
--- Las reservas vivas de un teléfono ese día (contra abusos).
+-- Las reservas vivas de un teléfono ese día en una página (lavadero o masajes), contra abusos.
 ofPhone:
-SELECT COUNT(*) FROM booking WHERE phone = ? AND startAt >= ? AND startAt < ? AND status IN ('NEW', 'CONFIRMED', 'HOLD');
+SELECT COUNT(*) FROM booking WHERE phone = ? AND kind = ? AND startAt >= ? AND startAt < ? AND status IN ('NEW', 'CONFIRMED', 'HOLD');
 
 -- Lo que se ve en la app: de ayer en adelante y las que se crearon hace poco.
 recent:
