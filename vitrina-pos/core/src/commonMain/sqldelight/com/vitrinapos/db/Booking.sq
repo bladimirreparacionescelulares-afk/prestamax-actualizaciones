@@ -69,3 +69,7 @@ UPDATE booking SET deposit = ?, updatedAt = ? WHERE id = ?;
 
 setPaid:
 UPDATE booking SET paid = ?, updatedAt = ? WHERE id = ?;
+
+-- Recordatorio por WhatsApp (93): ¿la cita viene de una reserva que todavía espera el depósito? (No se le dice "quedó agendada".)
+holdOfAppointment:
+SELECT count(*) FROM booking WHERE appointmentId = ? AND status = 'HOLD';

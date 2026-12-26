@@ -154,6 +154,7 @@ object RowCodec {
             "appointment", "id" to L, "clientId" to L, "clientName" to S, "phone" to S, "productId" to L, "service" to S, "packageId" to L,
             "therapist" to S, "room" to S, "startAt" to L, "minutes" to L, "status" to S, "note" to S, "useId" to L, "price" to L,
             "userName" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L, "remindedAt" to L, "tip" to L,
+            "waConfirmedAt" to L, "waChangeAt" to L,
         ),
         // Abonos a ventas a crédito.
         t(

@@ -66,8 +66,10 @@ const val PROTOCOL_VERSION = 1
  *   ([com.vitrinapos.data.HrPrivacy], como la nube). Un equipo de antes (sin [ApiRequest.level]) los recibe escondidos.
  * - 45: Dejar el cambio como saldo a favor sin internet: la venta llega con el cambio guardado (si el cliente ya no existe,
  *   la venta queda, el dinero queda en la caja y el cambio queda "por revisar"). A uno de antes no se le manda (rechazaría la venta).
+ * - 47: Masajes, recordatorio de la cita por WhatsApp automático: quitar el aviso de "quiere cambiarla" (✕ en la agenda, con
+ *   [com.vitrinapos.data.Op.SetAppointmentWa]). A uno de antes no se le manda (no conoce la operación): espera en la cola.
  */
-const val NET_LEVEL = 45
+const val NET_LEVEL = 47
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -155,6 +157,8 @@ const val NET_LEVEL_BOOKING_SPLIT = 43
 const val NET_LEVEL_HR_LOCAL = 44
 /** Desde este nivel el principal acepta el cambio que se dejó como saldo a favor sin internet. */
 const val NET_LEVEL_CHANGE_OFFLINE = 45
+/** Desde este nivel el principal anota lo de los recordatorios de las citas por WhatsApp (quitar el aviso de "quiere cambiarla"). */
+const val NET_LEVEL_SPA_WA = 47
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

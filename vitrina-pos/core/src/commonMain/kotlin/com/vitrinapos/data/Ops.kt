@@ -357,6 +357,20 @@ sealed class Op {
     @Serializable @SerialName("appointmentReminded")
     data class MarkReminded(val id: Long) : Op()
 
+    /**
+     * Recordatorio de la cita por WhatsApp automático (93): lo que respondió el cliente con los botones. CONFIRM ("Sí, confirmo":
+     * la cita queda Confirmada) y CHANGE ("Necesito cambiarla": el aviso amarillo de la agenda) los anota solo la nube al recibir
+     * la respuesta, con [at] la hora en que respondió. CLEAR: el negocio quita el aviso (✕) desde cualquier equipo.
+     */
+    @Serializable @SerialName("appointmentWa")
+    data class SetAppointmentWa(val id: Long, val kind: String, val at: Long = 0) : Op() {
+        companion object {
+            const val CONFIRM = "CONFIRM"
+            const val CHANGE = "CHANGE"
+            const val CLEAR = "CLEAR"
+        }
+    }
+
     /** Anula el uso de una sesión: la sesión vuelve al paquete. */
     @Serializable @SerialName("sessionUseVoid")
     data class VoidSessionUse(val id: Long, val reason: String, val user: String = "") : Op()

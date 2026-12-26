@@ -237,7 +237,40 @@ class ControlStore(
         q("SELECT plantilla, estado FROM whatsapp_envio WHERE negocio_id = ? ORDER BY id DESC LIMIT ?", business, limit) { it.getString(1) to it.getString(2) }
 
     /** Se guardan unos 13 meses. */
-    fun waPurge(before: Timestamp) { uOwn("DELETE FROM whatsapp_envio WHERE creado < ?", before) }
+    fun waPurge(before: Timestamp) {
+        uOwn("DELETE FROM whatsapp_envio WHERE creado < ?", before)
+        uOwn("DELETE FROM whatsapp_cita WHERE creado < ?", before)
+    }
+
+    // ---------- Recordatorios de las citas de masajes por WhatsApp (V27) ----------
+
+    /**
+     * Aparta el recordatorio [kind] de la cita [cita] para su hora [start] (antes de mandarlo). Devuelve el id de la fila, o
+     * null si ya estaba apartado (ya salió, está en la fila o no se pudo): así nunca sale dos veces.
+     */
+    fun waApptClaim(business: Long, cita: Long, kind: String, start: Long): Long? =
+        q("INSERT INTO whatsapp_cita(negocio_id, cita_id, tipo, inicio) VALUES (?, ?, ?, ?) ON CONFLICT (negocio_id, cita_id, tipo, inicio) DO NOTHING RETURNING id",
+            business, cita, kind.take(20), start) { it.getLong(1) }.firstOrNull()
+
+    /** Cómo le fue al recordatorio apartado: enviado (con su wamid), fila o error (con su detalle). */
+    fun waApptSet(id: Long, status: String, wamid: String? = null, detail: String = "") {
+        uOwn("UPDATE whatsapp_cita SET estado = ?, wamid = COALESCE(?, wamid), detalle = ? WHERE id = ?", status.take(20), wamid?.take(200), detail.take(300), id)
+    }
+
+    /** La cita a la que pertenece un recordatorio que mandó la nube (para las respuestas con los botones). */
+    fun waApptByWamid(business: Long, wamid: String): Long? =
+        q("SELECT cita_id FROM whatsapp_cita WHERE wamid = ? AND negocio_id = ?", wamid, business) { it.getLong(1) }.firstOrNull()
+
+    data class WaApptRow(val cita: Long, val kind: String, val status: String, val at: Long)
+
+    /**
+     * Los recordatorios de las citas que empiezan entre [from] y [to]: el tipo, cómo van (en Meta: sent, delivered, read,
+     * failed; o el estado de la fila: pendiente, fila, error) y cuándo salieron.
+     */
+    fun waApptSends(business: Long, from: Long, to: Long): List<WaApptRow> =
+        q("SELECT c.cita_id, c.tipo, CASE WHEN c.estado = 'enviado' THEN COALESCE(e.estado, 'sent') ELSE c.estado END, c.creado FROM whatsapp_cita c " +
+            "LEFT JOIN whatsapp_envio e ON e.wamid = c.wamid AND e.negocio_id = c.negocio_id WHERE c.negocio_id = ? AND c.inicio >= ? AND c.inicio < ? ORDER BY c.id",
+            business, from, to) { WaApptRow(it.getLong(1), it.getString(2), it.getString(3), it.getTimestamp(4).time) }
 
     // ---------- Planes ----------
 
@@ -767,7 +800,7 @@ class ControlStore(
         q("SELECT accion, detalle, creado FROM admin_actividad ORDER BY id DESC LIMIT ?", limit) { Triple(it.getString(1), it.getString(2), it.getTimestamp(3).time) }
 
     companion object {
-        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql", 15 to "V15__version_minima.sql", 16 to "V16__renovacion_automatica.sql", 17 to "V17__catalogo_vitrina.sql", 18 to "V18__modulos_nuevos.sql", 19 to "V19__clientes_pedidos.sql", 20 to "V20__tienda_fase3.sql", 21 to "V21__temporadas.sql", 22 to "V22__catalogo_estadisticas.sql", 23 to "V23__whatsapp.sql", 24 to "V24__avisos_push.sql", 25 to "V25__reservas_por_modulo.sql", 26 to "V26__correo_pendiente.sql")
+        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql", 15 to "V15__version_minima.sql", 16 to "V16__renovacion_automatica.sql", 17 to "V17__catalogo_vitrina.sql", 18 to "V18__modulos_nuevos.sql", 19 to "V19__clientes_pedidos.sql", 20 to "V20__tienda_fase3.sql", 21 to "V21__temporadas.sql", 22 to "V22__catalogo_estadisticas.sql", 23 to "V23__whatsapp.sql", 24 to "V24__avisos_push.sql", 25 to "V25__reservas_por_modulo.sql", 26 to "V26__correo_pendiente.sql", 27 to "V27__whatsapp_citas.sql")
         /** Cuánto se guardan en memoria el equipo, el plan y la suscripción (2.7d). */
         const val CACHE_MS = 30_000L
     }

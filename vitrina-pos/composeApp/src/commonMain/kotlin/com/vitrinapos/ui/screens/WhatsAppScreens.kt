@@ -85,10 +85,10 @@ object WhatsAppPreview {
     fun reset() { status = null; cloud = false }
 }
 
-/** Lo que se sabe sin la nube (lo público que bajó a este equipo). */
-private fun statusOf(p: WhatsAppAuto.Public) = WaStatus(
+/** Lo que se sabe sin la nube (lo público que bajó a este equipo). Las plantillas de Masajes, solo con el módulo. */
+private fun statusOf(p: WhatsAppAuto.Public, modSpa: Boolean) = WaStatus(
     on = p.on, number = p.number, name = p.name, check = p.check, rate = p.rate, cost = WhatsAppAuto.cost(0, p.rate),
-    templates = WhatsAppAuto.Tpl.entries.map { t -> WaTemplateInfo(t.key, t.title, t.preview, p.tpl(t).on, p.tpl(t).status) },
+    templates = WhatsAppAuto.Tpl.entries.filter { WhatsAppAuto.shown(it, modSpa) }.map { t -> WaTemplateInfo(t.key, t.title, t.preview, p.tpl(t).on, p.tpl(t).status) },
 )
 
 private object WaColors {
@@ -117,7 +117,8 @@ fun WhatsAppSettingsScreen() {
     val cloud = app.graph.cloud
     val inCloud = cloud != null || WhatsAppPreview.cloud
     val pub by app.repo.waConf.collectAsState()
-    var st by remember { mutableStateOf(WhatsAppPreview.status ?: statusOf(pub)) }
+    val modSpa = app.settings.modSpa
+    var st by remember { mutableStateOf(WhatsAppPreview.status ?: statusOf(pub, modSpa)) }
     var phoneId by remember { mutableStateOf(st.phoneNumberId) }
     var wabaId by remember { mutableStateOf(st.wabaId) }
     var token by remember { mutableStateOf("") }

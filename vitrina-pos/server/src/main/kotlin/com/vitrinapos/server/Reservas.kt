@@ -315,6 +315,8 @@ class Reservas(private val s: VitrinaServer) {
         val id = result.toString().trim('"').toLong()
         val bk = b.repo.bookingById(id) ?: throw ApiError(HttpStatusCode.InternalServerError, "No se pudo reservar")
         if (provider != null && bk.deposit > 0) startDeposit(b, bk, provider, if (provider == Payments.PAYPAL || Payments.depositProvider(b.settings) == null) usdOf(b, bk.deposit) else 0)
+        // Masajes: "Cita agendada" por WhatsApp automático (si está encendido y el cliente aceptó avisos), de fondo.
+        bk.appointmentId?.let { appt -> s.background.run("cita-agendada") { s.tenants.use(b.id) { r -> runCatching { s.citas.booked(b.id, r, appt, "Página de reservas") } } } }
         return view(b, b.repo.bookingById(id)!!)
     }
 

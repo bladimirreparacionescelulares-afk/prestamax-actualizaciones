@@ -160,6 +160,8 @@ fun AgendaScreen() {
                 therapists.forEach { t -> com.vitrinapos.ui.components.FlatFilterChip(selected = who == t, onClick = { who = if (who == t) null else t }, label = { Text(t) }, shape = RoundedCornerShape(10.dp)) }
             }
         }
+        // Recordatorio por WhatsApp: los clientes que pidieron cambiar su cita (AgendaWhatsApp.kt).
+        WaChangeNotice()
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val desk = maxWidth > 900.dp
             val side = maxWidth > 1180.dp
@@ -219,7 +221,7 @@ private fun offRanges(t: Therapist): List<Pair<Int, Int>> = listOfNotNull(
 
 @Composable
 private fun AppointmentCard(a: Appointment, onClick: () -> Unit) {
-    val (fg, bg) = apptColors(a.status)
+    val (fg, bg) = apptColorsOf(a)
     AppCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.width(62.dp)) {
@@ -229,12 +231,15 @@ private fun AppointmentCard(a: Appointment, onClick: () -> Unit) {
             Box(Modifier.width(3.dp).height(50.dp).background(fg, RoundedCornerShape(2.dp)))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(a.clientName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(a.clientName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    ApptWaIcon(a)
+                }
                 Text(listOf(a.service, a.therapist, a.room).filter { it.isNotBlank() }.joinToString(" · "),
                     fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 2)
                 if (a.packageId != null) Text("Con paquete", fontSize = 12.sp, color = apptColors(AppointmentStatus.IN_ROOM).first, fontWeight = FontWeight.SemiBold)
             }
-            Pill(AppointmentStatus.label(a.status), fg, bg)
+            Pill(apptLabelOf(a), fg, bg)
         }
     }
 }
@@ -295,7 +300,7 @@ private fun AgendaGrid(
                     val col = colOf(a).coerceIn(0, cols.size - 1)
                     val t = Time.local(a.startAt)
                     val top = (t.hour - first) + t.minute / 60f
-                    val (fg, bg) = apptColors(a.status)
+                    val (fg, bg) = apptColorsOf(a)
                     var drag by remember(a.id, a.startAt, a.therapist) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
                     val movable = a.status != AppointmentStatus.DONE
                     Column(
@@ -319,9 +324,13 @@ private fun AgendaGrid(
                             )
                             .clickable { onOpen(a) }.padding(8.dp),
                     ) {
-                        Text("${Time.time(a.startAt)} · ${a.clientName}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${Time.time(a.startAt)} · ${a.clientName}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false))
+                            ApptWaIcon(a)
+                        }
                         Text(listOf(a.service, a.room).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(AppointmentStatus.label(a.status) + if (a.packageId != null) " · con paquete" else "", fontSize = 11.sp, color = AppTheme.extra.muted, maxLines = 1)
+                        Text(apptLabelOf(a) + if (a.packageId != null) " · con paquete" else "", fontSize = 11.sp, color = AppTheme.extra.muted, maxLines = 1)
                     }
                 }
             }
@@ -563,7 +572,7 @@ fun AppointmentDetailScreen(id: Long) {
             if (a != null && a!!.status != AppointmentStatus.DONE) TextButton(onClick = { app.open(Screen.AppointmentForm(id)) }) { Text("Cambiar") }
         }
         val x = a ?: return@Column
-        val (fg, bg) = apptColors(x.status)
+        val (fg, bg) = apptColorsOf(x)
         Column(
             Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -574,7 +583,7 @@ fun AppointmentDetailScreen(id: Long) {
                         Text("${Time.time(x.startAt)} a ${Time.time(x.end())}", fontWeight = FontWeight.Bold, fontSize = 20.sp)
                         Text("${x.minutes} min", fontSize = 13.sp, color = AppTheme.extra.muted)
                     }
-                    Pill(AppointmentStatus.label(x.status), fg, bg)
+                    Pill(apptLabelOf(x), fg, bg)
                 }
                 Spacer(Modifier.height(8.dp)); Divider(); Spacer(Modifier.height(8.dp))
                 Text(x.clientName, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = if (x.clientId != null) Modifier.clickable { app.open(Screen.ClientDetail(x.clientId!!)) } else Modifier)
@@ -582,6 +591,7 @@ fun AppointmentDetailScreen(id: Long) {
                 Text(x.service + if (x.packageId != null) " · con paquete" else "", fontSize = 14.sp)
                 Text(listOf(x.therapist, x.room).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Sin terapeuta ni cabina" }, fontSize = 13.sp, color = AppTheme.extra.muted)
                 if (x.note.isNotBlank()) Text("Nota: ${x.note}", fontSize = 13.sp)
+                ApptWaLine(x)
             }
             client?.healthNotes?.takeIf { it.isNotBlank() }?.let {
                 AppCard(color = AppTheme.extra.warnSoft) { Text("⚠ Antes de empezar: $it", fontSize = 13.sp, color = AppTheme.extra.warn) }

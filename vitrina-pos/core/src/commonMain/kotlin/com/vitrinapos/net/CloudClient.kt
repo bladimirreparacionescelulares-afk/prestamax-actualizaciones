@@ -801,6 +801,9 @@ class CloudClient(
     suspend fun waRemind(ids: List<Long>): WaRemindReply =
         json.decodeFromString(WaRemindReply.serializer(), send("POST", "/v1/whatsapp/recordar", json.encodeToString(WaRemindReq.serializer(), WaRemindReq(ids)), timeoutMs = 60_000))
 
+    /** Masajes (93): cómo van los recordatorios por WhatsApp de las citas que empiezan entre [from] y [to] (enviado, leído…). */
+    suspend fun waAppts(from: Long, to: Long): WaApptReply = get("/v1/whatsapp/citas?desde=$from&hasta=$to", WaApptReply.serializer(), watch = false, timeoutMs = 20_000)
+
     /** Mejoras de fiados (90): responder un mensaje de un cliente por WhatsApp automático (dentro de las 24 horas). */
     suspend fun waReply(msgId: Long, text: String): Message =
         json.decodeFromString(Message.serializer(), send("POST", "/v1/whatsapp/responder", json.encodeToString(WaReplyReq.serializer(), WaReplyReq(msgId, text)), timeoutMs = 40_000))

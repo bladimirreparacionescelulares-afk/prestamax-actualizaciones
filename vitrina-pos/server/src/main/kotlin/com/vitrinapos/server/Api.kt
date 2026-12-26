@@ -213,6 +213,8 @@ class VitrinaServer(
     val fiados by lazy { FiadoCloud(this) }
     /** WhatsApp automático (Meta WhatsApp Cloud API): los avisos por el número de WhatsApp Business de cada negocio. */
     val whatsapp by lazy { WhatsAppCloud(this) }
+    /** Masajes: el recordatorio de la cita por WhatsApp automático y las respuestas con sus botones. */
+    val citas by lazy { CitasWhatsApp(this) }
 
     /** Catálogo Vitrina: códigos de barras compartidos (Escanear y crear). */
     val catalog by lazy { CatalogoVitrina(this) }
@@ -831,6 +833,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             fiadoApi(s.fiados) { reservas.baseUrl(it.request.host()) }
             // WhatsApp automático: la pantalla de Configuración, "Recordar" y el webhook de Meta de cada negocio.
             whatsappApi(s) { s.settingsManager(it) }
+            // Masajes: cómo van los recordatorios de las citas por WhatsApp (la lista "Mañana").
+            citasWhatsappApi(s)
             catalogoApi(s)
             catalogoEnLineaApi(s.catalogo)
             // Temporadas (diseños de fechas especiales): público y liviano, lo piden la app y Vitrina Pedidos.
@@ -1168,6 +1172,14 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 // Taller: al quedar lista la orden, "Equipo listo" por WhatsApp automático (si el cliente aceptó), también de fondo.
                 if (op is Op.SetRepairStatus && !repeated && prevRepairStatus != null && s.whatsapp.becameReady(repo, prevRepairStatus, op.status))
                     s.background.run("equipo-listo") { s.tenants.use(biz) { r -> runCatching { s.whatsapp.repairReady(biz, r, op.id, who) }.onFailure { log.warn("WhatsApp: no salió el aviso de la orden {}", op.id, it) } } }
+                // Masajes: "Cita agendada" por WhatsApp automático (si está encendido), de fondo, al agendar desde un equipo.
+                val newAppt = if (repeated) null else when {
+                    op is Op.SaveAppointment && op.id == null -> (result as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull()
+                    op is Op.CreateBooking && op.kind == com.vitrinapos.data.BookingKind.SPA ->
+                        (result as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull()?.let { repo.db.bookingQueries.byId(it).executeAsOneOrNull()?.appointmentId }
+                    else -> null
+                }
+                if (newAppt != null) s.background.run("cita-agendada") { s.tenants.use(biz) { r -> runCatching { s.citas.booked(biz, r, newAppt, who) }.onFailure { log.warn("WhatsApp: no salió \"Cita agendada\" {}", newAppt, it) } } }
                 // Vitrina Pedidos: el aviso al celular del cliente si su pedido cambió (se manda en otro hilo; nunca detiene la operación).
                 if (!repeated) s.tienda.avisos.after(biz, repo, shopBefore)
                 // Un usuario eliminado ya no tiene acceso con su correo ni sus celulares.

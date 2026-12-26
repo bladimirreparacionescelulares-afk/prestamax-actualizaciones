@@ -392,6 +392,7 @@ class SyncClient(
         if (com.vitrinapos.data.Promotions.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_PROMOS) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Promotions.oldPrincipalText(principalName))
         if (com.vitrinapos.data.SuperReports.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_NO_REORDER) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.SuperReports.oldPrincipalText(principalName))
         if (com.vitrinapos.data.RepairsTogether.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_REPAIRS_TOGETHER) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.RepairsTogether.oldPrincipalText(principalName))
+        if (com.vitrinapos.data.ApptReminders.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SPA_WA) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.ApptReminders.oldPrincipalText(principalName))
         val resp = try {
             call(ApiRequest("op", opId = opId, op = forPrincipal(op), user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
         } catch (e: HttpStatusException) {
@@ -584,6 +585,8 @@ class SyncClient(
             if (com.vitrinapos.data.OfflineQueue.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_OFFLINE_MORE) throw KeepInQueue(com.vitrinapos.data.OfflineQueue.oldPrincipalText(principalName))
             // El cambio que se dejó como saldo a favor sin internet espera a que actualicen el principal (uno viejo rechazaría la venta).
             if (com.vitrinapos.data.OfflineQueue.needsChangePrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_CHANGE_OFFLINE) throw KeepInQueue(com.vitrinapos.data.OfflineQueue.oldChangePrincipalText(principalName))
+            // Quitar el aviso de "quiere cambiarla" (recordatorio por WhatsApp) espera a que actualicen el principal (uno viejo no lo entiende).
+            if (com.vitrinapos.data.ApptReminders.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SPA_WA) throw KeepInQueue(com.vitrinapos.data.ApptReminders.oldPrincipalText(principalName))
             val resp = try {
                 call(ApiRequest("op", opId = opId, op = forPrincipal(op), user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
             } catch (e: HttpStatusException) {

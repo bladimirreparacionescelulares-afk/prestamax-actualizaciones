@@ -139,9 +139,11 @@ class WhatsAppCloud(private val s: VitrinaServer) {
 
     /**
      * Manda una plantilla a [phone] (como lo escribió el negocio). Queda en whatsapp_envio. Con "la clave no sirve", el negocio
-     * queda en "Revisar la conexión" (no se manda nada más hasta que la cambie).
+     * queda en "Revisar la conexión" (no se manda nada más hasta que la cambie). [payloads]: lo que lleva cada botón de respuesta
+     * rápida (vuelve al webhook cuando el cliente lo toca; ver [CitasWhatsApp]).
      */
-    fun sendTemplate(biz: Long, repo: Repository, name: String, lang: String, phone: String, params: List<String>, key: String, fiadoId: Long?, who: String): Sent {
+    fun sendTemplate(biz: Long, repo: Repository, name: String, lang: String, phone: String, params: List<String>, key: String, fiadoId: Long?, who: String,
+                     payloads: List<String> = emptyList()): Sent {
         val c = creds(repo) ?: return Sent(Result.REJECTED, detail = "WhatsApp automático no está conectado")
         val to = whatsappNumber(phone, repo.currentSettings().whatsappCountry) ?: return Sent(Result.NO_WHATSAPP, detail = "No tiene teléfono")
         val body = buildJsonObject {
@@ -149,10 +151,16 @@ class WhatsAppCloud(private val s: VitrinaServer) {
             putJsonObject("template") {
                 put("name", name)
                 putJsonObject("language") { put("code", lang) }
-                if (params.isNotEmpty()) putJsonArray("components") {
-                    addJsonObject {
+                if (params.isNotEmpty() || payloads.isNotEmpty()) putJsonArray("components") {
+                    if (params.isNotEmpty()) addJsonObject {
                         put("type", "body")
                         putJsonArray("parameters") { params.forEach { p -> addJsonObject { put("type", "text"); put("text", WhatsAppAuto.param(p)) } } }
+                    }
+                    payloads.forEachIndexed { i, p ->
+                        addJsonObject {
+                            put("type", "button"); put("sub_type", "quick_reply"); put("index", i.toString())
+                            putJsonArray("parameters") { addJsonObject { put("type", "payload"); put("payload", p.take(200)) } }
+                        }
                     }
                 }
             }
@@ -202,10 +210,12 @@ class WhatsAppCloud(private val s: VitrinaServer) {
         val c = creds(repo)
         val month = runCatching { s.control.waCount(biz, monthStart()) }.getOrDefault(0)
         val taller = repo.currentSettings().modTaller
+        val spa = repo.currentSettings().modSpa
         return WaStatus(
             p.on && c != null, p.number, p.name, p.check, c?.phoneNumberId.orEmpty(), c?.wabaId.orEmpty(), c?.token?.isNotBlank() == true,
             c?.appSecret?.isNotBlank() == true, webhookUrl(biz), c?.verifyToken.orEmpty(), month, WhatsAppAuto.cost(month, p.rate), p.rate,
-            Tpl.entries.map { t ->
+            // Las de Masajes (93), solo con el módulo encendido.
+            Tpl.entries.filter { WhatsAppAuto.shown(it, spa) }.map { t ->
                 WaTemplateInfo(t.key, t.title, t.preview, p.tpl(t).on, p.tpl(t).status,
                     if (t == Tpl.REPAIR_READY && !taller) "Para el Taller (enciéndelo en Módulos)" else "")
             },
@@ -275,20 +285,27 @@ class WhatsAppCloud(private val s: VitrinaServer) {
 
     /**
      * "Crear las plantillas en Meta": cada plantilla (UTILIDAD, español) con su ejemplo. Las que ya existen se dejan. Después se
-     * revisa cómo quedó cada una. Las de los fiados quedan encendidas; la del taller, si el negocio tiene el Taller.
+     * revisa cómo quedó cada una. Las de los fiados quedan encendidas; la del taller, si el negocio tiene el Taller. Las de
+     * Masajes (93), solo si el negocio tiene el módulo (con sus botones de respuesta rápida).
      */
     fun createTemplates(biz: Long, repo: Repository, who: String): WaStatus {
         val c = creds(repo) ?: throw ApiError(HttpStatusCode.Conflict, "Primero conecta tu número de WhatsApp Business")
         val taller = repo.currentSettings().modTaller
+        val spa = repo.currentSettings().modSpa
         var p = repo.waConfNow()
         for (t in Tpl.entries) {
             if (p.tpl(t).status in setOf(WhatsAppAuto.APPROVED, WhatsAppAuto.PENDING)) continue
+            if (t.spa && !spa) continue
             val body = buildJsonObject {
                 put("name", t.metaName); put("language", WhatsAppAuto.LANG); put("category", "UTILITY")
                 putJsonArray("components") {
                     addJsonObject {
                         put("type", "BODY"); put("text", t.body)
                         putJsonObject("example") { put("body_text", JsonArray(listOf(JsonArray(t.example.map { kotlinx.serialization.json.JsonPrimitive(it) })))) }
+                    }
+                    if (t.buttons.isNotEmpty()) addJsonObject {
+                        put("type", "BUTTONS")
+                        putJsonArray("buttons") { t.buttons.forEach { b -> addJsonObject { put("type", "QUICK_REPLY"); put("text", b) } } }
                     }
                 }
             }.toString()
@@ -377,7 +394,9 @@ class WhatsAppCloud(private val s: VitrinaServer) {
 
     /** Un mensaje que no salió porque Meta estaba ocupado (429 o 5xx): se vuelve a probar con esperas cada vez más largas. */
     @Serializable
-    data class Retry(val tpl: String, val fiadoId: Long, val params: List<String> = emptyList(), val who: String, val tries: Int = 0, val next: Long, val first: Long)
+    data class Retry(val tpl: String, val fiadoId: Long, val params: List<String> = emptyList(), val who: String, val tries: Int = 0, val next: Long, val first: Long,
+                     /** Masajes (93): el recordatorio de una cita (su id, el tipo y la fila apartada en la base central); 0 si es de un fiado. */
+                     val citaId: Long = 0, val citaKind: String = "", val citaRow: Long = 0)
 
     /** La hora (las pruebas la cambian). */
     var clock: () -> Long = { System.currentTimeMillis() }
@@ -397,9 +416,9 @@ class WhatsAppCloud(private val s: VitrinaServer) {
 
     fun enqueue(biz: Long, repo: Repository, r: Retry) = synchronized(retryLock) {
         val list = queue(repo)
-        if (list.any { it.tpl == r.tpl && it.fiadoId == r.fiadoId && it.params == r.params }) return@synchronized
+        if (list.any { it.tpl == r.tpl && it.fiadoId == r.fiadoId && it.params == r.params && it.citaId == r.citaId && it.citaKind == r.citaKind }) return@synchronized
         saveQueue(biz, repo, list + r)
-        log.info("WhatsApp: Meta ocupado, {} del fiado {} queda en la fila", r.tpl, r.fiadoId)
+        log.info("WhatsApp: Meta ocupado, {} del fiado {} (cita {}) queda en la fila", r.tpl, r.fiadoId, r.citaId)
     }
 
     /** Lo que hay en la fila de un negocio (pantallas y pruebas). */
@@ -426,6 +445,19 @@ class WhatsAppCloud(private val s: VitrinaServer) {
         val keep = mutableListOf<Retry>()
         for (r in list) {
             if (r.next > now) { keep += r; continue }
+            // Masajes (93): el recordatorio de una cita se arma de nuevo (si mientras tanto se canceló o pasó, ya no sale).
+            if (r.citaId > 0) {
+                when (s.citas.retry(biz, repo, r, now)) {
+                    Result.SENT -> sent++
+                    Result.RETRY -> {
+                        val tries = r.tries + 1
+                        if (tries < BACKOFF_MIN.size) keep += r.copy(tries = tries, next = now + BACKOFF_MIN[tries] * 60_000L)
+                        else runCatching { s.control.waApptSet(r.citaRow, "error", detail = "Meta siguió ocupado") }
+                    }
+                    else -> {}
+                }
+                continue
+            }
             val f = repo.db.fiadoQueries.byId(r.fiadoId).executeAsOneOrNull() ?: continue
             val t = Tpl.of(r.tpl) ?: continue
             val res: Sent? = if (t == Tpl.RECEIPT) {
@@ -454,6 +486,18 @@ class WhatsAppCloud(private val s: VitrinaServer) {
     }
 
     // ---------- Responder a un cliente (90) ----------
+
+    /**
+     * Texto libre a un cliente que acaba de escribir (dentro de las 24 horas de su mensaje no hace falta plantilla). Devuelve si
+     * Meta lo aceptó. Masajes (93): la respuesta a los botones del recordatorio de la cita.
+     */
+    fun sendText(c: Creds, to: String, text: String): Boolean {
+        val body = buildJsonObject {
+            put("messaging_product", "whatsapp"); put("to", to.filter(Char::isDigit)); put("type", "text")
+            putJsonObject("text") { put("body", text.take(1_000)) }
+        }.toString()
+        return call(c, "POST", "/${c.phoneNumberId}/messages", body).first in 200..299
+    }
 
     /** Responde con texto libre a un mensaje de un cliente (Meta solo lo deja dentro de las 24 horas de su último mensaje). */
     fun reply(biz: Long, repo: Repository, msgId: Long, text: String, who: String): String {
@@ -586,6 +630,8 @@ class WhatsAppCloud(private val s: VitrinaServer) {
      */
     private fun inbound(biz: Long, repo: Repository, c: Creds, m: JsonObject, country: String) {
         val from = m["from"]?.jsonPrimitive?.contentOrNull ?: return
+        // Masajes (93): "Sí, confirmo" o "Necesito cambiarla" del recordatorio de una cita.
+        if (m["type"]?.jsonPrimitive?.contentOrNull == "button" && s.citas.onButton(biz, repo, c, m, from, country)) return
         val text = when (m["type"]?.jsonPrimitive?.contentOrNull) {
             "text" -> m["text"]?.jsonObject?.get("body")?.jsonPrimitive?.contentOrNull
             "button" -> m["button"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull

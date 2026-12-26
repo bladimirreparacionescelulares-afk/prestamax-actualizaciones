@@ -92,6 +92,8 @@ fun main() {
         runCatching { server.memberAuto.resolveAll() }.onFailure { log.error("Falló la revisión de cobros de membresías", it) }
         // WhatsApp automático (90): los recibos y "Recordar" que no salieron porque Meta estaba ocupado.
         runCatching { server.whatsapp.runRetries() }.onFailure { log.error("Falló la fila de WhatsApp automático", it) }
+        // Masajes: los recordatorios de las citas por WhatsApp automático (un día antes, el mismo día y al agendar).
+        runCatching { server.citas.runAll() }.onFailure { log.error("Falló la revisión de los recordatorios de citas", it) }
     }, 1, 15, TimeUnit.MINUTES)
 
     val port = env("PORT")?.toIntOrNull() ?: 8080

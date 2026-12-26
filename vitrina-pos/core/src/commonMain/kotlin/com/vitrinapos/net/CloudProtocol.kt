@@ -91,6 +91,12 @@ import kotlinx.serialization.Serializable
 /** Responder a un mensaje de un cliente por WhatsApp automático (90; solo dentro de las 24 horas de su último mensaje). */
 @Serializable data class WaReplyReq(val msgId: Long, val text: String)
 @Serializable data class WaRemindReply(val results: List<WaRemindResult>)
+/**
+ * Masajes (93): un recordatorio de una cita por WhatsApp automático. [kind]: antes, dia o agendada; [status]: cómo va en Meta
+ * (sent, delivered, read, failed) o en la nube (pendiente, fila, error); [at]: cuándo salió.
+ */
+@Serializable data class WaApptSend(val id: Long, val kind: String, val status: String, val at: Long)
+@Serializable data class WaApptReply(val sends: List<WaApptSend>)
 /** Pedido de un enlace de pago. [target]: RECEIVABLE, QUOTE o SALE (ver Payments). [detail]: renglones "nombre|monto". */
 @Serializable data class PayLinkReq(
     val target: String, val clientId: Long? = null, val quoteId: Long? = null, val clientName: String, val phone: String,

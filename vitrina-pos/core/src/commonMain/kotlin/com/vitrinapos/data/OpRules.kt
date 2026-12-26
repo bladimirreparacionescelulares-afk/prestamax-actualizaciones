@@ -70,7 +70,7 @@ object OpRules {
         is Op.GiveClientCredit, is Op.CashOutClientCredit, is Op.RemoveClientCredit -> listOf(Permission.CLIENT_CREDIT)
         // Puntos para clientes (74): el ajuste a mano, quien maneja el saldo a favor (lo mismo que dar o quitar saldo).
         is Op.AdjustPoints -> listOf(Permission.CLIENT_CREDIT)
-        is Op.UseSession, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded -> listOf(Permission.SELL)
+        is Op.UseSession, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded, is Op.SetAppointmentWa -> listOf(Permission.SELL)
         is Op.VoidSessionUse -> listOf(Permission.VOID_SALES)
         is Op.CreateGiftBatch, is Op.UpdateGiftBatch -> listOf(Permission.CATALOG_EDIT, Permission.SETTINGS)
         is Op.RedeemGiftCard, is Op.SetMembership -> listOf(Permission.SELL)
@@ -180,7 +180,9 @@ object OpRules {
         // Fiados de equipos (88): el comprobante de transferencia lo sube el cliente en su página (lo anota la nube).
         op is Op.SaveFiadoProof ||
         // Mejoras (90): los mensajes que mandan los clientes por WhatsApp los anota la nube al recibirlos.
-        op is Op.SaveClientMsg
+        op is Op.SaveClientMsg ||
+        // Masajes (93): lo que respondió el cliente al recordatorio por WhatsApp lo anota la nube (un equipo solo quita el aviso).
+        (op is Op.SetAppointmentWa && op.kind != Op.SetAppointmentWa.CLEAR)
 
     fun can(user: AppUser, p: Permission) = p in Permissions.effective(user.role, user.permissions)
 

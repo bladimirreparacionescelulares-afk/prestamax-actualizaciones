@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.sp
 import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.Screen
+import androidx.compose.ui.platform.testTag
+import androidx.compose.runtime.collectAsState
 import com.vitrinapos.data.AppSettings
 import com.vitrinapos.data.BookingConf
 import com.vitrinapos.data.BookingKind
@@ -371,6 +373,23 @@ private fun BookingSettings(app: AppState, s: AppSettings, kind: String, state: 
     )
 
     services?.invoke()
+
+    // Masajes: los recordatorios de las citas por WhatsApp (su pantalla: CitasWhatsAppScreens.kt).
+    if (kind == BookingKind.SPA) {
+        val wa by app.repo.waConf.collectAsState()
+        val rc by app.repo.apptRemindConf.collectAsState()
+        AppCard(Modifier.fillMaxWidth().testTag("recordatorios-citas"), onClick = { app.open(Screen.AgendaReminders) }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Recordatorios de citas", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(if (!wa.on) "A mano por WhatsApp · conecta el WhatsApp automático para que salgan solos"
+                        else if (rc.on) "Por WhatsApp solo · un día antes y el mismo día; el cliente confirma con un botón" else "Por WhatsApp solo · apagado",
+                        fontSize = 13.sp, color = ex.muted)
+                }
+                Text("Abrir", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            }
+        }
+    }
 
     AppCard(Modifier.fillMaxWidth()) {
         Text("Horario ${kindOf(kind)}", fontWeight = FontWeight.Bold, fontSize = 17.sp)

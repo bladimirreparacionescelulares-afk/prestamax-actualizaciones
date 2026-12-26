@@ -38,9 +38,11 @@ object WhatsAppAuto {
     /**
      * Las plantillas que usamos (categoría UTILIDAD: avisos de una cuenta, nunca promociones). Meta no deja que una plantilla
      * empiece o termine con una variable ni que dos variables vayan pegadas; cada {{n}} lleva un ejemplo para la revisión.
-     * [preview]: el mismo texto con nombres fáciles ({nombre}, {monto}…) para la pantalla.
+     * [preview]: el mismo texto con nombres fáciles ({nombre}, {monto}…) para la pantalla. [buttons]: los botones de respuesta
+     * rápida (lo que tocan vuelve al webhook).
      */
-    enum class Tpl(val key: String, val title: String, val metaName: String, val body: String, val example: List<String>, val preview: String) {
+    enum class Tpl(val key: String, val title: String, val metaName: String, val body: String, val example: List<String>, val preview: String,
+                   val buttons: List<String> = emptyList()) {
         REMINDER(
             "recordatorio", "Recordatorio de cuota", "vitrina_recordatorio_cuota",
             "Hola {{1}}, te recordamos que tu cuota de {{2}} del {{3}} vence {{4}}. Para ver tus cuotas o pagar: {{5}}. " +
@@ -74,13 +76,34 @@ object WhatsAppAuto {
                 "comprobantes por aprobar {{7}}. Los detalles están en Vitrina.",
             listOf("Bladi Tech", "martes 24 dic", "3 por RD\$4,617", "2 por RD\$11,600", "RD\$6,250 en 5 cobros", "1", "0"),
             "\"Vencen hoy {n} · Atrasados {n} · Cobrado ayer {monto}…\"",
+        ),
+        /** Masajes (93): el recordatorio de la cita (un día antes y el mismo día), con sus dos botones (ver [ApptReminders]). */
+        APPT_REMINDER(
+            "cita", "Recordatorio de cita", "vitrina_recordatorio_cita",
+            "Hola {{1}} 👋 Te recordamos tu cita en {{2}}:\n📅 {{3}}\n💆 {{4}}\n{{5}}\n\n¿Nos confirmas?",
+            listOf("Laura", "Spa Armonía", "mañana viernes 11 de diciembre, 9:00 a. m.", "Relajante 60 min con Ana", "📍 Cómo llegar: https://maps.app.goo.gl/abc123"),
+            "\"Te recordamos tu cita en {negocio}: {día y hora} · {servicio} con {terapeuta}. ¿Nos confirmas?\" · Sí, confirmo · Necesito cambiarla",
+            listOf("Sí, confirmo", "Necesito cambiarla"),
+        ),
+        /** Masajes (93): al agendar una cita (también las de la página de reservas), si el negocio lo encendió. */
+        APPT_BOOKED(
+            "agendada", "Cita agendada", "vitrina_cita_agendada",
+            "Hola {{1}} 👋 Tu cita en {{2}} quedó agendada:\n📅 {{3}}\n💆 {{4}}\n{{5}}\n\nSi necesitas cambiarla, respóndenos por aquí.",
+            listOf("Laura", "Spa Armonía", "viernes 11 de diciembre, 9:00 a. m.", "Relajante 60 min con Ana", "📍 Cómo llegar: https://maps.app.goo.gl/abc123"),
+            "\"Tu cita quedó agendada: {día y hora} · {servicio} con {terapeuta}…\"",
         );
+
+        /** Las de Masajes (salen en la pantalla de WhatsApp automático solo con el módulo de masajes). */
+        val spa: Boolean get() = this == APPT_REMINDER || this == APPT_BOOKED
 
         companion object {
             fun of(key: String): Tpl? = entries.firstOrNull { it.key == key }
             fun byMeta(name: String): Tpl? = entries.firstOrNull { it.metaName == name }
         }
     }
+
+    /** ¿Se muestra esta plantilla? Las de Masajes, solo con el módulo encendido. */
+    fun shown(t: Tpl, modSpa: Boolean): Boolean = !t.spa || modSpa
 
     /** Una plantilla: si se usa (el interruptor) y cómo está en Meta. */
     @Serializable

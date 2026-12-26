@@ -1295,6 +1295,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.SaveAppointment -> JsonPrimitive(saveAppointmentLocal(op, now))
                     is Op.SetAppointmentStatus -> JsonPrimitive(setAppointmentStatusLocal(op, now))
                     is Op.MarkReminded -> { db.agendaQueries.setReminded(now, now, op.id); JsonNull }
+                    is Op.SetAppointmentWa -> { setAppointmentWaLocal(op, now); JsonNull }
                     is Op.UseSession -> JsonPrimitive(useSessionLocal(op, now))
                     is Op.CreateGiftBatch -> JsonPrimitive(createGiftBatchLocal(op, now))
                     is Op.UpdateGiftBatch -> {
@@ -4639,6 +4640,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
             is Op.VoidSessionUse -> "Anuló el uso de una sesión" to op.reason.trim()
             is Op.MarkReminded -> null
+            is Op.SetAppointmentWa -> db.agendaQueries.byId(op.id).executeAsOneOrNull()?.let {
+                ApptReminders.auditTitle(op.kind) to "${it.clientName} · ${it.service} · ${Time.dateTime(it.startAt)}"
+            }
             is Op.SaveAppointment -> (if (op.id == null) "Agendó una cita" else "Cambió una cita") to "${op.clientName.trim()} · ${op.service} · ${Time.dateTime(op.startAt)}"
             is Op.SetAppointmentStatus -> db.agendaQueries.byId(op.id).executeAsOneOrNull()?.let { "Cita: ${AppointmentStatus.label(op.status)}" to "${it.clientName} · ${it.service}" }
             is Op.GiveClientCredit -> db.clientQueries.selectById(op.clientId).executeAsOneOrNull()?.let { "Dio saldo a favor" to join(it.name, m(op.amount), op.note.trim()) }
@@ -5278,7 +5282,21 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             if (old.status == AppointmentStatus.DONE) throw RuleException("Esta cita ya se terminó")
             db.agendaQueries.update(op.clientId, op.clientName.trim(), op.phone.trim(), op.productId, op.service.trim(), op.packageId, op.therapist.trim(), op.room.trim(),
                 op.startAt, op.minutes.toLong(), op.note.trim(), price, now, op.id)
+            // Recordatorio por WhatsApp (93): si pidió cambiarla y se movió de hora o de terapeuta, el aviso de la agenda se quita.
+            if (old.waChangeAt != null && (old.startAt != op.startAt || old.therapist != op.therapist.trim())) db.agendaQueries.setWaChange(null, now, op.id)
             op.id
+        }
+    }
+
+    /** Lo que respondió el cliente al recordatorio por WhatsApp (o el negocio quita el aviso de "quiere cambiarla"). */
+    private fun setAppointmentWaLocal(op: Op.SetAppointmentWa, now: Long) {
+        val a = db.agendaQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("La cita no existe")
+        val at = op.at.takeIf { it > 0 } ?: now
+        when (op.kind) {
+            Op.SetAppointmentWa.CONFIRM -> db.agendaQueries.setWaConfirmed(at, now, a.id)
+            Op.SetAppointmentWa.CHANGE -> db.agendaQueries.setWaChange(at, now, a.id)
+            Op.SetAppointmentWa.CLEAR -> if (a.waChangeAt != null) db.agendaQueries.setWaChange(null, now, a.id)
+            else -> throw RuleException("Respuesta no válida")
         }
     }
 
@@ -8059,6 +8077,22 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun appointmentsOfClient(clientId: Long, limit: Long = 20): List<com.vitrinapos.db.Appointment> = withContext(io) { db.agendaQueries.ofClient(clientId, limit).executeAsList() }
 
     suspend fun saveAppointment(op: Op.SaveAppointment): Long = run(op.copy(user = userName)).asId()
+
+    /** Recordatorio por WhatsApp (93): las citas de hoy en adelante cuyo cliente pidió cambiarlas (el aviso amarillo de la agenda). */
+    suspend fun appointmentsWantingChange(now: Long = Time.now()): List<com.vitrinapos.db.Appointment> =
+        withContext(io) { db.agendaQueries.wantsChange(Time.startOfDay(now)).executeAsList() }
+
+    /** Quita el aviso de "quiere cambiarla" de una cita (✕ en la agenda). */
+    suspend fun clearAppointmentWa(id: Long) { run(Op.SetAppointmentWa(id, Op.SetAppointmentWa.CLEAR)) }
+
+    /** Los recordatorios de las citas por WhatsApp automático (93): lo que eligió el negocio. */
+    val apptRemindConf: StateFlow<ApptReminders.Config> = db.settingQueries.selectAll().asFlow().mapToList(io)
+        .map { rows -> ApptReminders.parse(rows.firstOrNull { it.key == ApptReminders.SETTING }?.content) }
+        .distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, apptRemindConfNow())
+
+    fun apptRemindConfNow(): ApptReminders.Config = ApptReminders.parse(db.settingQueries.selectAll().executeAsList().firstOrNull { it.key == ApptReminders.SETTING }?.content)
+
+    suspend fun saveApptRemindConf(c: ApptReminders.Config) { run(Op.SaveSettings(mapOf(ApptReminders.SETTING to ApptReminders.encode(c)))) }
 
     /** Cambia el estado de una cita. Devuelve el id de la sesión usada (0 si no se usó ninguna). */
     suspend fun setAppointmentStatus(id: Long, status: String, tip: Long = 0): Long =

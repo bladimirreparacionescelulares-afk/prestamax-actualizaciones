@@ -42,6 +42,8 @@ object OfflineQueue {
         // Enviar a la báscula: lo enviado se anota sin internet (el archivo ya salió); traer de la báscula crea productos y pide internet.
         is Op.MarkScaleSent,
         is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded, is Op.UseSession,
+        // Quitar el aviso de "quiere cambiarla" (93) espera en la cola como el cambio de estado de la cita.
+        is Op.SetAppointmentWa,
         // Taller: la nota de la orden espera en la cola como el cambio de estado; un abono más pide internet (es una venta).
         is Op.SetRepairNote,
         // Fotos, diagnóstico del técnico y presupuesto aprobado (73): esperan en la cola como la nota (la foto se sube aparte).

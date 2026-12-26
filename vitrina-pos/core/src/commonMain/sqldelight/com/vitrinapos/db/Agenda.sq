@@ -23,7 +23,11 @@ CREATE TABLE appointment (
   -- Fase C: cuándo se le envió el recordatorio.
   remindedAt INTEGER,
   -- Propina para el terapeuta.
-  tip INTEGER NOT NULL DEFAULT 0
+  tip INTEGER NOT NULL DEFAULT 0,
+  -- Recordatorio por WhatsApp automático (93): cuándo el cliente tocó "Sí, confirmo" y cuándo "Necesito cambiarla"
+  -- (null = no ha respondido, o el negocio ya movió la cita o quitó el aviso).
+  waConfirmedAt INTEGER,
+  waChangeAt INTEGER
 );
 
 CREATE INDEX appointment_start ON appointment(startAt);
@@ -63,3 +67,18 @@ UPDATE appointment SET tip = ?, updatedAt = ? WHERE id = ?;
 
 setReminded:
 UPDATE appointment SET remindedAt = ?, updatedAt = ? WHERE id = ?;
+
+-- Recordatorio por WhatsApp (93): "Sí, confirmo" (queda confirmada y sin aviso de cambio) y "Necesito cambiarla" (o quitar el aviso).
+setWaConfirmed:
+UPDATE appointment SET waConfirmedAt = ?, waChangeAt = NULL, status = CASE WHEN status = 'PENDING' THEN 'CONFIRMED' ELSE status END, updatedAt = ? WHERE id = ?;
+
+setWaChange:
+UPDATE appointment SET waChangeAt = ?, updatedAt = ? WHERE id = ?;
+
+-- Las citas de hoy en adelante cuyo cliente pidió cambiarlas por WhatsApp (el aviso amarillo de la agenda).
+wantsChange:
+SELECT * FROM appointment WHERE coalesce(waChangeAt, 0) > 0 AND status IN ('PENDING', 'CONFIRMED') AND startAt >= ? ORDER BY waChangeAt DESC;
+
+-- Las citas hechas desde [createdAt] (para "Cita agendada" por WhatsApp).
+createdSince:
+SELECT * FROM appointment WHERE createdAt >= ? ORDER BY createdAt;

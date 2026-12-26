@@ -619,45 +619,4 @@ fun SaleGiftCards(saleId: Long) {
     }
 }
 
-/** Recordatorios: las citas de mañana, con su mensaje de WhatsApp listo. */
-@Composable
-fun AgendaRemindersScreen() {
-    val app = LocalAppState.current
-    val scope = rememberSafeScope()
-    val version by app.repo.agendaVersion.collectAsState()
-    val tomorrow = Time.addDays(Time.startOfDay(), 1)
-    val list by produceState(emptyList<com.vitrinapos.db.Appointment>(), version) {
-        value = app.repo.appointmentsBetween(tomorrow, Time.addDays(tomorrow, 1))
-            .filter { it.status == com.vitrinapos.data.AppointmentStatus.PENDING || it.status == com.vitrinapos.data.AppointmentStatus.CONFIRMED }
-    }
-    val clients by app.repo.clients.collectAsState()
-    val business = app.settings.businessName
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Recordatorios", subtitle = "Citas de mañana · ${Time.weekday(tomorrow)} ${Time.longDate(tomorrow)}", onBack = { app.back() })
-        Column(
-            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (list.isEmpty()) EmptyState(Icons.Rounded.Spa, "Nada que recordar", "No hay citas por confirmar para mañana.")
-            else Text("Toca WhatsApp en cada cita: el mensaje ya va escrito. Las que ya se avisaron quedan marcadas.", fontSize = 13.sp, color = AppTheme.extra.muted)
-            list.forEach { a ->
-                val phone = a.phone.ifBlank { clients.firstOrNull { it.id == a.clientId }?.phone ?: "" }
-                AppCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("${Time.time(a.startAt)} · ${a.clientName}", fontWeight = FontWeight.Bold)
-                            Text(listOf(a.service, a.therapist, a.room).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp, color = AppTheme.extra.muted)
-                            a.remindedAt?.let { Text("✓ Avisado a las ${Time.time(it)}", fontSize = 12.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold) }
-                            if (phone.isBlank()) Text("Sin teléfono", fontSize = 12.sp, color = AppTheme.extra.warn)
-                        }
-                        WhatsAppButton(phone, "Hola ${a.clientName.substringBefore(' ')}, le recordamos su cita de mañana en $business a las ${Time.time(a.startAt)}: " +
-                            "${a.service}" + (if (a.therapist.isNotBlank()) " con ${a.therapist}" else "") + ". Por favor confírmenos. ¡Gracias!",
-                            label = if (a.remindedAt != null) "Otra vez" else "WhatsApp") {
-                            scope.launch { runCatching { app.repo.markReminded(a.id) } }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
+// Recordatorios de las citas de mañana: ahora en CitasWhatsAppScreens.kt ("Recordatorios de citas", con el WhatsApp automático).
