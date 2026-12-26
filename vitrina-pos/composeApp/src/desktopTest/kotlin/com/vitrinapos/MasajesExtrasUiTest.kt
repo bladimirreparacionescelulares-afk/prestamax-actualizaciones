@@ -148,6 +148,9 @@ class MasajesExtrasUiTest {
         app.open(Screen.AppointmentDetail(s.cita)); settle()
         onNodeWithText("+ Piedras calientes, 15 min más").assertExists()
         onNodeWithText("Terminar y cobrar RD$3,500.00").performClick(); settle()
+        // Primero "Notas de la sesión" (frame G): se salta y sale "¿Agendamos la próxima?".
+        onNodeWithTag("hoja-notas").assertExists()
+        onNodeWithTag("nota-saltar").performClick(); settle()
         // "¿Agendamos la próxima?": al cerrarla, la caja con el servicio y cada extra en su línea.
         onNodeWithText("¿Agendamos la próxima?").assertExists()
         onNodeWithTag("hoja-proxima").assertExists()
