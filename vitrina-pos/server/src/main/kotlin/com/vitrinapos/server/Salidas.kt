@@ -253,10 +253,10 @@ class Fondo(threads: Int = 4, private val capacity: Int = 1_000) {
             head?.let { (System.currentTimeMillis() - it.at).coerceAtLeast(0) } ?: 0, dropped.get())
     }
 
-    /** Para las pruebas: espera a que la fila se vacíe. */
+    /** Para las pruebas: espera a que terminen todos los trabajos puestos (también uno recién puesto que aún no empezó). */
     fun drain(timeoutMs: Long = 10_000) {
         val end = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < end && (pool.queue.isNotEmpty() || pool.activeCount > 0)) Thread.sleep(20)
+        while (System.currentTimeMillis() < end && pool.completedTaskCount < pool.taskCount) Thread.sleep(20)
     }
 
     /** Al apagar: no recibe más y espera hasta [waitMs] lo que está en curso. Devuelve cuántos quedaron sin hacer. */
