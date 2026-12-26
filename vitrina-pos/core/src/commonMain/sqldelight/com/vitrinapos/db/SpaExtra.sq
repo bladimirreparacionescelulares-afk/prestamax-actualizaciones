@@ -1,0 +1,5 @@
+-- Masajes: extras dentro de la cita (95). La lista de extras de los servicios va en la configuración (clave "spaExtras");
+-- aquí, los que lleva cada cita (JSON con nombre, precio y minutos de ese día; ver com.vitrinapos.data.SpaExtras).
+
+setApptExtras:
+UPDATE appointment SET extras = ?, updatedAt = ? WHERE id = ?;

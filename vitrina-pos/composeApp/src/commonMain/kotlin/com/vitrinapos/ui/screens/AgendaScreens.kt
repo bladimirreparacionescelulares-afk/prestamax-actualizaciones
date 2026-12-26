@@ -429,6 +429,7 @@ private fun AppointmentCard(a: Appointment, info: com.vitrinapos.data.AgendaInfo
                 Text(listOf(a.service, a.therapist, a.room).filter { it.isNotBlank() }.joinToString(" · "),
                     fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 2)
                 ApptNoShowTag(a, info)
+                ApptExtrasLine(a)
                 // En cabina: cuánto le falta, debajo (la etiqueta queda corta).
                 if (a.status == AppointmentStatus.IN_ROOM) Text(apptStatusText(a, now, info).removePrefix("En cabina · ").replaceFirstChar { it.uppercase() },
                     fontSize = 12.sp, color = fg, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -560,7 +561,10 @@ private fun AgendaGrid(
                                 apptBadges(a, info).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" "), fontSize = 11.sp, maxLines = 1) }
                                 ApptWaIcon(a)
                             }
-                            Text(listOf(a.service, a.room).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            // Extras (95): en una cita corta van junto al servicio; si cabe, en su línea.
+                            val extra = com.vitrinapos.data.SpaExtras.agendaText(a).takeIf { a.minutes < 75 }?.let { " $it" }.orEmpty()
+                            Text(listOf(a.service + extra, a.room).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (a.minutes >= 75) ApptExtrasLine(a, 11.sp, MaterialTheme.colorScheme.onSurface)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(apptStatusText(a, now, info), fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                                     color = if (a.status in setOf(AppointmentStatus.IN_ROOM, AppointmentStatus.NO_SHOW)) fg else AppTheme.extra.muted,
@@ -722,6 +726,10 @@ fun AppointmentFormScreen(id: Long?, clientId: Long?, packageId: Long?, day: Lon
     var dateCal by remember { mutableStateOf(false) }
     var time by remember { mutableStateOf("10:00") }
     var minutes by remember { mutableStateOf(60) }
+    // Extras (95): los marcados y los que ya tenía la cita (con su precio de ese día). [minutes] es lo del servicio.
+    var extras by remember { mutableStateOf(emptySet<Long>()) }
+    var hadExtras by remember { mutableStateOf(emptyList<com.vitrinapos.data.ApptExtra>()) }
+    val extraDefs = rememberSpaExtras()
     var note by remember { mutableStateOf("") }
     var pick by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -736,7 +744,8 @@ fun AppointmentFormScreen(id: Long?, clientId: Long?, packageId: Long?, day: Lon
         val a = (id ?: copyOf)?.let { app.repo.appointment(it) } ?: return@LaunchedEffect
         client = a.clientId?.let { c -> app.repo.clientById(c) }; name = a.clientName; phone = a.phone; pack = a.packageId; productId = a.productId
         service = a.service; therapist = a.therapist; room = a.room; date = Time.startOfDay(a.startAt); time = Time.time(a.startAt).let { hhmm(a.startAt) }
-        minutes = a.minutes.toInt(); note = a.note
+        minutes = a.minutes.toInt() - com.vitrinapos.data.SpaExtras.minutes(a); note = a.note
+        hadExtras = com.vitrinapos.data.SpaExtras.of(a); extras = hadExtras.map { it.id }.toSet()
         // Copia de otra cita: el día que se pidió (de entrada, una semana después) y sin su nota.
         if (id == null) { date = day ?: Time.addDays(Time.startOfDay(a.startAt), 7); note = "" }
     }
@@ -751,7 +760,9 @@ fun AppointmentFormScreen(id: Long?, clientId: Long?, packageId: Long?, day: Lon
     val blockTick by app.repo.spaBlockTick.collectAsState()
     val showKind = seesLeaveKind()
     val startAt = parsed?.let { date + it }
-    val offs by produceState(emptyList<SpaOff>(), startAt, minutes, blockTick) { value = startAt?.let { app.repo.spaOff(it, it + minutes * MIN) } ?: emptyList() }
+    val chosenExtras = com.vitrinapos.data.SpaExtras.pick(com.vitrinapos.data.SpaExtras.forService(extraDefs, productId), hadExtras, extras)
+    val total = minutes + com.vitrinapos.data.SpaExtras.minutes(chosenExtras)
+    val offs by produceState(emptyList<SpaOff>(), startAt, total, blockTick) { value = startAt?.let { app.repo.spaOff(it, it + total * MIN) } ?: emptyList() }
     val offOf = offs.groupBy { it.therapist }.mapValues { it.value.first() }
     val ok = !busy && name.isNotBlank() && service.isNotBlank() && parsed != null && therapist !in offOf
     fun save() {
@@ -760,7 +771,7 @@ fun AppointmentFormScreen(id: Long?, clientId: Long?, packageId: Long?, day: Lon
         busy = true
         scope.launch {
             runCatching {
-                val op = Op.SaveAppointment(id, client?.id, name, phone, productId, service, pack, therapist, room, start, minutes, note)
+                val op = Op.SaveAppointment(id, client?.id, name, phone, productId, service, pack, therapist, room, start, total, note, extras = chosenExtras)
                 app.repo.saveAppointment(op)
                 // Repetir: las demás, una por una (las que no caben se dicen).
                 if (id == null && repeat && times > 1) app.repo.scheduleRepeats(op, firstWeeks = every, everyWeeks = every, count = times - 1, fallback = false) else null
@@ -809,6 +820,8 @@ fun AppointmentFormScreen(id: Long?, clientId: Long?, packageId: Long?, day: Lon
                         label = { Text("${p.name} · ${Money.format(p.price, app.settings.currencySymbol)}") }, shape = RoundedCornerShape(10.dp))
                 }
             }
+            ApptExtrasPicker(com.vitrinapos.data.SpaExtras.forService(extraDefs, productId), hadExtras, extras, { extras = it }, minutes,
+                if (pack != null) 0 else products.firstOrNull { it.id == productId }?.price ?: 0, pack != null)
             SectionTitle("Cuándo")
             Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 (0..6).forEach { i ->
@@ -952,6 +965,7 @@ fun AppointmentDetailScreen(id: Long) {
                 Text(x.clientName, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = if (x.clientId != null) Modifier.clickable { app.open(Screen.ClientDetail(x.clientId!!)) } else Modifier)
                 if (x.phone.isNotBlank()) Text(x.phone, fontSize = 13.sp, color = AppTheme.extra.muted)
                 Text(x.service + if (x.packageId != null) " · con paquete" else "", fontSize = 14.sp)
+                ApptExtrasLine(x, 13.sp)
                 Text(listOf(x.therapist, x.room).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Sin terapeuta ni cabina" }, fontSize = 13.sp, color = AppTheme.extra.muted)
                 if (x.note.isNotBlank()) Text("Nota: ${x.note}", fontSize = 13.sp)
                 ApptWaLine(x)
@@ -972,17 +986,18 @@ fun AppointmentDetailScreen(id: Long) {
                 // Propina para el terapeuta (sale en su reporte del mes).
                 if (x.therapist.isNotBlank() && x.status in setOf(AppointmentStatus.ARRIVED, AppointmentStatus.IN_ROOM))
                     com.vitrinapos.ui.components.MoneyInput(tip, { tip = it }, "Propina para ${x.therapist} (opcional)")
-                // Terminar: con paquete, usa la sesión y sale el ticket; sin paquete, se cobra el servicio en Vender.
-                if (x.packageId != null) OutlinedButton(enabled = !busy, onClick = { set(AppointmentStatus.DONE) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
-                    Text("Terminar y usar la sesión")
+                // Terminar: con paquete, usa la sesión y sale el ticket; sin paquete, se cobra el servicio en Vender. Los extras (95)
+                // se cobran siempre, cada uno en su línea.
+                val product = x.productId?.let { pid -> app.repo.products.collectAsState().value.firstOrNull { it.id == pid } }
+                val withExtras = apptFinishText(x, product, app.settings.currencySymbol)
+                if (x.packageId != null) OutlinedButton(enabled = !busy, onClick = { set(AppointmentStatus.DONE) { if (withExtras != null) chargeAppointment(app, x, product, client) } },
+                    modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
+                    Text(withExtras ?: "Terminar y usar la sesión")
                 } else {
-                    val product = x.productId?.let { pid -> app.repo.products.collectAsState().value.firstOrNull { it.id == pid } }
                     OutlinedButton(enabled = !busy, onClick = {
-                        set(AppointmentStatus.DONE) {
-                            if (product != null) { app.cart.add(CartLine.of(product)); app.cartClient = client; app.selectTab(Screen.Pos); app.open(Screen.Checkout) }
-                        }
+                        set(AppointmentStatus.DONE) { chargeAppointment(app, x, product, client) }
                     }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
-                        Text(if (product != null) "Terminar y cobrar ${Money.format(product.price, app.settings.currencySymbol)}" else "Terminar")
+                        Text(withExtras ?: if (product != null) "Terminar y cobrar ${Money.format(product.price, app.settings.currencySymbol)}" else "Terminar")
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1073,7 +1088,8 @@ fun NextAppointmentSheet(a: Appointment, onClose: () -> Unit) {
                 busy = true
                 // Con el paquete si todavía le quedan sesiones; si no, el servicio suelto (se cobra al terminar).
                 val keepPack = a.packageId != null && (left ?: 0) > 0
-                val base = Op.SaveAppointment(null, a.clientId, a.clientName, a.phone, a.productId, a.service, a.packageId.takeIf { keepPack }, a.therapist, a.room, a.startAt, a.minutes.toInt())
+                val base = Op.SaveAppointment(null, a.clientId, a.clientName, a.phone, a.productId, a.service, a.packageId.takeIf { keepPack }, a.therapist, a.room, a.startAt, a.minutes.toInt(),
+                    extras = com.vitrinapos.data.SpaExtras.of(a))
                 scope.launch {
                     runCatching {
                         if (repeat) repeatText(app.repo.scheduleRepeats(base, firstWeeks = pick, everyWeeks = pick, count = times, fallback = true))

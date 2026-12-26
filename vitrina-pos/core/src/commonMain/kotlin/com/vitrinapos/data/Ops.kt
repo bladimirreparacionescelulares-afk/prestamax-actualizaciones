@@ -347,6 +347,21 @@ sealed class Op {
     data class SaveAppointment(
         val id: Long?, val clientId: Long?, val clientName: String, val phone: String, val productId: Long?, val service: String,
         val packageId: Long?, val therapist: String, val room: String, val startAt: Long, val minutes: Int, val note: String = "", val user: String = "",
+        /**
+         * Masajes (95): los extras de la cita, con su precio y sus minutos de ese día ([minutes] ya los incluye). null = lo manda
+         * un equipo de antes (no los conoce): la cita se queda con los que tenía. Un equipo nuevo siempre manda la lista.
+         */
+        val extras: List<ApptExtra>? = null,
+    ) : Op()
+
+    /**
+     * Masajes (95): un extra de los servicios ("Piedras calientes", +RD$400, sin tiempo o con minutos extra) en los servicios
+     * [services]. [id] lo pone el equipo (nuevo o el de uno que ya existe); [remove] lo quita. Devuelve su id.
+     */
+    @Serializable @SerialName("spaExtra")
+    data class SaveSpaExtra(
+        val id: Long, val name: String, val price: Long, val minutes: Int = 0, val services: List<Long> = emptyList(),
+        val remove: Boolean = false, val user: String = "",
     ) : Op()
 
     /** Cambia el estado de una cita. Al terminarla con paquete, se usa la sesión (devuelve el id del uso, para el ticket). */
@@ -903,6 +918,8 @@ sealed class Op {
         val source: String = BookingSource.WEB, val user: String = "",
         /** El cliente paga un depósito en línea (solo la página pública): la reserva espera el pago con su hora guardada. */
         val withDeposit: Boolean = false,
+        /** Masajes (95): los extras del masaje que eligió el cliente ("¿Le agregas algo?"); suman precio y minutos. */
+        val extras: List<Long> = emptyList(),
     ) : Op()
 
     // ---------- Cobros en línea (los anota la nube: un equipo no puede decir que algo se pagó) ----------

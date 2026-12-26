@@ -75,6 +75,8 @@ object OpRules {
         is Op.SaveSpaBlock, is Op.RemoveSpaBlock -> listOf(Permission.SELL)
         // Masajes (94): perdonar las faltas de un cliente, quien registra clientes o da las citas.
         is Op.ForgiveNoShows -> listOf(Permission.CLIENTS, Permission.SELL)
+        // Masajes (95): los extras de los servicios, quien edita los productos (suman precio).
+        is Op.SaveSpaExtra -> listOf(Permission.CATALOG_EDIT)
         is Op.VoidSessionUse -> listOf(Permission.VOID_SALES)
         is Op.CreateGiftBatch, is Op.UpdateGiftBatch -> listOf(Permission.CATALOG_EDIT, Permission.SETTINGS)
         is Op.RedeemGiftCard, is Op.SetMembership -> listOf(Permission.SELL)
@@ -326,6 +328,7 @@ object OpRules {
             is Op.SaveSpaBlock -> op.copy(user = name)
             is Op.RemoveSpaBlock -> op.copy(user = name)
             is Op.ForgiveNoShows -> op.copy(user = name)
+            is Op.SaveSpaExtra -> op.copy(user = name)
             is Op.VoidSessionUse -> op.copy(user = name)
             is Op.VoidCreditPayment -> op.copy(user = name, deviceId = deviceId)
             is Op.SaveQuote -> op.copy(user = name)

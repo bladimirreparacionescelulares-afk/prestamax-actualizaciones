@@ -50,7 +50,9 @@ import javax.crypto.spec.SecretKeySpec
 // operación más del negocio (con sus reglas: horas libres, cupo, límite por teléfono) y llegan a los equipos como
 // cualquier otro cambio.
 
-@Serializable data class PubService(val id: Long, val name: String, val price: Long, val prices: Map<String, Long> = emptyMap(), val minutes: Int = 0)
+@Serializable data class PubService(val id: Long, val name: String, val price: Long, val prices: Map<String, Long> = emptyMap(), val minutes: Int = 0,
+    /** Masajes (95): los extras del masaje ("¿Le agregas algo?"). */
+    val extras: List<PubExtra> = emptyList())
 @Serializable data class PubKind(val kind: String, val title: String, val services: List<PubService>, val therapists: List<String> = emptyList())
 @Serializable data class PubDay(val date: String, val weekday: String, val day: Int, val open: Boolean)
 @Serializable data class PubVehicle(val key: String, val label: String)
@@ -75,6 +77,8 @@ import javax.crypto.spec.SecretKeySpec
 @Serializable data class PubBookingReq(
     val kind: String, val startAt: Long, val services: List<Long>, val name: String, val phone: String, val plate: String = "",
     val vehicleType: String = "", val therapist: String = "", val note: String = "", val website: String = "", val token: String = "",
+    /** Masajes (95): los extras que eligió. */
+    val extras: List<Long> = emptyList(),
 )
 @Serializable data class PubLive(val turn: String, val stage: String, val ahead: Int, val ready: Boolean)
 @Serializable data class PubBooking(
@@ -261,7 +265,7 @@ class Reservas(private val s: VitrinaServer) {
             if (kind == BookingKind.WASH) {
                 val w = WashPrices.parse(p.washPrices) ?: WashPrices()
                 PubService(p.id, p.name, w.priceFor(VehicleType.CARRO, p.price), VehicleType.entries.associate { it.name to w.priceFor(it, p.price) }, w.minutes)
-            } else PubService(p.id, p.name, p.price, minutes = Bookings.spaMinutes(p.name))
+            } else PubService(p.id, p.name, p.price, minutes = Bookings.spaMinutes(p.name), extras = ReservasExtras.of(b.repo, p.id))
         }
         if (services.isEmpty()) throw ApiError(HttpStatusCode.Gone, "Este negocio todavía no tiene servicios para reservar")
         val all = listOf(PubKind(kind, if (kind == BookingKind.WASH) "Lavado de vehículos" else "Masajes", services,
@@ -289,11 +293,11 @@ class Reservas(private val s: VitrinaServer) {
         )
     }
 
-    suspend fun slots(slug: String, kind: String, date: String, services: List<Long>, therapist: String): List<PubSlot> {
+    suspend fun slots(slug: String, kind: String, date: String, services: List<Long>, therapist: String, extras: List<Long> = emptyList()): List<PubSlot> {
         val b = biz(slug)
         if (kind != b.kind) throw ApiError(HttpStatusCode.BadRequest, "Tipo de reserva no válido")
         val d = runCatching { kotlinx.datetime.LocalDate.parse(date) }.getOrNull() ?: throw ApiError(HttpStatusCode.BadRequest, "Fecha no válida")
-        return b.repo.bookingSlots(kind, d, services.take(10), therapist.take(60)).map { PubSlot(it.startAt, it.label, it.free) }
+        return b.repo.bookingSlots(kind, d, services.take(10), therapist.take(60), extras = extras).map { PubSlot(it.startAt, it.label, it.free) }
     }
 
     suspend fun create(call: ApplicationCall, slug: String, r: PubBookingReq): PubBooking {
@@ -312,7 +316,7 @@ class Reservas(private val s: VitrinaServer) {
         if (forced && provider == null) throw ReservasFaltas.blocked()
         val op = Op.CreateBooking(
             r.kind, r.startAt, r.services.take(10), r.name.take(80), r.phone.take(30), r.vehicleType.take(20), r.plate.take(12),
-            r.therapist.take(60), r.note.take(300), BookingSource.WEB, "Página de reservas", withDeposit = provider != null,
+            r.therapist.take(60), r.note.take(300), BookingSource.WEB, "Página de reservas", withDeposit = provider != null, extras = r.extras.take(10),
         )
         val (result, _) = b.repo.applyLocalOnce(op, "Página de reservas", "Página de reservas", MAIN_BRANCH, opId = UUID.randomUUID().toString())
         val id = result.toString().trim('"').toLong()
@@ -718,6 +722,7 @@ class Reservas(private val s: VitrinaServer) {
         "app.js" -> javaClass.getResource("/reservas/app.js")?.readText()?.let { it to ContentType.Application.JavaScript }
         "app.css" -> javaClass.getResource("/reservas/app.css")?.readText()?.let { it to ContentType.Text.CSS }
         "pago.js" -> javaClass.getResource("/reservas/pago.js")?.readText()?.let { it to ContentType.Application.JavaScript }
+        "extras.js" -> javaClass.getResource("/reservas/extras.js")?.readText()?.let { it to ContentType.Application.JavaScript }
         else -> null
     }
 
@@ -818,7 +823,7 @@ fun Route.reservasApi(s: VitrinaServer, r: Reservas) {
         call.guard()
         val q = call.request.queryParameters
         call.respond(r.slots(call.parameters["slug"]!!, q["tipo"].orEmpty(), q["dia"].orEmpty(),
-            q["servicios"].orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }, q["con"].orEmpty()))
+            q["servicios"].orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }, q["con"].orEmpty(), ReservasExtras.ids(q["extras"])))
     }
     post("/reservas/{slug}") { call.guard(); call.respond(r.create(call, call.parameters["slug"]!!, call.receive<PubBookingReq>())) }
     get("/reservas/{slug}/r/{code}") {

@@ -27,7 +27,9 @@ CREATE TABLE appointment (
   -- Recordatorio por WhatsApp automático (93): cuándo el cliente tocó "Sí, confirmo" y cuándo "Necesito cambiarla"
   -- (null = no ha respondido, o el negocio ya movió la cita o quitó el aviso).
   waConfirmedAt INTEGER,
-  waChangeAt INTEGER
+  waChangeAt INTEGER,
+  -- Extras dentro de la cita (95): JSON con los extras que lleva (nombre, precio y minutos de ese día; vacío = ninguno).
+  extras TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX appointment_start ON appointment(startAt);

@@ -44,6 +44,8 @@ object OfflineQueue {
         is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded, is Op.UseSession,
         // Quitar el aviso de "quiere cambiarla" (93) espera en la cola como el cambio de estado de la cita.
         is Op.SetAppointmentWa,
+        // Los extras de los servicios de masajes (95) esperan en la cola como la cita.
+        is Op.SaveSpaExtra,
         // Masajes (92): bloquear horas y quitarlas esperan en la cola como las citas.
         is Op.SaveSpaBlock, is Op.RemoveSpaBlock,
         // Masajes (94): perdonar las faltas de un cliente espera en la cola como las citas.

@@ -1021,6 +1021,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                     // Reservas separadas: solo lo marcado sale en la página de masajes (nunca un lavado ni un trabajo del taller).
                     if (bookSpaShown) ToggleRow("Se reserva en Masajes", "Sale en tu página de reservas de masajes.",
                         bookSpaNow, { bookSpa = it; bookSpaTouched = true }, Modifier.padding(top = 8.dp))
+                    // Masajes (95): los extras de este servicio (suman precio y, si llevan tiempo, alargan la cita).
+                    if (s.modSpa && id != null) SpaServiceExtrasCard(id, Modifier.padding(top = 8.dp))
                     if (asks) {
                         TextInput(askDetail, { askDetail = it.take(com.vitrinapos.data.AskPrices.MAX_LABEL) }, "Pedir un detalle (opcional)", placeholder = "Ej.: Modelo / IMEI")
                         Text(

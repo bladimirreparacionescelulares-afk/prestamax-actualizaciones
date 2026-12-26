@@ -207,7 +207,8 @@
 
   // ---------- Estado ----------
   var info = null;
-  var st = { kind: '', vehicle: 'CARRO', services: [], therapist: '', day: '', slot: null, slotLabel: '', step: 1, error: '', busy: false };
+  var st = { kind: '', vehicle: 'CARRO', services: [], therapist: '', day: '', slot: null, slotLabel: '', step: 1, error: '', busy: false, extras: [] };
+  var X = window.VitrinaExtras;
   var saved = load('reserva:' + slug) || {};
   st.name = saved.name || ''; st.phone = saved.phone || ''; st.plate = saved.plate || '';
   if (saved.vehicle) st.vehicle = saved.vehicle;
@@ -215,8 +216,8 @@
   function kindInfo() { return info.kinds.filter(function (k) { return k.kind === st.kind; })[0]; }
   function chosen() { var k = kindInfo(); return k.services.filter(function (s) { return st.services.indexOf(s.id) >= 0; }); }
   function priceOf(s) { return st.kind === 'WASH' ? (s.prices[st.vehicle] || s.price) : s.price; }
-  function total() { return chosen().reduce(function (a, s) { return a + priceOf(s); }, 0); }
-  function minutes() { return chosen().reduce(function (a, s) { return a + (s.minutes || 0); }, 0); }
+  function total() { return chosen().reduce(function (a, s) { return a + priceOf(s) + (st.kind === 'SPA' ? X.price(s, st.extras) : 0); }, 0); }
+  function minutes() { return chosen().reduce(function (a, s) { return a + (s.minutes || 0) + (st.kind === 'SPA' ? X.minutes(s, st.extras) : 0); }, 0); }
 
   // ---------- Color de la página (el que eligió el negocio para este módulo) ----------
   function paint(kind, dark, light) {
@@ -273,7 +274,7 @@
       var on = st.services.indexOf(s.id) >= 0;
       return h('button', {
         class: 'svc' + (on ? ' on' : '') + (st.kind === 'SPA' ? ' radio' : ''), onclick: function () {
-          if (st.kind === 'SPA') st.services = [s.id];
+          if (st.kind === 'SPA') { st.services = [s.id]; st.extras = X.keep(s, st.extras); }
           else st.services = on ? st.services.filter(function (x) { return x !== s.id; }) : st.services.concat([s.id]);
           st.slot = null; render();
         },
@@ -281,6 +282,9 @@
         h('span', { class: 'name' }, h('b', { text: s.name }), s.minutes ? h('span', { text: s.minutes + ' min' }) : null),
         h('span', { class: 'price', text: money(priceOf(s), info.currency) }));
     })));
+    // Masajes: "¿Le agregas algo?" con los extras del masaje elegido (ver extras.js).
+    if (st.kind === 'SPA') out.push(X.section({ svc: chosen()[0], ids: st.extras, h: h, money: money, currency: info.currency,
+      onToggle: function (id, on) { st.extras = on ? st.extras.concat([id]) : st.extras.filter(function (x) { return x !== id; }); st.slot = null; render(); } }));
     if (st.kind === 'SPA' && k.therapists.length) {
       out.push(h('section', null, h('h2', null, '¿Con quién? ', h('small', { text: '(opcional)' })), h('div', { class: 'people' },
         [''].concat(k.therapists).map(function (t) {
@@ -299,7 +303,7 @@
     if (!slotsBox) return;
     clear(slotsBox);
     add(slotsBox, h('p', { class: 'hint', text: 'Buscando horas libres…' }));
-    var q = '?tipo=' + st.kind + '&dia=' + st.day + '&servicios=' + st.services.join(',') + '&con=' + encodeURIComponent(st.therapist);
+    var q = '?tipo=' + st.kind + '&dia=' + st.day + '&servicios=' + st.services.join(',') + '&con=' + encodeURIComponent(st.therapist) + '&extras=' + st.extras.join(',');
     var box = slotsBox;
     req('GET', api + '/horas' + q).then(function (list) {
       if (box !== slotsBox) return;
@@ -341,6 +345,7 @@
       req('POST', api, {
         kind: st.kind, startAt: st.slot, services: st.services, name: st.name.trim(), phone: st.phone.trim(), plate: st.plate,
         vehicleType: st.kind === 'WASH' ? st.vehicle : '', therapist: st.therapist, note: (st.note || '').trim(), website: trap.value, token: info.token,
+        extras: st.kind === 'SPA' ? st.extras : [],
       }).then(function (b) {
         var mine = load('mis-reservas') || [];
         mine.unshift({ slug: slug, code: b.code, k: b.secret, at: b.startAt });
@@ -548,6 +553,7 @@
     var k = info.kinds.filter(function (x) { return x.kind === b.kind; })[0];
     st.services = k ? k.services.filter(function (s) { return b.services.indexOf(s.name) >= 0; }).map(function (s) { return s.id; }) : [];
     st.therapist = b.therapist || '';
+    st.extras = k && st.services.length ? X.fromBooking(k.services.filter(function (s) { return s.id === st.services[0]; })[0], b.services) : [];
     render();
   }
 

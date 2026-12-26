@@ -1304,6 +1304,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.SaveSpaBlock -> JsonPrimitive(SpaAgenda.saveBlock(this@Repository, op, now))
                     is Op.RemoveSpaBlock -> { SpaAgenda.removeBlock(this@Repository, op, now); JsonNull }
                     is Op.ForgiveNoShows -> { SpaNoShows.forgive(this@Repository, op, now); JsonNull }
+                    is Op.SaveSpaExtra -> JsonPrimitive(SpaExtras.save(this@Repository, op))
                     is Op.UseSession -> JsonPrimitive(useSessionLocal(op, now))
                     is Op.CreateGiftBatch -> JsonPrimitive(createGiftBatchLocal(op, now))
                     is Op.UpdateGiftBatch -> {
@@ -3860,7 +3861,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val phone = op.phone.filter { it.isDigit() }
         if (phone.length !in 10..15) throw RuleException("Escribe un teléfono válido (con el código de área)")
         val type = VehicleType.of(op.vehicleType)
-        val items = bookingItems(op.kind, op.productIds, type, web)
+        // Masajes (95): los extras que eligió suman precio y minutos (y van con la cita).
+        val chosen = bookingItems(op.kind, op.productIds, type, web)
+        val extras = SpaExtras.forBooking(this, op.kind, chosen, op.extras)
+        val items = chosen + extras.map(SpaExtras::item)
         val minutes = items.sumOf { it.minutes }.coerceAtLeast(if (op.kind == BookingKind.SPA) 15 else 0)
         if (web) {
             checkWebTime(op.kind, op.startAt, minutes, now)
@@ -3886,7 +3890,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 therapist = who
                 val item = items.first()
                 appointmentId = saveAppointmentLocal(Op.SaveAppointment(null, null, name, phone, item.productId, item.name, null, who, room, op.startAt, minutes,
-                    "Reserva $code" + (if (web) " por internet" else "") + (if (op.note.isNotBlank()) " · ${op.note.trim()}" else ""), op.user), now)
+                    "Reserva $code" + (if (web) " por internet" else "") + (if (op.note.isNotBlank()) " · ${op.note.trim()}" else ""), op.user, extras), now)
                 if (status == BookingStatus.CONFIRMED) db.agendaQueries.setStatus(AppointmentStatus.CONFIRMED, now, appointmentId)
             }
         }
@@ -5270,7 +5274,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         // Valor de la sesión para las comisiones: el precio del servicio, o el del paquete entre sus sesiones.
         val product = op.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() }
         val price = product?.let { if (it.sessions > 0) it.price / it.sessions else it.price } ?: 0L
-        return if (op.id == null) {
+        return (if (op.id == null) {
             db.agendaQueries.insert(op.clientId, op.clientName.trim(), op.phone.trim(), op.productId, op.service.trim(), op.packageId, op.therapist.trim(), op.room.trim(),
                 op.startAt, op.minutes.toLong(), AppointmentStatus.PENDING, op.note.trim(), price, op.user, now, now)
             db.agendaQueries.lastId().executeAsOne().also { tagBranch("appointment", it) }
@@ -5282,7 +5286,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             // Recordatorio por WhatsApp (93): si pidió cambiarla y se movió de hora o de terapeuta, el aviso de la agenda se quita.
             if (old.waChangeAt != null && (old.startAt != op.startAt || old.therapist != op.therapist.trim())) db.agendaQueries.setWaChange(null, now, op.id)
             op.id
-        }
+        }).also { SpaExtras.afterSave(this, op, it, now) }
     }
 
     /** Lo que respondió el cliente al recordatorio por WhatsApp (o el negocio quita el aviso de "quiere cambiarla"). */
@@ -7967,7 +7971,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     /** Las horas de un día para reservar ([productIds] da la duración en masajes; [therapist] = "" cualquiera). */
-    suspend fun bookingSlots(kind: String, date: kotlinx.datetime.LocalDate, productIds: List<Long> = emptyList(), therapist: String = "", now: Long = Time.now()): List<BookingSlot> =
+    suspend fun bookingSlots(kind: String, date: kotlinx.datetime.LocalDate, productIds: List<Long> = emptyList(), therapist: String = "", now: Long = Time.now(), extras: List<Long> = emptyList()): List<BookingSlot> =
         withContext(io) {
             val s = currentSettings()
             val c = Bookings.conf(s, kind)
@@ -7978,7 +7982,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     .groupingBy { Time.local(it.startAt).hour }.eachCount()
                 return@withContext Bookings.washSlots(s, date, now, taken)
             }
-            val minutes = runCatching { bookingItems(kind, productIds, VehicleType.CARRO, true) }.getOrNull()?.sumOf { it.minutes } ?: 60
+            val minutes = (runCatching { bookingItems(kind, productIds, VehicleType.CARRO, true) }.getOrNull()?.sumOf { it.minutes } ?: 60) +
+                SpaExtras.minutesFor(this@Repository, productIds.firstOrNull(), extras)
             val (open, close) = Bookings.hours(c)
             val step = c.step.coerceIn(15, 120)
             val earliest = now + c.minHours.coerceIn(0, 72) * 3_600_000L
@@ -8288,17 +8293,20 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val pr = p.productId?.let { id -> products.getOrPut(id) { db.productQueries.selectById(id).executeAsOneOrNull() } } ?: return 0
             return if (pr.sessions > 0) pr.price / pr.sessions else 0
         }
-        data class Row(val name: String, val value: Long, val tip: Long)
+        data class Row(val name: String, val value: Long, val tip: Long, val session: Boolean = true)
         val rows = mutableListOf<Row>()
         db.spaQueries.usesBetween(from, to).executeAsList().filter { it.status == SpaStatus.OK && it.therapist.isNotBlank() }
             .forEach { rows += Row(it.therapist, perSession(it.packageId), it.tip) }
         // Citas terminadas sin paquete (servicio suelto): su precio.
         db.agendaQueries.between(from, to).executeAsList().filter { it.status == AppointmentStatus.DONE && it.packageId == null && it.therapist.isNotBlank() }
-            .forEach { rows += Row(it.therapist, it.price, it.tip) }
+            .forEach { rows += Row(it.therapist, it.price + SpaExtras.price(it), it.tip) }
+        // Extras (95): con paquete, la sesión cubre el servicio y los extras se cobran: también cuentan para la comisión.
+        db.agendaQueries.between(from, to).executeAsList().filter { it.status == AppointmentStatus.DONE && it.packageId != null && it.therapist.isNotBlank() && it.extras.isNotBlank() }
+            .forEach { rows += Row(it.therapist, SpaExtras.price(it), 0, session = false) }
         rows.groupBy { it.name }.map { (name, list) ->
             val value = list.sumOf { it.value }
             val pct = rates[name] ?: 0
-            TherapistReport(name, list.size, value, pct, value * pct / 100, list.sumOf { it.tip })
+            TherapistReport(name, list.count { it.session }, value, pct, value * pct / 100, list.sumOf { it.tip })
         }.sortedByDescending { it.sessions }
     }
 
