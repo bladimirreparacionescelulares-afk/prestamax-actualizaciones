@@ -157,6 +157,10 @@ class ReservasSeparadasUiTest {
             // La página del lavadero con su enlace y su nombre: la TV, el ticket y el carnet la siguen.
             val wash = Bookings.conf(r.currentSettings(), BookingKind.WASH)
             r.saveSettings(r.currentSettings().copy(bookingWash = Bookings.encode(wash.copy(slug = "bladi-car-wash", name = "Bladi Car Wash"))))
+            // La configuración de la app (el flujo) se pone al día un instante después de guardar.
+            kotlinx.coroutines.withTimeout(10_000) {
+                while (Bookings.conf(app.settingsNow, BookingKind.WASH).slug != "bladi-car-wash" || app.settingsNow.washScreenKey != "clave-tv") kotlinx.coroutines.delay(20)
+            }
             assertEquals("bladitech", app.settingsNow.bookingSlug)
             assertEquals("https://reservas.facturaprord.online/bladi-car-wash/t/L001-ABCD", app.washLiveLink("L001-ABCD"))
             assertEquals("https://reservas.facturaprord.online/bladi-car-wash/pantalla?k=clave-tv", app.washScreenLink())

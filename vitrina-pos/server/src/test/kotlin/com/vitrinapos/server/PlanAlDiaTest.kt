@@ -151,6 +151,8 @@ class PlanAlDiaTest {
         val pid = server.control.addPayment(biz, server.entitlements(biz).plan, 12, 3490000, "transferencia", "4521", "")
         http("POST", "/admin/v1/cobros/$pid/aprobar", "", admin)
         waitFor("el plan pasa a al día solo", 8_000) { c.plan.value?.state == "ACTIVE" }
+        // El aviso se pone un instante después del plan (primero se guarda el plan en el equipo).
+        waitFor("sale el aviso verde", 3_000) { c.paidNotice.value != null }
         val notice = c.paidNotice.value
         assertNotNull(notice, "aviso verde de pago recibido")
         assertEquals(c.plan.value?.until, notice)
