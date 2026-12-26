@@ -159,6 +159,8 @@ object RowCodec {
         // Masajes (92): horas bloqueadas de un terapeuta en la agenda.
         t("spaBlock", "id" to L, "therapist" to S, "startAt" to L, "endAt" to L, "reason" to S, "userName" to S, "voided" to L, "branchId" to L,
             "createdAt" to L, "updatedAt" to L),
+        // Masajes (94): las faltas perdonadas ("No vino" que ya no cuenta para la regla de Reservas en línea).
+        t("noShowPardon", "id" to L, "appointmentId" to L, "userName" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
         // Abonos a ventas a crédito.
         t(
             "creditPayment", "id" to L, "number" to L, "clientId" to L, "saleId" to L, "amount" to L, "method" to S, "note" to S,

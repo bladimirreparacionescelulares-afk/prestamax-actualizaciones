@@ -16,8 +16,12 @@ data class SpaOff(
     val isLeave get() = leaveKind != null
 }
 
-/** Lo que la agenda pone en cada cita: si el paquete es regalo, si el cliente tiene notas de salud y la vez que no vino (2.ª, 3.ª…). */
-data class AgendaInfo(val giftPackages: Set<Long> = emptySet(), val healthClients: Set<Long> = emptySet(), val noShowNth: Map<Long, Int> = emptyMap())
+/**
+ * Lo que la agenda pone en cada cita: si el paquete es regalo, si el cliente tiene notas de salud y la vez que no vino (2.ª, 3.ª…).
+ * [noShows]: "Faltó N veces" (94) en las citas cuyo cliente llegó al número de la regla de Reservas en línea (ver [SpaNoShows]).
+ */
+data class AgendaInfo(val giftPackages: Set<Long> = emptySet(), val healthClients: Set<Long> = emptySet(), val noShowNth: Map<Long, Int> = emptyMap(),
+    val noShows: Map<Long, Int> = emptyMap())
 
 /**
  * La hora para la próxima cita ese [day]: [exact] = a la misma hora, con la misma terapeuta y cabina; si no se podía, la
@@ -139,7 +143,7 @@ object SpaAgenda {
             val all = r.db.spaBlockQueries.noShows().executeAsList().groupBy { it.clientId }
             wanted.associate { a -> a.id to (all[a.clientId].orEmpty().count { it.startAt < a.startAt || (it.startAt == a.startAt && it.id <= a.id) }) }
         }
-        return AgendaInfo(gifts, health, nth)
+        return AgendaInfo(gifts, health, nth, SpaNoShows.agendaCounts(r, list))
     }
 
     // ---------- La próxima cita y las repetidas ----------

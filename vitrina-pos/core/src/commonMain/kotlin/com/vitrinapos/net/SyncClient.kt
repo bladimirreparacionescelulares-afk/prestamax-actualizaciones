@@ -394,6 +394,7 @@ class SyncClient(
         if (com.vitrinapos.data.SuperReports.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_NO_REORDER) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.SuperReports.oldPrincipalText(principalName))
         if (com.vitrinapos.data.RepairsTogether.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_REPAIRS_TOGETHER) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.RepairsTogether.oldPrincipalText(principalName))
         if (com.vitrinapos.data.ApptReminders.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SPA_WA) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.ApptReminders.oldPrincipalText(principalName))
+        if (com.vitrinapos.data.SpaNoShows.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SPA_NOSHOW) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.SpaNoShows.oldPrincipalText(principalName))
         val resp = try {
             call(ApiRequest("op", opId = opId, op = forPrincipal(op), user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
         } catch (e: HttpStatusException) {
@@ -590,6 +591,8 @@ class SyncClient(
             if (com.vitrinapos.data.ApptReminders.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SPA_WA) throw KeepInQueue(com.vitrinapos.data.ApptReminders.oldPrincipalText(principalName))
             // Las horas bloqueadas sin conexión esperan a que actualicen el principal (uno viejo no las entiende).
             if (com.vitrinapos.data.SpaAgenda.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SPA_AGENDA) throw KeepInQueue(com.vitrinapos.data.SpaAgenda.oldPrincipalText(principalName))
+            // Perdonar las faltas sin conexión espera a que actualicen el principal (uno viejo no lo entiende).
+            if (com.vitrinapos.data.SpaNoShows.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SPA_NOSHOW) throw KeepInQueue(com.vitrinapos.data.SpaNoShows.oldPrincipalText(principalName))
             val resp = try {
                 call(ApiRequest("op", opId = opId, op = forPrincipal(op), user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
             } catch (e: HttpStatusException) {

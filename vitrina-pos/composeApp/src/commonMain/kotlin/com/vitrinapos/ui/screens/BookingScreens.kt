@@ -391,6 +391,9 @@ private fun BookingSettings(app: AppState, s: AppSettings, kind: String, state: 
         }
     }
 
+    // Masajes (94): clientes que faltan (NoShowScreens.kt); se guarda con "Guardar", como lo demás de la página.
+    if (kind == BookingKind.SPA) NoShowRuleCard(s, c, canEdit) { c = it }
+
     AppCard(Modifier.fillMaxWidth()) {
         Text("Horario ${kindOf(kind)}", fontWeight = FontWeight.Bold, fontSize = 17.sp)
         val days = Bookings.days(c.days)

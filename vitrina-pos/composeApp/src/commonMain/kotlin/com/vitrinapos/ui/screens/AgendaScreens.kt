@@ -428,6 +428,7 @@ private fun AppointmentCard(a: Appointment, info: com.vitrinapos.data.AgendaInfo
                 }
                 Text(listOf(a.service, a.therapist, a.room).filter { it.isNotBlank() }.joinToString(" · "),
                     fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 2)
+                ApptNoShowTag(a, info)
                 // En cabina: cuánto le falta, debajo (la etiqueta queda corta).
                 if (a.status == AppointmentStatus.IN_ROOM) Text(apptStatusText(a, now, info).removePrefix("En cabina · ").replaceFirstChar { it.uppercase() },
                     fontSize = 12.sp, color = fg, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -560,9 +561,13 @@ private fun AgendaGrid(
                                 ApptWaIcon(a)
                             }
                             Text(listOf(a.service, a.room).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(apptStatusText(a, now, info), fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1,
-                                color = if (a.status in setOf(AppointmentStatus.IN_ROOM, AppointmentStatus.NO_SHOW)) fg else AppTheme.extra.muted,
-                                fontWeight = if (a.status == AppointmentStatus.IN_ROOM) FontWeight.Bold else FontWeight.Normal)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(apptStatusText(a, now, info), fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                                    color = if (a.status in setOf(AppointmentStatus.IN_ROOM, AppointmentStatus.NO_SHOW)) fg else AppTheme.extra.muted,
+                                    fontWeight = if (a.status == AppointmentStatus.IN_ROOM) FontWeight.Bold else FontWeight.Normal)
+                                // Masajes (94): "Faltó N veces" al lado del estado (la tarjeta de 1 hora no tiene otra línea).
+                                info.noShows[a.id]?.let { Spacer(Modifier.width(4.dp)); NoShowPill(it) }
+                            }
                         }
                     }
                 }
@@ -785,6 +790,8 @@ fun AppointmentFormScreen(id: Long?, clientId: Long?, packageId: Long?, day: Lon
                 TextInput(name, { name = it }, "Nombre *", Modifier.weight(1f))
                 TextInput(phone, { phone = it }, "Teléfono", Modifier.weight(1f), keyboard = androidx.compose.ui.text.input.KeyboardType.Phone)
             }
+            // Masajes (94): "Faltó N veces" si el cliente llegó al número de la regla de Reservas en línea.
+            NoShowFormTag(client?.id, client?.phone ?: phone)
             SectionTitle("Servicio")
             if (packs.isNotEmpty()) {
                 Text("Paquetes del cliente", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)

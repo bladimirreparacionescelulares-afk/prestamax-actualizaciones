@@ -23,6 +23,8 @@ object BookingKind {
  * [perPhone]: "Protección", cuántas reservas por teléfono al día en esta página (0 = las del negocio, [AppSettings.bookingPerPhone]).
  * [mapsUrl]: el enlace de Google Maps para "Cómo llegar" de esta página (null = el del negocio, [AppSettings.bookingMapsUrl];
  * vacío = esta página no lo muestra). Ver [Bookings.perPhone] y [Bookings.mapsUrl].
+ * [noShowOn], [noShowMin], [noShowDo]: "Clientes que faltan" (94, solo masajes): desde cuántas faltas se aplica la regla y qué
+ * pasa en la página (ver [SpaNoShows]). Apagada de entrada: nada cambia hasta encenderla.
  */
 @Serializable
 data class BookingConf(
@@ -44,6 +46,9 @@ data class BookingConf(
     val cancelHours: Int = 24,
     val perPhone: Int = 0,
     val mapsUrl: String? = null,
+    val noShowOn: Boolean = false,
+    val noShowMin: Int = 2,
+    val noShowDo: String = SpaNoShows.DEPOSIT,
 ) {
     fun hiddenIds(): Set<Long> = hidden.split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
 }
@@ -197,6 +202,7 @@ object Bookings {
         maxDays = c.maxDays.coerceIn(1, 90), step = c.step.coerceIn(15, 120), minHours = c.minHours.coerceIn(0, 72),
         hidden = c.hiddenIds().take(2000).joinToString(","), depositPct = c.depositPct.coerceIn(0, 100), depositMin = c.depositMin.coerceAtLeast(0),
         cancelHours = c.cancelHours.coerceIn(0, 720), perPhone = c.perPhone.coerceIn(0, 10), mapsUrl = c.mapsUrl?.trim()?.take(300),
+        noShowMin = c.noShowMin.coerceIn(1, 10), noShowDo = c.noShowDo.takeIf { it in SpaNoShows.actions } ?: SpaNoShows.DEPOSIT,
     )
 
     /** "Protección" de la página de [kind]: cuántas reservas por teléfono al día (la suya o, si no tiene, la del negocio). */
@@ -206,7 +212,7 @@ object Bookings {
     fun mapsUrl(s: AppSettings, kind: String): String = conf(s, kind).mapsUrl ?: s.bookingMapsUrl
 
     /** Lo que se guarda en cada página desde que tiene su Protección y su Google Maps (un equipo de antes no lo conoce). */
-    private val NEW_KEYS = listOf("perPhone", "mapsUrl")
+    private val NEW_KEYS = listOf("perPhone", "mapsUrl") + SpaNoShows.CONF_KEYS
 
     /**
      * Un equipo de antes guarda la página sin [BookingConf.perPhone] ni [BookingConf.mapsUrl] (no los conoce): se quedan los

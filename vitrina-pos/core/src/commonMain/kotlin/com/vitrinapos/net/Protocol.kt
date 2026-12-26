@@ -70,8 +70,10 @@ const val PROTOCOL_VERSION = 1
  *   manda (no las entiende): esperan en la cola hasta que lo actualicen.
  * - 47: Masajes, recordatorio de la cita por WhatsApp automático: quitar el aviso de "quiere cambiarla" (✕ en la agenda, con
  *   [com.vitrinapos.data.Op.SetAppointmentWa]). A uno de antes no se le manda (no conoce la operación): espera en la cola.
+ * - 48: Masajes, clientes que faltan: perdonar las faltas de un cliente ([com.vitrinapos.data.Op.ForgiveNoShows], tabla
+ *   noShowPardon). A uno de antes no se le manda (no conoce la operación): espera en la cola.
  */
-const val NET_LEVEL = 47
+const val NET_LEVEL = 48
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -163,6 +165,8 @@ const val NET_LEVEL_CHANGE_OFFLINE = 45
 const val NET_LEVEL_SPA_AGENDA = 46
 /** Desde este nivel el principal anota lo de los recordatorios de las citas por WhatsApp (quitar el aviso de "quiere cambiarla"). */
 const val NET_LEVEL_SPA_WA = 47
+/** Desde este nivel el principal anota las faltas perdonadas de los clientes de masajes ("Perdonar las faltas"). */
+const val NET_LEVEL_SPA_NOSHOW = 48
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

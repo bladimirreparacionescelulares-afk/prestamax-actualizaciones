@@ -382,6 +382,10 @@ sealed class Op {
     @Serializable @SerialName("spaBlockRemove")
     data class RemoveSpaBlock(val id: Long, val user: String = "") : Op()
 
+    /** Masajes (94): perdona las faltas ("No vino") de un cliente: esas citas ya no cuentan para la regla de Reservas en línea. */
+    @Serializable @SerialName("spaForgive")
+    data class ForgiveNoShows(val clientId: Long?, val ids: List<Long>, val user: String = "") : Op()
+
     /** Anula el uso de una sesión: la sesión vuelve al paquete. */
     @Serializable @SerialName("sessionUseVoid")
     data class VoidSessionUse(val id: Long, val reason: String, val user: String = "") : Op()

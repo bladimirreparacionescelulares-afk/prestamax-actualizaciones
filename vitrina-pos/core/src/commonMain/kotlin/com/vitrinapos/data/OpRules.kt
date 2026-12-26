@@ -73,6 +73,8 @@ object OpRules {
         is Op.UseSession, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded, is Op.SetAppointmentWa -> listOf(Permission.SELL)
         // Masajes (92): bloquear horas de un terapeuta y quitarlas, quien da las citas.
         is Op.SaveSpaBlock, is Op.RemoveSpaBlock -> listOf(Permission.SELL)
+        // Masajes (94): perdonar las faltas de un cliente, quien registra clientes o da las citas.
+        is Op.ForgiveNoShows -> listOf(Permission.CLIENTS, Permission.SELL)
         is Op.VoidSessionUse -> listOf(Permission.VOID_SALES)
         is Op.CreateGiftBatch, is Op.UpdateGiftBatch -> listOf(Permission.CATALOG_EDIT, Permission.SETTINGS)
         is Op.RedeemGiftCard, is Op.SetMembership -> listOf(Permission.SELL)
@@ -323,6 +325,7 @@ object OpRules {
             is Op.SetAppointmentStatus -> op.copy(user = name, deviceId = deviceId)
             is Op.SaveSpaBlock -> op.copy(user = name)
             is Op.RemoveSpaBlock -> op.copy(user = name)
+            is Op.ForgiveNoShows -> op.copy(user = name)
             is Op.VoidSessionUse -> op.copy(user = name)
             is Op.VoidCreditPayment -> op.copy(user = name, deviceId = deviceId)
             is Op.SaveQuote -> op.copy(user = name)

@@ -282,6 +282,8 @@ fun ClientSpaSection(client: Client) {
         }
     }
     ClientAppointments(client.id)
+    // Masajes (94): las faltas del cliente y "Perdonar las faltas" (NoShowScreens.kt).
+    ClientNoShows(client)
     if (history.isNotEmpty()) {
         SectionTitle("Sesiones")
         AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {

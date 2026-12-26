@@ -1303,6 +1303,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.SetAppointmentWa -> { setAppointmentWaLocal(op, now); JsonNull }
                     is Op.SaveSpaBlock -> JsonPrimitive(SpaAgenda.saveBlock(this@Repository, op, now))
                     is Op.RemoveSpaBlock -> { SpaAgenda.removeBlock(this@Repository, op, now); JsonNull }
+                    is Op.ForgiveNoShows -> { SpaNoShows.forgive(this@Repository, op, now); JsonNull }
                     is Op.UseSession -> JsonPrimitive(useSessionLocal(op, now))
                     is Op.CreateGiftBatch -> JsonPrimitive(createGiftBatchLocal(op, now))
                     is Op.UpdateGiftBatch -> {
@@ -3871,7 +3872,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         } else if (op.startAt < now - 3_600_000L) throw RuleException("Esa hora ya pasó")
         val code = Bookings.newCode { db.bookingQueries.byCode(it).executeAsOneOrNull() != null }
         val total = items.sumOf { Math.round(it.price * it.qty) }
-        val deposit = if (web && op.withDeposit && conf.deposit) Payments.deposit(total, conf.depositPct, conf.depositMin) else 0L
+        // Clientes que faltan (94): la regla de la página de masajes (no dejarlo reservar en línea, o pedirle depósito siempre).
+        val forced = web && SpaNoShows.webRule(this, op.kind, phone, op.withDeposit, now)
+        val deposit = if (web && op.withDeposit && (conf.deposit || forced)) Payments.deposit(total, conf.depositPct, conf.depositMin) else 0L
         val status = if (deposit > 0) BookingStatus.HOLD else if (web && conf.confirm) BookingStatus.NEW else BookingStatus.CONFIRMED
         var appointmentId: Long? = null
         var therapist = ""
@@ -4654,6 +4657,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
             is Op.SaveSpaBlock -> "Bloqueó horas en la agenda" to join(op.therapist.trim(), "${Time.dateTime(op.startAt)} a ${Time.time(op.endAt)}", op.reason.trim())
             is Op.RemoveSpaBlock -> db.spaBlockQueries.byId(op.id).executeAsOneOrNull()?.let { "Quitó horas bloqueadas" to join(it.therapist, Time.dateTime(it.startAt)) }
+            is Op.ForgiveNoShows -> SpaNoShows.describe(this, op)
             is Op.SaveAppointment -> (if (op.id == null) "Agendó una cita" else "Cambió una cita") to "${op.clientName.trim()} · ${op.service} · ${Time.dateTime(op.startAt)}"
             is Op.SetAppointmentStatus -> db.agendaQueries.byId(op.id).executeAsOneOrNull()?.let { "Cita: ${AppointmentStatus.label(op.status)}" to "${it.clientName} · ${it.service}" }
             is Op.GiveClientCredit -> db.clientQueries.selectById(op.clientId).executeAsOneOrNull()?.let { "Dio saldo a favor" to join(it.name, m(op.amount), op.note.trim()) }

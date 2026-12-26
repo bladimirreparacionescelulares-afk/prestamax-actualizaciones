@@ -49,7 +49,7 @@
       cache: 'no-store',
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
-        if (!r.ok) throw new Error(j.error || 'No se pudo. Inténtalo otra vez.');
+        if (!r.ok) { var err = new Error(j.error || 'No se pudo. Inténtalo otra vez.'); err.status = r.status; throw err; }
         return j;
       });
     }, function () { throw new Error('Sin conexión. Revisa tu internet e inténtalo otra vez.'); });
@@ -347,7 +347,7 @@
         save('mis-reservas', mine.slice(0, 20));
         history.replaceState(null, '', base + '/r/' + encodeURIComponent(b.code) + '?k=' + encodeURIComponent(b.secret));
         code = b.code; secret = b.secret; showBooking(b, true);
-      }).catch(function (e) { st.busy = false; st.error = e.message; render(); if (/llenó|hora/.test(e.message)) loadSlots(); });
+      }).catch(function (e) { st.busy = false; if (e.status === 403) return showContact(); st.error = e.message; render(); if (/llenó|hora/.test(e.message)) loadSlots(); });
     }
     var bottom = bar(whenText() || 'Elige día y hora', money(total(), info.currency), info.deposit ? 'Continuar al pago' : 'Reservar', submit, true);
     btn = bottom.querySelector('button');
@@ -439,6 +439,20 @@
     if (!cancelled && b.status !== 'NO_SHOW' && !(b.live && b.live.ready)) timer = setTimeout(refresh, b.live ? 20000 : 60000);
   }
 
+  // ---------- Masajes (94): esta hora no se puede reservar en línea (que escriba o llame al negocio) ----------
+  function showContact() {
+    clear(root);
+    add(root, header());
+    var tel = info.whatsapp ? 'tel:+' + info.whatsapp : '';
+    add(root, h('div', { class: 'card contact' }, h('h2', { text: 'Esta hora no se puede reservar en línea' }),
+      h('p', { class: 'hint', text: 'Escríbenos y te buscamos un espacio.' }),
+      info.whatsapp ? h('a', { class: 'btn wa', href: 'https://wa.me/' + info.whatsapp, target: '_blank', rel: 'noopener', text: 'WhatsApp' }) : null,
+      tel ? h('a', { class: 'btn line', href: tel, text: 'Llamar' }) : null));
+    add(root, h('div', { class: 'foot' }, h('button', { class: 'link', onclick: function () { render(); }, text: '← Volver' })));
+    add(root, h('div', { class: 'powered', text: 'Reservas con Vitrina POS' }));
+    window.scrollTo(0, 0);
+  }
+
   // ---------- Paso 3: pagar el depósito (la hora queda guardada unos minutos) ----------
   function showPay(b) {
     paint(b.kind, b.colorDark, b.colorLight);
@@ -456,6 +470,8 @@
           l.price ? h('b', { text: money(l.price, b.currency) }) : null);
       }),
       h('div', { class: 'ln tot' }, h('span', { text: 'Total' }), h('b', { text: money(b.total, b.currency) }))));
+    // La página no pide depósito, pero esta reserva sí (masajes, 94): se le dice sin más explicación.
+    if (!(info && info.deposit)) add(root, h('div', { class: 'practice', text: 'Para esta reserva se pide un depósito de ' + money(b.deposit, b.currency) + '. Se descuenta del total el día de tu cita.' }));
     add(root, h('div', { class: 'paybox' }, h('small', { text: 'PAGA AHORA SOLO EL DEPÓSITO' }), h('div', { class: 'big', text: money(b.deposit, b.currency) }),
       h('p', { text: 'El resto (' + money(b.total - b.deposit, b.currency) + ') lo pagas al llegar. Si cancelas antes de las ' + b.cancelBefore + ', te lo devolvemos completo.' })));
     if (b.practice) add(root, h('div', { class: 'practice', text: 'Modo práctica: este negocio está probando los pagos en línea. No se cobra nada y no se pide tarjeta.' }));

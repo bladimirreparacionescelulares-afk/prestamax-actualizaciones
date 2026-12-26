@@ -304,9 +304,12 @@ class Reservas(private val s: VitrinaServer) {
         limit(call, bookLimit, "reserva:${b.id}")
         // Desde la página de masajes solo se reserva un masaje (y desde la del lavadero, solo un lavado).
         if (r.kind != b.kind) throw ApiError(HttpStatusCode.BadRequest, "Tipo de reserva no válido")
+        // Clientes que faltan (94): no dejarlo reservar en línea, o pedirle el depósito aunque la página no lo pida.
+        val forced = ReservasFaltas.forceDeposit(b.repo, r.kind, r.phone)
         // La tarjeta (si su cuenta está lista) o PayPal; el cliente elige al pagar.
-        val provider = if (!Bookings.depositOn(b.settings, r.kind)) null else Payments.depositProvider(b.settings)?.takeIf { it == Payments.PRACTICE || pay.creds(b.repo, it) != null }
+        val provider = if (!Bookings.depositOn(b.settings, r.kind) && !forced) null else Payments.depositProvider(b.settings)?.takeIf { it == Payments.PRACTICE || pay.creds(b.repo, it) != null }
             ?: paypalProvider(b).takeIf { Payments.depositPaypal(b.settings) }
+        if (forced && provider == null) throw ReservasFaltas.blocked()
         val op = Op.CreateBooking(
             r.kind, r.startAt, r.services.take(10), r.name.take(80), r.phone.take(30), r.vehicleType.take(20), r.plate.take(12),
             r.therapist.take(60), r.note.take(300), BookingSource.WEB, "Página de reservas", withDeposit = provider != null,

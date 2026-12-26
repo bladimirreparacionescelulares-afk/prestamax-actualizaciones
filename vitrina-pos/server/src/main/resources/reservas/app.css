@@ -167,3 +167,6 @@ button.opt { width: calc(100% - 32px); font: inherit; color: inherit; cursor: po
 .pp i { color: #009cde; }
 .ppsub { color: var(--muted); font-size: 13px; }
 .ppbtn { background: #ffc439; color: #111; }
+/* Masajes (94): esta hora no se puede reservar en línea (WhatsApp y Llamar). */
+.contact h2 { margin: 2px 0 0; }
+.contact .btn { display: block; text-align: center; text-decoration: none; margin-top: 8px; }
