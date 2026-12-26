@@ -77,6 +77,40 @@ class MasajesAgendaTest {
     }
 
     @Test
+    fun unEquipoDeAntesNoQuitaLaFichaDelTerapeuta() = runBlocking<Unit> {
+        val s = spa("ma-ficha")
+        val r = s.r
+        fun rosa() = Therapists.parse(r.currentSettings().spaTherapists).first { it.name == "Rosa" }
+        // Un equipo de la 1.111.1 le cambia la comisión a Rosa y agrega a Luis: manda la lista sin ":u" (no la conoce).
+        r.applyLocal(Op.SaveSettings(mapOf("spaTherapists" to "Ana:30;Carlos:25;Rosa:40:09.00-17.00;Luis:20")))
+        assertEquals(Therapist("Rosa", 40, 9 * 60, 17 * 60, userId = s.rosa), rosa())
+        assertEquals(listOf("Ana", "Carlos", "Rosa", "Luis"), Therapists.parse(r.currentSettings().spaTherapists).map { it.name })
+        // Lo mismo si llega por la cola sin internet o por la red del local (la operación es la misma).
+        r.applyLocal(Op.SaveSettings(mapOf("spaTherapists" to "Rosa:35;Ana:30")), device = "Caja vieja")
+        assertEquals(s.rosa, rosa().userId); assertEquals(35, rosa().pct)
+        // Uno nuevo que le quita la ficha a propósito, sí se la quita (y se guarda sin la marca).
+        r.updateSettings { st -> st.copy(spaTherapists = Therapists.format(Therapists.parse(st.spaTherapists).map { it.copy(userId = null) })) }
+        assertNull(rosa().userId)
+        assertEquals("Rosa:35;Ana:30", r.currentSettings().spaTherapists)
+        // Y después uno de antes no la devuelve (ya no la tenía).
+        r.applyLocal(Op.SaveSettings(mapOf("spaTherapists" to "Rosa:30;Ana:30")))
+        assertNull(rosa().userId)
+        // Uno nuevo que se la pone a otro y deja a los demás como estaban.
+        r.updateSettings { st -> st.copy(spaTherapists = Therapists.format(Therapists.parse(st.spaTherapists).map { if (it.name == "Ana") it.copy(userId = s.rosa) else it })) }
+        assertEquals("Rosa:30;Ana:30:::u${s.rosa}", r.currentSettings().spaTherapists)
+        // Lo que manda un equipo nuevo: la marca solo en el que la perdió; uno de antes lo lee igual.
+        val marked = Therapists.markUnlinked("Ana:30:09.00-17.00:13.00:u4;Rosa:25:::u7;Luis:20:09.00-17.00::u3;Carla:20",
+            "Ana:30:09.00-17.00:13.00;Rosa:25:::u7;Luis:20:09.00-17.00;Carla:20")
+        assertEquals("Ana:30:09.00-17.00:13.00:u;Rosa:25:::u7;Luis:20:09.00-17.00::u;Carla:20", marked)
+        assertEquals(listOf(null, 7L, null, null), Therapists.parse(marked).map { it.userId })
+        assertEquals("Ana:30:09.00-17.00:13.00;Rosa:25:::u7;Luis:20:09.00-17.00;Carla:20",
+            Therapists.keepFichas("Ana:30:09.00-17.00:13.00:u4;Rosa:25:::u7;Luis:20:09.00-17.00::u3", marked))
+        // Sin nada que conservar, llega igual.
+        assertEquals("Ana:30;Carlos:25", Therapists.keepFichas("", "Ana:30;Carlos:25"))
+        assertEquals("Ana:30;Carlos:25", Therapists.markUnlinked("Ana:30", "Ana:30;Carlos:25"))
+    }
+
+    @Test
     fun horasBloqueadasNoDanCitasNiSeOfrecenEnLaPagina() = runBlocking<Unit> {
         val s = spa("ma-bloqueo")
         val r = s.r

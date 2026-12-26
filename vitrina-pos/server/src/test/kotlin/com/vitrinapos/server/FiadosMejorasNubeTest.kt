@@ -239,11 +239,15 @@ class FiadosMejorasNubeTest {
         hook("""{"entry":[{"changes":[{"field":"messages","value":{"messages":[{"from":"18095550142","id":"wamid.IN11","timestamp":"1","type":"text","text":{"body":"BAJA"}}]}}]}]}""")
         assertEquals(2, repo.db.fiadoQueries.msgsAll().executeAsList().size)
         // Responder dentro de las 24 horas: texto libre por la API; queda respondido y en los mensajes del fiado.
-        calls.clear()
+        // La confirmación de "BAJA" sale de fondo y puede llegar en cualquier momento (también después de esto): se espera a la
+        // fila y se busca la respuesta por su texto, no "el único que salió".
+        server.background.drain()
+        synchronized(calls) { calls.clear() }
         val r = c.postJson("/v1/whatsapp/responder", WaReplyReq(m.id, "Sí, el viernes te esperamos"), s.token, s.user)
         assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
-        val sent = Json.parseToJsonElement(calls.single()[2]!!).jsonObject
-        assertEquals("text", sent["type"]!!.jsonPrimitive.content)
+        val sent = synchronized(calls) { calls.toList() }.filter { it[0] == "POST" && it[1].orEmpty().endsWith("/messages") }
+            .map { Json.parseToJsonElement(it[2]!!).jsonObject }
+            .single { "te esperamos" in it["text"]?.jsonObject?.get("body")?.jsonPrimitive?.content.orEmpty() }
         assertEquals("Sí, el viernes te esperamos", sent["text"]!!.jsonObject["body"]!!.jsonPrimitive.content)
         assertEquals(Fiados.MSG_ANSWERED, repo.db.fiadoQueries.msgById(m.id).executeAsOne().status)
         assertTrue(Fiados.messages(repo.db.fiadoQueries.byId(id).executeAsOne().events).any { it.text.startsWith("Le respondió") })

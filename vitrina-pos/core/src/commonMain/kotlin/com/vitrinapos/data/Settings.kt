@@ -1838,6 +1838,45 @@ object Therapists {
         val hours = if (t.start != null && t.end != null) ":${Clock.format(t.start, '.')}-${Clock.format(t.end, '.')}" else if (t.lunch != null || t.userId != null) ":" else ""
         base + hours + (t.lunch?.let { ":${Clock.format(it, '.')}" } ?: if (t.userId != null) ":" else "") + (t.userId?.let { ":u$it" } ?: "")
     }
+
+    /**
+     * Un equipo de antes (1.111.1) guarda los terapeutas sin la ficha de empleado (no la conoce): a los que llegan sin la quinta
+     * parte y tienen el mismo nombre que uno guardado con ficha, se les deja la que tenían. Un equipo nuevo que la quita a
+     * propósito manda "u" sin número ([markUnlinked]): esa sí se quita (y se guarda sin la marca). [old] = lo guardado;
+     * [incoming] = lo que llega. Si nada cambia, llega igual.
+     */
+    fun keepFichas(old: String, incoming: String): String {
+        val prev = parse(old).filter { it.userId != null }.associateBy { it.name }
+        var changed = false
+        val out = incoming.split(';').map { e ->
+            val parts = e.split(':')
+            val name = parts[0].trim()
+            when {
+                // "Sin ficha" a propósito: se guarda sin la marca.
+                parts.size >= 5 && parts[4].trim() == "u" -> { changed = true; format(parse(e)) }
+                parts.size < 5 -> prev[name]?.let { p -> changed = true; format(parse(e).map { it.copy(userId = p.userId) }) } ?: e
+                else -> e
+            }
+        }
+        return if (changed) out.filter { it.isNotBlank() }.joinToString(";") else incoming
+    }
+
+    /**
+     * Lo que manda un equipo nuevo: al terapeuta que tenía ficha en [old] y ya no la tiene en [new] se le pone "u" sin número,
+     * para que quien lo reciba sepa que se quitó a propósito ([keepFichas]). Un equipo de antes lo lee igual (solo las cuatro
+     * primeras partes).
+     */
+    fun markUnlinked(old: String, new: String): String {
+        val linked = parse(old).filter { it.userId != null }.map { it.name }.toSet()
+        if (linked.isEmpty()) return new
+        val list = parse(new)
+        if (list.none { it.userId == null && it.name in linked }) return new
+        return list.joinToString(";") { t ->
+            val e = format(listOf(t))
+            if (t.userId != null || t.name !in linked) e
+            else e + when (e.count { it == ':' }) { 1 -> ":::u"; 2 -> "::u"; else -> ":u" }
+        }
+    }
 }
 
 /** Horas del día en minutos (9:30 = 570): "09:30", "9.30", "9", "2:30 pm". */

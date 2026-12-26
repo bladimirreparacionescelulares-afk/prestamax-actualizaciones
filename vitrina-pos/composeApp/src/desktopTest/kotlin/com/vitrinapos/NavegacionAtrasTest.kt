@@ -74,7 +74,24 @@ class NavegacionAtrasTest {
 
     private fun ComposeUiTest.settle() { repeat(6) { mainClock.advanceTimeBy(100); waitForIdle() } }
 
+    /** Lo que se pone al día en otro hilo (la lista de productos, la búsqueda): se espera de verdad hasta que se cumpla. */
+    private fun ComposeUiTest.waitFor(what: String, cond: () -> Boolean) {
+        val end = System.currentTimeMillis() + 15_000
+        while (System.currentTimeMillis() < end) { if (cond()) return; mainClock.advanceTimeBy(50); Thread.sleep(20) }
+        assertTrue(cond(), what)
+    }
+
+    private fun ComposeUiTest.shows(text: String) = onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
     private fun ComposeUiTest.start(g: AppGraph, setup: (AppState) -> Unit): AppState {
+        // Los productos, las categorías y la configuración de la app (los flujos) se ponen al día en otro hilo: con la suite
+        // completa a veces la lista todavía no tenía los 60 productos al deslizar.
+        val r = g.repo
+        waitFor("la app se puso al día con la base") {
+            r.products.value.size == r.db.productQueries.selectActive().executeAsList().size &&
+                r.categories.value.size == r.db.categoryQueries.selectAll().executeAsList().size &&
+                r.settings.value.toMap() == r.currentSettings().toMap()
+        }
         ScanWedge.reset(); TypingFocus.reset()
         var app: AppState? = null
         mainClock.autoAdvance = false
@@ -166,7 +183,7 @@ class NavegacionAtrasTest {
         onNodeWithText("Producto 01", useUnmergedTree = true).assertDoesNotExist()
         // La búsqueda también se queda.
         onNode(hasSetTextAction()).performTextInput("Producto 5"); settle()
-        onNodeWithText("Producto 59", useUnmergedTree = true).assertExists()
+        waitFor("la búsqueda muestra Producto 59") { shows("Producto 59") }
         app.open(Screen.ProductForm(app.product("Producto 59").id)); settle()
         app.back(); settle()
         onNode(hasSetTextAction()).assert(hasText("Producto 5"))

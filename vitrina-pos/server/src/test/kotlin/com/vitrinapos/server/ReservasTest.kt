@@ -320,6 +320,22 @@ class ReservasTest {
         assertTrue(free("Carla")[14 * 60]!!)
     }
 
+    /** Un equipo de antes (1.111.1) que guarda los terapeutas por la nube no les quita su ficha de empleado; uno nuevo sí puede. */
+    @Test
+    fun masajesUnEquipoDeAntesNoQuitaLaFicha() = testApplication {
+        val c = api()
+        val s = c.business("spa3@armonia.com", "Spa Armonía", "SPA")
+        val repo = server.tenants.repo(s.biz)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("spaTherapists" to "Yanelis:30:::u77;Carla:30"))).status)
+        // El de antes cambia la comisión de Yanelis: manda la lista sin ":u77".
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("spaTherapists" to "Yanelis:35;Carla:30"))).status)
+        assertEquals("Yanelis:35:::u77;Carla:30", repo.currentSettings().spaTherapists)
+        // Uno nuevo que se la quita a propósito (marca "u" sin número): se quita.
+        val nuevo = com.vitrinapos.data.Therapists.markUnlinked(repo.currentSettings().spaTherapists, "Yanelis:35;Carla:30")
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("spaTherapists" to nuevo))).status)
+        assertEquals("Yanelis:35;Carla:30", repo.currentSettings().spaTherapists)
+    }
+
     /** Un negocio con lavadero y masajes: dos páginas, cada una con lo suyo y sin ver lo del otro. */
     @Test
     fun lavaderoYMasajesSeparados() = testApplication {

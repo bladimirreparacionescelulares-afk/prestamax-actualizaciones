@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.use
@@ -226,6 +227,33 @@ class MasajesAgendaTest {
         val next = runBlocking { r.appointmentsBetween(Time.addDays(Time.startOfDay(), 7), Time.addDays(Time.startOfDay(), 8)) }.single()
         assertEquals(laura.startAt + 7 * 24 * hour, next.startAt)
         assertEquals("Ana", next.therapist); assertEquals("Cabina 2", next.room); assertEquals(laura.packageId, next.packageId)
+        r.close()
+    }
+
+    /** En el celular la línea de abajo del título ("Laura Méndez · Relajante… · le quedan 9 sesiones del paquete") baja a dos líneas, sin "…". */
+    @Test
+    fun agendamosLaProximaEnElCelularNoSeCorta() = runDesktopComposeUiTest(width = 412, height = 900) {
+        val s = sample("ma-proxima-celular")
+        val r = s.g.repo
+        val laura = runBlocking { r.appointmentsBetween(Time.startOfDay(), Time.addDays(Time.startOfDay(), 1)).first { it.clientName == "Laura Méndez" } }
+        runBlocking { r.setAppointmentStatus(laura.id, AppointmentStatus.DONE) }
+        val done = runBlocking { r.appointment(laura.id)!! }
+        val st = AppState(s.g, kotlinx.coroutines.MainScope())
+        st.repo.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first { it.role == Roles.ADMIN }
+        mainClock.autoAdvance = false
+        setContent {
+            CompositionLocalProvider(LocalAppState provides st) {
+                com.vitrinapos.ui.theme.VitrinaTheme(dark = false) { Box(Modifier.fillMaxSize()) { NextAppointmentSheet(done) {} } }
+            }
+        }
+        settle()
+        val line = onNode(hasText("le quedan 9 sesiones del paquete", substring = true))
+        line.assertExists()
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        line.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertEquals(2, layout.lineCount, "baja a dos líneas")
+        assertTrue(!layout.hasVisualOverflow, "no se corta con …")
         r.close()
     }
 

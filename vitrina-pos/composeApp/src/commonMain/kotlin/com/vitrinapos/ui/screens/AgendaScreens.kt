@@ -1024,7 +1024,9 @@ fun NextAppointmentSheet(a: Appointment, onClose: () -> Unit) {
     fun weeksText(w: Int) = if (w == 1) "1 semana" else "$w semanas"
     com.vitrinapos.ui.components.AdaptiveSheet(onDismiss = onClose, width = 480.dp, maxHeight = 680.dp, tag = "hoja-proxima") { phone ->
         com.vitrinapos.ui.components.SheetTitle("¿Agendamos la próxima?", onClose,
-            subtitle = listOfNotNull(a.clientName, a.service, left?.let { "le ${if (it == 1) "queda 1 sesión" else "quedan $it sesiones"} del paquete" }).joinToString(" · "))
+            subtitle = listOfNotNull(a.clientName, a.service, left?.let { "le ${if (it == 1) "queda 1 sesión" else "quedan $it sesiones"} del paquete" }).joinToString(" · "),
+            // En el celular no cabe en una línea: baja a dos en vez de cortarse.
+            subtitleLines = 2)
         Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState()).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             weeks.forEach { w ->
                 val sl = slots[w]

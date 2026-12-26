@@ -260,6 +260,32 @@ class PantallaTest {
         assertEquals(HttpStatusCode.OK, c.get("/tv-app/tv.js").status)
     }
 
+    /**
+     * Quién cambia la TV: en un negocio sin usuarios con PIN (todo permitido), los empleados sin entrada al programa (solo
+     * Recursos Humanos o el ponchador) no cuentan como usuarios; con un usuario que entra con PIN, sí se pide el administrador.
+     */
+    @Test
+    fun losEmpleadosSinEntradaNoPidenUsuarioParaLaTv() = testApplication {
+        val c = api()
+        val s = c.business("sinpin@farmacia.com", "Farmacia Sin PIN")
+        server.control.addExtraModule(s.biz, Modules.TV, 0)
+        val repo = server.tenants.repo(s.biz)
+        // El administrador de la cuenta ya no entra al programa y queda un empleado sin entrada (activo).
+        val admin = repo.db.appUserQueries.selectAll().executeAsList().single()
+        repo.db.appUserQueries.setUsesApp(0, admin.role, admin.pinHash, admin.id)
+        repo.applyLocal(Op.SaveEmployee(com.vitrinapos.data.EmployeeDraft(null, "Pedro Gómez", usesApp = false), null, "Dueño", false))
+        val users = repo.db.appUserQueries.selectAll().executeAsList()
+        assertTrue(users.any { it.active == 1L && it.usesApp == 0L }, users.toString())
+        assertTrue(com.vitrinapos.data.Hr.loginUsers(users).isEmpty())
+        // Sin usuario (el equipo solo): da el código.
+        val sinUsuario = c.postJson("/v1/tv/enlace", TvLinkReq(), s.token)
+        assertEquals(HttpStatusCode.OK, sinUsuario.status, sinUsuario.bodyAsText())
+        assertTrue(Regex("\\d{4}").matches(sinUsuario.body<CustomerTv.Link>().code))
+        // Con un usuario que entra con PIN, sin decir quién: solo el administrador.
+        repo.db.appUserQueries.setUsesApp(1, admin.role, admin.pinHash, admin.id)
+        assertEquals(HttpStatusCode.Forbidden, c.postJson("/v1/tv/enlace", TvLinkReq(), s.token).status)
+    }
+
     @Test
     fun limiteDeIntentosDelCodigo() = testApplication {
         val c = api()

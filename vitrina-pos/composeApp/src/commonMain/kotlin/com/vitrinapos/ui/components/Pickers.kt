@@ -157,11 +157,11 @@ fun SheetButtons(phone: Boolean, secondary: (@Composable (Modifier) -> Unit)? = 
 
 /** El título de una ventana pequeña con su ✕ a la derecha. */
 @Composable
-fun SheetTitle(title: String, onClose: () -> Unit, subtitle: String? = null) {
+fun SheetTitle(title: String, onClose: () -> Unit, subtitle: String? = null, subtitleLines: Int = 1) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            subtitle?.let { Text(it, fontSize = 12.5.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            subtitle?.let { Text(it, fontSize = 12.5.sp, color = AppTheme.extra.muted, maxLines = subtitleLines, overflow = TextOverflow.Ellipsis) }
         }
         IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Cerrar", tint = AppTheme.extra.muted) }
     }

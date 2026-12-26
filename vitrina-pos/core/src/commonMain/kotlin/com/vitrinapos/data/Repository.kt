@@ -1159,13 +1159,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.SaveSettings -> {
                         // Cambio de ambiente de la DGII: no con comprobantes sin enviar, y lo de antes queda en su ambiente.
                         op.values["fiscalEnv"]?.let { fiscal.beforeEnvChange(it) }
-                        // Las páginas de reservas guardadas desde un equipo de antes no borran su Protección ni su Google Maps.
-                        val pages = if (op.values.keys.any { it == "bookingWash" || it == "bookingSpa" }) currentSettings() else null
+                        // Las páginas de reservas guardadas desde un equipo de antes no borran su Protección ni su Google Maps,
+                        // y los terapeutas guardados desde uno de antes no pierden su ficha de empleado.
+                        val pages = if (op.values.keys.any { it == "bookingWash" || it == "bookingSpa" || it == "spaTherapists" }) currentSettings() else null
                         op.values.forEach { (k, v) ->
                             val keep = when {
                                 pages == null -> v
                                 k == "bookingWash" -> Bookings.keepNewFields(pages.bookingWash, v)
                                 k == "bookingSpa" -> Bookings.keepNewFields(pages.bookingSpa, v)
+                                k == "spaTherapists" -> Therapists.keepFichas(pages.spaTherapists, v)
                                 else -> v
                             }
                             db.settingQueries.upsert(k, keep)
@@ -7208,6 +7210,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val shared = all.filterKeys { it !in AppSettings.LOCAL_KEYS }
         val current = base.toMap()
         val changed = shared.filter { (k, v) -> current[k] != v }
+            // Al terapeuta al que se le quitó la ficha se le marca, para que no parezca un guardado de un equipo de antes.
+            .mapValues { (k, v) -> if (k == "spaTherapists") Therapists.markUnlinked(current[k].orEmpty(), v) else v }
         if (changed.isNotEmpty()) run(Op.SaveSettings(changed))
     }
 

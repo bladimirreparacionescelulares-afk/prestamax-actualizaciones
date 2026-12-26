@@ -301,8 +301,7 @@ class BasculaMejorasUiTest {
         settle()
         onNodeWithText("Guardar").performClick()
         waitFor { app().scaleAsk != null }
-        settle()
-        onNodeWithText("¿Enviarlo a la báscula ahora?").assertExists()
+        waitFor { has("¿Enviarlo a la báscula ahora?") }
         onNodeWithText("Después").performClick()
         settle()
         assertTrue(fake.got.isEmpty())
@@ -326,10 +325,11 @@ class BasculaMejorasUiTest {
         waitFor { has("Listo: Jamón picado ya está en la báscula") }
         // 4. Editar en hoja: con el interruptor apagado ofrece "Enviar 2 cambios a la báscula".
         runBlocking { s.g.repo.updateSettings { it.copy(scaleAutoSend = false) } }
-        settle()
+        // La configuración de la pantalla se pone al día un instante después (en otro hilo): se espera a que se vea apagado,
+        // si no, "offerScaleSend" todavía lo ve encendido y lo manda solo sin ofrecer el botón.
+        waitFor { !app().settingsNow.scaleAutoSend }
         app().offerScaleSend(listOf(id(s.g, "Queso de freir"), id(s.g, "Longaniza")), "Listo: se guardaron 3 cambios")
-        settle()
-        onNodeWithText("Listo: se guardaron 3 cambios").assertExists()
+        waitFor { has("Listo: se guardaron 3 cambios") && has("Enviar 2 cambios a la báscula") }
         onNodeWithText("Enviar 2 cambios a la báscula").performClick()
         waitFor { fake.got.size == 2 }
         assertEquals(setOf("Queso de freir", "Longaniza"), fake.got[1].map { it.name }.toSet())

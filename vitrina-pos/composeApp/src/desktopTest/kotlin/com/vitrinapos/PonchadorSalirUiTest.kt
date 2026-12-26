@@ -69,7 +69,16 @@ class PonchadorSalirUiTest {
         assertTrue(cond(), what)
     }
 
+    /**
+     * La configuración y los usuarios de la app (los flujos) se ponen al día en otro hilo un instante después de guardar: con
+     * la suite completa a veces todavía no tenían el PIN de Marta o el ajuste recién cambiado. Se espera a que estén como la base.
+     */
+    private fun ComposeUiTest.caughtUp(k: Kiosk) = waitFor("la app se puso al día con la base") {
+        k.r.users.value == k.r.db.appUserQueries.selectAll().executeAsList() && k.r.settings.value.toMap() == k.r.currentSettings().toMap()
+    }
+
     private fun ComposeUiTest.start(k: Kiosk): AppState {
+        caughtUp(k)
         ScanWedge.reset(); TypingFocus.reset()
         PonchadorPreview.state = null; PonchadorPreview.now = null; PonchadorPreview.pin = ""
         KioskCameras.fake = { _ -> FakeKioskCamera(PonchadorShots.anaFace) }
@@ -77,7 +86,7 @@ class PonchadorSalirUiTest {
         mainClock.autoAdvance = false
         setContent { App(k.g) { a -> a.kiosk = true; app = a } }
         settle()
-        onNodeWithText("Pon tu PIN de ponchar").assertExists()
+        waitFor("se ve el teclado del ponchador") { runCatching { onNodeWithText("Pon tu PIN de ponchar").assertExists() }.isSuccess }
         return app!!
     }
 
@@ -244,6 +253,7 @@ class PonchadorSalirUiTest {
     @Test
     fun queNoSePuedaSalirEnConfiguracion() = runDesktopComposeUiTest(width = 1440, height = 900) {
         val k = sample("ponchador-config-salir")
+        caughtUp(k)
         KioskCameras.fake = { _ -> FakeKioskCamera(PonchadorShots.anaFace) }
         var app: AppState? = null
         mainClock.autoAdvance = false
@@ -256,7 +266,7 @@ class PonchadorSalirUiTest {
             }
         }
         settle(6)
-        onNodeWithText("Que no se pueda salir").assertExists()
+        waitFor("abrió Configuración → Ponchador") { runCatching { onNodeWithText("Que no se pueda salir").assertExists() }.isSuccess }
         onNodeWithText("Fijar la app en la pantalla").assertExists()
         onNodeWithTag("ponchador-consejo-windows").assertExists()
         onNodeWithTag("ponchador-consejo-android").assertExists()
