@@ -50,6 +50,8 @@ object OfflineQueue {
         is Op.SaveSpaBlock, is Op.RemoveSpaBlock,
         // Masajes (94): perdonar las faltas de un cliente espera en la cola como las citas.
         is Op.ForgiveNoShows,
+        // Masajes (96): la nota de la sesión espera en la cola como el cambio de estado de la cita.
+        is Op.SaveSpaNote,
         // Taller: la nota de la orden espera en la cola como el cambio de estado; un abono más pide internet (es una venta).
         is Op.SetRepairNote,
         // Fotos, diagnóstico del técnico y presupuesto aprobado (73): esperan en la cola como la nota (la foto se sube aparte).

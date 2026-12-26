@@ -401,6 +401,16 @@ sealed class Op {
     @Serializable @SerialName("spaForgive")
     data class ForgiveNoShows(val clientId: Long?, val ids: List<Long>, val user: String = "") : Op()
 
+    /**
+     * Masajes (96): la nota de la sesión de la cita [appointmentId] al terminarla: [zones] tocadas, [pressure] (ver
+     * [SpaNotes.PRESSURES]), [oil] y "Cómo va / para la próxima" ([note]). Una por cita: guardarla otra vez la cambia. Devuelve su id.
+     */
+    @Serializable @SerialName("spaNote")
+    data class SaveSpaNote(
+        val appointmentId: Long, val zones: List<String> = emptyList(), val pressure: String = "", val oil: String = "", val note: String = "",
+        val user: String = "",
+    ) : Op()
+
     /** Anula el uso de una sesión: la sesión vuelve al paquete. */
     @Serializable @SerialName("sessionUseVoid")
     data class VoidSessionUse(val id: Long, val reason: String, val user: String = "") : Op()
@@ -1911,6 +1921,8 @@ enum class Permission(val title: String, val detail: String) {
     DELIVER("Entregar pedidos a domicilio", "Mis entregas: salir con el pedido, cobrar en la puerta y entregarlo (el mensajero)"),
     WHOLESALE("Vender al por mayor", "Usar el botón \"Por mayor\" en Vender (sin él, pide el PIN de un encargado)"),
     FIADOS("Fiados de equipos", "Fiar equipos en cuotas, reprogramar, perdonar recargos, anular y aprobar comprobantes (cobrar cuotas va con Cobrar abonos)"),
+    // Masajes (96): para la terapeuta. Con él solo ve "Mi agenda", aunque tenga otros permisos (ver SpaMine).
+    SPA_OWN("Solo mi agenda", "Masajes: entra y solo ve sus citas de hoy y mañana, marca Llegó, En cabina y Terminar y anota la nota de la sesión. No ve la caja, ni precios, ni reportes"),
 }
 
 object Permissions {

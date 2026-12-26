@@ -1112,6 +1112,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 if (op is Op.SaveEmployee && op.e.usesApp && op.e.active && ent.maxUsers > 0 && active.none { it.id == op.e.id } && active.size >= ent.maxUsers)
                     throw ApiError(HttpStatusCode.Forbidden, "Tu plan permite ${ent.maxUsers} usuarios que entran al programa. Puedes registrarlo sin entrada al programa.")
                 Rules.deny(op, user)?.let { throw ApiError(HttpStatusCode.Forbidden, it) }
+                // Masajes (96): con "Solo mi agenda", solo sus citas.
+                com.vitrinapos.data.SpaMine.denyOwn(repo, op, user)?.let { throw ApiError(HttpStatusCode.Forbidden, it) }
                 // Sucursales que permite el plan.
                 // Los almacenes (solo guardan, no venden) no cuentan para el límite de sucursales del plan.
                 if (op is Op.SaveBranch && op.id == null && op.warehouse != true && ent.maxBranches > 0 &&
@@ -1220,6 +1222,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val changes = member?.let { m ->
                     val u = repo.db.appUserQueries.selectById(m).executeAsOneOrNull()
                     MemberPrivacy.filter(page.changes, m, personal = u != null && Rules.can(u, com.vitrinapos.data.Permission.PERSONAL_DEBTS))
+                        // Masajes (96): la terapeuta con "Solo mi agenda" no recibe la caja, las ventas ni las cuentas en su celular.
+                        .let { if (com.vitrinapos.data.SpaMine.only(u)) com.vitrinapos.data.SpaMine.filter(it, com.vitrinapos.data.SpaMine.therapistOf(repo.currentSettings(), u!!)) else it }
                 } ?: shared?.changes ?: page.changes
                 // El plan como está ahora (sale de lo guardado en memoria: no cuesta nada): el equipo lo ve al momento. El número
                 // se lee antes que el plan: si cambia entre los dos, la próxima espera responde enseguida.

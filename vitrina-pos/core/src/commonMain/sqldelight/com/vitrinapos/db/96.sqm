@@ -1,0 +1,20 @@
+-- Masajes (96): la nota de cada sesión al terminar la cita (ver SpaNote.sq). Con la tabla vacía todo queda como antes.
+CREATE TABLE IF NOT EXISTS spaNote (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  appointmentId INTEGER NOT NULL,
+  clientId INTEGER,
+  clientName TEXT NOT NULL DEFAULT '',
+  therapist TEXT NOT NULL DEFAULT '',
+  service TEXT NOT NULL DEFAULT '',
+  sessionAt INTEGER NOT NULL,
+  zones TEXT NOT NULL DEFAULT '',
+  pressure TEXT NOT NULL DEFAULT '',
+  oil TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS spaNote_client ON spaNote(clientId, sessionAt);
+CREATE INDEX IF NOT EXISTS spaNote_appointment ON spaNote(appointmentId);

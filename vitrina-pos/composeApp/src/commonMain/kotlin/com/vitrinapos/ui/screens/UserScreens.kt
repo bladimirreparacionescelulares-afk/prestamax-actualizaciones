@@ -523,6 +523,8 @@ private fun ColumnScope.AccessSection(app: AppState, u: AppUser, users: List<App
                     Permission.LABELS -> ms.modLabels
                     // Venta al por mayor (85): solo si el negocio la encendió.
                     Permission.WHOLESALE -> ms.wholesaleOn
+                    // Masajes (96): "Solo mi agenda", solo con masajes.
+                    Permission.SPA_OWN -> ms.modSpa
                     else -> true
                 }
             }.forEachIndexed { i, p ->

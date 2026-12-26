@@ -142,7 +142,7 @@ fun SpaScreen(initialTab: Int = 0) {
                     }
                 }
             } else if (tab == 2) {
-                item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { TherapistsSection() } }
+                item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { TherapistsSection(); SpaNoteOptionsCard() } }
             } else if (tab == 3) {
                 item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { SpaReportsSection() } }
             } else {
@@ -284,6 +284,7 @@ fun ClientSpaSection(client: Client) {
     ClientAppointments(client.id)
     // Masajes (94): las faltas del cliente y "Perdonar las faltas" (NoShowScreens.kt).
     ClientNoShows(client)
+    ClientSessionTimeline(client.id)
     if (history.isNotEmpty()) {
         SectionTitle("Sesiones")
         AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {

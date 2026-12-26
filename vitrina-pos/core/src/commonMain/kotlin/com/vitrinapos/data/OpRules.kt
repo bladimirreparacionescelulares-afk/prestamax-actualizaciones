@@ -70,7 +70,9 @@ object OpRules {
         is Op.GiveClientCredit, is Op.CashOutClientCredit, is Op.RemoveClientCredit -> listOf(Permission.CLIENT_CREDIT)
         // Puntos para clientes (74): el ajuste a mano, quien maneja el saldo a favor (lo mismo que dar o quitar saldo).
         is Op.AdjustPoints -> listOf(Permission.CLIENT_CREDIT)
-        is Op.UseSession, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded, is Op.SetAppointmentWa -> listOf(Permission.SELL)
+        is Op.UseSession, is Op.SaveAppointment, is Op.MarkReminded, is Op.SetAppointmentWa -> listOf(Permission.SELL)
+        // Masajes (96): marcar la cita y anotar la nota de la sesión, quien da las citas o la terapeuta con "Solo mi agenda" (las suyas).
+        is Op.SetAppointmentStatus, is Op.SaveSpaNote -> listOf(Permission.SELL, Permission.SPA_OWN)
         // Masajes (92): bloquear horas de un terapeuta y quitarlas, quien da las citas.
         is Op.SaveSpaBlock, is Op.RemoveSpaBlock -> listOf(Permission.SELL)
         // Masajes (94): perdonar las faltas de un cliente, quien registra clientes o da las citas.
@@ -210,6 +212,7 @@ object OpRules {
         if (op is Op.ClockPunch && op.userId != user.id && !can(user, Permission.USERS) && !can(user, Permission.HR_STAFF)) return "Cada quien poncha con su propio PIN"
         if (op is Op.HrOp) HrBook.deny(op, user)?.let { return it }
         if (op is Op.StaffCardOp) StaffCards.deny(op, user) { can(user, it) }?.let { return it }
+        SpaMine.deny(op, user)?.let { return it }
         val need = permissionFor(op) ?: return null
         if (need.none { can(user, it) }) return "No tienes permiso para esto (${need.first().title})"
         if (op is Op.DebtOp) Debts.deny(op) { can(user, it) }?.let { return it }
@@ -329,6 +332,7 @@ object OpRules {
             is Op.RemoveSpaBlock -> op.copy(user = name)
             is Op.ForgiveNoShows -> op.copy(user = name)
             is Op.SaveSpaExtra -> op.copy(user = name)
+            is Op.SaveSpaNote -> op.copy(user = name)
             is Op.VoidSessionUse -> op.copy(user = name)
             is Op.VoidCreditPayment -> op.copy(user = name, deviceId = deviceId)
             is Op.SaveQuote -> op.copy(user = name)

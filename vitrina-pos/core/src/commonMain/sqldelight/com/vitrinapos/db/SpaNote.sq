@@ -1,0 +1,51 @@
+-- Masajes (96): la nota de cada sesión, que se anota al terminar la cita: las zonas (separadas por coma), la presión (SUAVE,
+-- MEDIA o FUERTE), el aceite y "Cómo va / para la próxima". Una por cita (guardarla otra vez la cambia). Del cliente y la cita
+-- se copia lo que se muestra (nombre, terapeuta, servicio y la hora de la sesión) para la ficha y "Última vez".
+CREATE TABLE spaNote (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  appointmentId INTEGER NOT NULL,
+  clientId INTEGER,
+  clientName TEXT NOT NULL DEFAULT '',
+  therapist TEXT NOT NULL DEFAULT '',
+  service TEXT NOT NULL DEFAULT '',
+  sessionAt INTEGER NOT NULL,
+  zones TEXT NOT NULL DEFAULT '',
+  pressure TEXT NOT NULL DEFAULT '',
+  oil TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+
+CREATE INDEX spaNote_client ON spaNote(clientId, sessionAt);
+CREATE INDEX spaNote_appointment ON spaNote(appointmentId);
+
+insert:
+INSERT INTO spaNote(appointmentId, clientId, clientName, therapist, service, sessionAt, zones, pressure, oil, note, userName, createdAt, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+update:
+UPDATE spaNote SET zones = ?, pressure = ?, oil = ?, note = ?, userName = ?, updatedAt = ? WHERE id = ?;
+
+lastId:
+SELECT last_insert_rowid();
+
+byId:
+SELECT * FROM spaNote WHERE id = ?;
+
+byAppointment:
+SELECT * FROM spaNote WHERE appointmentId = ? ORDER BY id LIMIT 1;
+
+-- Las notas del cliente, la más reciente primero (la línea de tiempo de su ficha).
+ofClient:
+SELECT * FROM spaNote WHERE clientId = ? ORDER BY sessionAt DESC, id DESC LIMIT ?;
+
+-- La última nota del cliente antes de [sessionAt] (sin la de esa misma cita): "Última vez" en la cita siguiente.
+lastBefore:
+SELECT * FROM spaNote WHERE clientId = ? AND sessionAt < ? AND appointmentId != ? ORDER BY sessionAt DESC, id DESC LIMIT 1;
+
+-- Cambia cuando se anota o se cambia una nota (las pantallas se ponen al día).
+all:
+SELECT id, updatedAt FROM spaNote;

@@ -931,6 +931,8 @@ fun AppointmentDetailScreen(id: Long) {
     var tip by remember { mutableStateOf<Long?>(null) }
     // Al terminar: "¿Agendamos la próxima?" y, al cerrarla, lo que seguía (el ticket de la sesión o cobrar).
     var askNext by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // Masajes (96): antes, "Notas de la sesión".
+    var askNotes by remember { mutableStateOf(false) }
     fun set(status: String, then: (() -> Unit)? = null) {
         if (busy) return
         busy = true
@@ -938,7 +940,7 @@ fun AppointmentDetailScreen(id: Long) {
             runCatching { app.repo.setAppointmentStatus(id, status, if (status == AppointmentStatus.DONE) tip ?: 0 else 0) }
                 .onSuccess { useId ->
                     busy = false
-                    if (status == AppointmentStatus.DONE) askNext = { if (useId > 0) app.open(Screen.SessionTicket(useId)); then?.invoke() }
+                    if (status == AppointmentStatus.DONE) { askNotes = true; askNext = { if (useId > 0) app.open(Screen.SessionTicket(useId)); then?.invoke() } }
                 }
                 .onFailure { busy = false; app.toast(it.message ?: "No se pudo") }
         }
@@ -973,6 +975,7 @@ fun AppointmentDetailScreen(id: Long) {
             client?.healthNotes?.takeIf { it.isNotBlank() }?.let {
                 AppCard(color = AppTheme.extra.warnSoft) { Text("⚠ Antes de empezar: $it", fontSize = 13.sp, color = AppTheme.extra.warn) }
             }
+            LastSessionCard(x)
             if (x.status != AppointmentStatus.DONE && x.status != AppointmentStatus.CANCELLED) {
                 val next = when (x.status) {
                     AppointmentStatus.PENDING -> AppointmentStatus.CONFIRMED
@@ -1023,7 +1026,8 @@ fun AppointmentDetailScreen(id: Long) {
         }
     }
     val after = askNext
-    if (after != null && a != null) NextAppointmentSheet(a!!) { askNext = null; after() }
+    if (after != null && a != null && askNotes) SessionNotesSheet(a!!) { askNotes = false }
+    else if (after != null && a != null) NextAppointmentSheet(a!!) { askNext = null; after() }
 }
 
 /**

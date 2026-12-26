@@ -252,7 +252,10 @@ fun App(graph: AppGraph, onReady: (AppState) -> Unit = {}) {
                                 .onPreviewKeyEvent { app.lastActivity = com.vitrinapos.data.Time.now(); false },
                         ) {
                             // Pedidos a domicilio (77): el mensajero solo ve Mis entregas y Mi cuadre.
-                            if (current?.role == com.vitrinapos.data.Roles.COURIER) com.vitrinapos.ui.screens.CourierShell(app) else MainShell(app)
+                            if (current?.role == com.vitrinapos.data.Roles.COURIER) com.vitrinapos.ui.screens.CourierShell(app)
+                            // Masajes (96): con "Solo mi agenda", la terapeuta solo ve Mi agenda.
+                            else if (com.vitrinapos.data.SpaMine.only(current)) com.vitrinapos.ui.screens.MiAgendaShell(app)
+                            else MainShell(app)
                         }
                     }
                 }

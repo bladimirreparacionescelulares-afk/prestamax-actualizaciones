@@ -211,6 +211,8 @@ class SyncServer(
             throw Denied(if (req.user.isBlank()) "Entra con tu usuario en este equipo para continuar" else "El usuario ${req.user} no existe en el equipo principal")
         }
         OpRules.deny(op, user)?.let { throw Denied(it) }
+        // Masajes (96): con "Solo mi agenda", solo sus citas.
+        com.vitrinapos.data.SpaMine.denyOwn(repo, op, user)?.let { throw Denied(it) }
         // El ponchado conserva su hora (pudo hacerse sin conexión con el principal); lo demás queda a nombre del usuario revisado.
         val stamped = if (op is Op.ClockPunch) op else OpRules.stamp(op, user, deviceId)
         return stamped to user.name

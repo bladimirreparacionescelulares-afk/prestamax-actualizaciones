@@ -161,6 +161,9 @@ object RowCodec {
             "createdAt" to L, "updatedAt" to L),
         // Masajes (94): las faltas perdonadas ("No vino" que ya no cuenta para la regla de Reservas en línea).
         t("noShowPardon", "id" to L, "appointmentId" to L, "userName" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
+        // Masajes (96): la nota de cada sesión (una por cita).
+        t("spaNote", "id" to L, "appointmentId" to L, "clientId" to L, "clientName" to S, "therapist" to S, "service" to S, "sessionAt" to L,
+            "zones" to S, "pressure" to S, "oil" to S, "note" to S, "userName" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
         // Abonos a ventas a crédito.
         t(
             "creditPayment", "id" to L, "number" to L, "clientId" to L, "saleId" to L, "amount" to L, "method" to S, "note" to S,

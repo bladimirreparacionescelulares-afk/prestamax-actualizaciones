@@ -74,8 +74,10 @@ const val PROTOCOL_VERSION = 1
  *   noShowPardon). A uno de antes no se le manda (no conoce la operación): espera en la cola.
  * - 49: Masajes, extras dentro de la cita: los extras de los servicios ([com.vitrinapos.data.Op.SaveSpaExtra]), la cita con sus
  *   extras y la reserva del mostrador con extras. A uno de antes no se le manda (guardaría la cita sin ellos): espera en la cola.
+ * - 50: Masajes: la nota de cada sesión (zonas, presión, aceite y "para la próxima", tabla spaNote, con
+ *   [com.vitrinapos.data.Op.SaveSpaNote]). A uno de antes no se le manda (no conoce la operación): espera en la cola.
  */
-const val NET_LEVEL = 49
+const val NET_LEVEL = 50
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -171,6 +173,8 @@ const val NET_LEVEL_SPA_WA = 47
 const val NET_LEVEL_SPA_NOSHOW = 48
 /** Desde este nivel el principal guarda los extras de los servicios de masajes y los de cada cita. */
 const val NET_LEVEL_SPA_EXTRAS = 49
+/** Desde este nivel el principal guarda las notas de las sesiones de masajes (y "Solo mi agenda" de la terapeuta). */
+const val NET_LEVEL_SPA_NOTES = 50
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

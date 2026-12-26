@@ -386,6 +386,7 @@ class SyncClient(
         if (com.vitrinapos.data.StaffCards.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_STAFF_CARD) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.StaffCards.oldPrincipalText(principalName))
         if (com.vitrinapos.data.Fiados.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_DEVICE_CREDIT) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Fiados.oldPrincipalText(principalName))
         if (com.vitrinapos.data.SpaAgenda.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SPA_AGENDA) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.SpaAgenda.oldPrincipalText(principalName))
+        if (com.vitrinapos.data.SpaNotes.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SPA_NOTES) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.SpaNotes.oldPrincipalText(principalName))
         if (com.vitrinapos.data.Envases.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_ENVASES) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Envases.oldPrincipalText(principalName))
         if (com.vitrinapos.data.Recipes.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_RECIPES) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Recipes.oldPrincipalText(principalName))
         if (com.vitrinapos.data.Loyalty.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_LOYALTY) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Loyalty.oldPrincipalText(principalName))
@@ -596,6 +597,8 @@ class SyncClient(
             if (com.vitrinapos.data.SpaNoShows.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SPA_NOSHOW) throw KeepInQueue(com.vitrinapos.data.SpaNoShows.oldPrincipalText(principalName))
             // Los extras de los servicios y las citas con extras esperan a que actualicen el principal (uno viejo los perdería).
             if (com.vitrinapos.data.SpaExtras.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SPA_EXTRAS) throw KeepInQueue(com.vitrinapos.data.SpaExtras.oldPrincipalText(principalName))
+            // Las notas de las sesiones sin conexión esperan a que actualicen el principal (uno viejo no las entiende).
+            if (com.vitrinapos.data.SpaNotes.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SPA_NOTES) throw KeepInQueue(com.vitrinapos.data.SpaNotes.oldPrincipalText(principalName))
             val resp = try {
                 call(ApiRequest("op", opId = opId, op = forPrincipal(op), user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
             } catch (e: HttpStatusException) {
