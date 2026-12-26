@@ -50,22 +50,53 @@ data class PayOutcome(
 /** La clave de una tarjeta (o cuenta de PayPal) guardada en la pasarela, para volver a cobrar sin que el cliente esté. */
 data class VaultCard(val token: String, val brand: String, val last4: String, val expires: String)
 
-class PayEngine(private val tenants: Tenants) {
+class PayEngine(private val tenants: Tenants, private val salidas: Salidas = Salidas()) {
     private val json = Json { ignoreUnknownKeys = true }
+
+    // ---------- Bancos: límite de llamadas a la vez y corte cuando no contestan (incidente del 11/12) ----------
+    // Cada banco (y su ambiente de pruebas, aparte) tiene como mucho [BANK_MAX] llamadas a la vez y, si deja de contestar,
+    // se corta un minuto ("El banco no está contestando ahora; intenta en un minuto"). Un "no" del banco o un error de las
+    // claves de un negocio no cuenta como "no contesta": solo la falta de respuesta, el tiempo vencido y los 5xx.
+
+    /** El corte y el límite de [provider] en ese ambiente. */
+    fun guard(provider: String, real: Boolean): Guard {
+        val name = Payments.providerName(provider)
+        return salidas.guard(provider.lowercase() + if (real) "" else "-pruebas", name + if (real) "" else " (pruebas)", BANK_MAX, Salidas.BANK_DOWN)
+    }
+
+    /** Si [provider] está cortado, lanza [ServiceDown] sin llamarlo (antes de apartar un cobro automático). */
+    fun ensureUp(provider: String, real: Boolean) {
+        if (provider == Payments.AZUL || provider == Payments.CARDNET || provider == Payments.PAYPAL) guard(provider, real).ensureUp()
+    }
+
+    private fun cardnet(c: PayCreds, method: String, url: String, body: String?): Pair<Int, String> =
+        guard(Payments.CARDNET, c.env == REAL).call({ it.first >= 500 }) { http(method, url, body) }
+
+    private fun paypal(k: PaypalKeys, method: String, url: String, body: String?, headers: Map<String, String>): Pair<Int, String> =
+        guard(Payments.PAYPAL, k.live).call({ it.first >= 500 }) { paypalHttp(method, url, body, headers) }
+
+    private fun azul(k: AzulApiKeys, url: String, body: String, headers: Map<String, String>): Pair<Int, String> =
+        guard(Payments.AZUL, k.real).call({ it.first >= 500 }) { azulHttp(k, url, body, headers) }
 
     /** Llamada HTTP a CardNET (se cambia en las pruebas). Devuelve código y cuerpo. */
     var http: (method: String, url: String, body: String?) -> Pair<Int, String> = { method, url, body ->
-        val b = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(30)).header("Accept", "application/json")
+        val b = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(BANK_TIMEOUT_S)).header("Accept", "application/json")
         if (body != null) b.header("Content-Type", "application/json").method(method, HttpRequest.BodyPublishers.ofString(body))
         else b.method(method, HttpRequest.BodyPublishers.noBody())
         val r = client.sendWithin(b.build(), HttpResponse.BodyHandlers.ofString())
         r.statusCode() to r.body()
     }
-    private val client by lazy { HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build() }
+    private val client by lazy { HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(BANK_CONNECT_S)).build() }
 
     companion object {
         const val TEST = "TEST"
         const val REAL = "REAL"
+
+        /** Llamadas a la vez a un mismo banco: un banco lento no puede tomar los 96 hilos de los pedidos. */
+        const val BANK_MAX = 8
+        /** Conectar: 5 s. Respuesta: 25 s (con el cuerpo, 30 s en total: ver sendWithin). */
+        const val BANK_CONNECT_S = 5L
+        const val BANK_TIMEOUT_S = 25L
 
         /** Lo que hay que escribir de cada proveedor (lo da el banco al afiliarse). */
         val required = mapOf(
@@ -231,7 +262,7 @@ class PayEngine(private val tenants: Tenants) {
 
     /** Llamada a PayPal (se cambia en las pruebas): método, dirección, cuerpo y encabezados; devuelve código y cuerpo. */
     var paypalHttp: (String, String, String?, Map<String, String>) -> Pair<Int, String> = { method, url, body, headers ->
-        val b = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(30))
+        val b = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(BANK_TIMEOUT_S))
         headers.forEach { (k, v) -> b.header(k, v) }
         b.method(method, if (body != null) HttpRequest.BodyPublishers.ofString(body) else HttpRequest.BodyPublishers.noBody())
         val r = client.sendWithin(b.build(), HttpResponse.BodyHandlers.ofString())
@@ -241,9 +272,9 @@ class PayEngine(private val tenants: Tenants) {
 
     private fun paypalToken(k: PaypalKeys): String {
         val basic = Base64.getEncoder().encodeToString("${k.clientId}:${k.secret}".toByteArray())
-        val (code, text) = runCatching { paypalHttp("POST", paypalBase(k) + "/v1/oauth2/token", "grant_type=client_credentials",
+        val (code, text) = runCatching { paypal(k, "POST", paypalBase(k) + "/v1/oauth2/token", "grant_type=client_credentials",
             mapOf("Authorization" to "Basic $basic", "Content-Type" to "application/x-www-form-urlencoded", "Accept" to "application/json")) }
-            .getOrElse { throw ApiError(HttpStatusCode.BadGateway, "No se pudo hablar con PayPal. Inténtalo otra vez.") }
+            .getOrElse { if (it is ServiceDown || it is OutboundInTransaction) throw it; throw ApiError(HttpStatusCode.BadGateway, "No se pudo hablar con PayPal. Inténtalo otra vez.") }
         val t = runCatching { json.parseToJsonElement(text).jsonObject["access_token"]?.jsonPrimitive?.contentOrNull }.getOrNull()
         if (code !in 200..299 || t.isNullOrBlank()) throw ApiError(HttpStatusCode.BadGateway, "PayPal no aceptó las claves")
         return t
@@ -276,9 +307,9 @@ class PayEngine(private val tenants: Tenants) {
                 }) })
             }) })
         }.toString()
-        val (code, text) = runCatching { paypalHttp("POST", paypalBase(k) + "/v2/checkout/orders", body,
+        val (code, text) = runCatching { paypal(k, "POST", paypalBase(k) + "/v2/checkout/orders", body,
             mapOf("Authorization" to "Bearer ${paypalToken(k)}", "Content-Type" to "application/json", "PayPal-Request-Id" to order)) }
-            .getOrElse { if (it is ApiError) throw it; throw ApiError(HttpStatusCode.BadGateway, "No se pudo hablar con PayPal. Inténtalo otra vez.") }
+            .getOrElse { if (it is ApiError || it is OutboundInTransaction) throw it; throw ApiError(HttpStatusCode.BadGateway, "No se pudo hablar con PayPal. Inténtalo otra vez.") }
         val j = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
         val id = j?.get("id")?.jsonPrimitive?.contentOrNull
         val link = j?.get("links")?.jsonArray?.map { it.jsonObject }?.firstOrNull { it["rel"]?.jsonPrimitive?.contentOrNull in setOf("payer-action", "approve") }
@@ -293,7 +324,7 @@ class PayEngine(private val tenants: Tenants) {
      * null = no se pudo saber (el pago queda abierto y la revisión de fondo lo vuelve a consultar).
      */
     fun paypalCapture(k: PaypalKeys, orderId: String, usd: Long): PayOutcome? {
-        val (code, text) = runCatching { paypalHttp("POST", paypalBase(k) + "/v2/checkout/orders/$orderId/capture", "{}",
+        val (code, text) = runCatching { paypal(k, "POST", paypalBase(k) + "/v2/checkout/orders/$orderId/capture", "{}",
             mapOf("Authorization" to "Bearer ${paypalToken(k)}", "Content-Type" to "application/json", "PayPal-Request-Id" to "cap-$orderId")) }
             .getOrElse { return paypalOrder(k, orderId, usd) }
         val j = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
@@ -306,7 +337,7 @@ class PayEngine(private val tenants: Tenants) {
      * PENDING si el cliente no lo terminó, EXPIRED si PayPal ya no lo tiene; null si no se pudo saber.
      */
     fun paypalOrder(k: PaypalKeys, orderId: String, usd: Long): PayOutcome? {
-        val (code, text) = runCatching { paypalHttp("GET", paypalBase(k) + "/v2/checkout/orders/$orderId", null,
+        val (code, text) = runCatching { paypal(k, "GET", paypalBase(k) + "/v2/checkout/orders/$orderId", null,
             mapOf("Authorization" to "Bearer ${paypalToken(k)}", "Accept" to "application/json")) }.getOrNull() ?: return null
         if (code == 404) return PayOutcome(Payments.EXPIRED, message = "PayPal ya no tiene ese pedido")
         if (code !in 200..299) return null
@@ -355,7 +386,7 @@ class PayEngine(private val tenants: Tenants) {
                 put("stored_credential", buildJsonObject { put("payment_initiator", "MERCHANT"); put("usage", "SUBSEQUENT"); put("usage_pattern", "SUBSCRIPTION_PREPAID") })
             }) })
         }.toString()
-        val (code, text) = runCatching { paypalHttp("POST", paypalBase(k) + "/v2/checkout/orders", body,
+        val (code, text) = runCatching { paypal(k, "POST", paypalBase(k) + "/v2/checkout/orders", body,
             mapOf("Authorization" to "Bearer ${paypalToken(k)}", "Content-Type" to "application/json", "PayPal-Request-Id" to requestId, "Prefer" to "return=representation")) }
             .getOrElse { return null }
         val j = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
@@ -386,7 +417,7 @@ class PayEngine(private val tenants: Tenants) {
 
     /** Borra en PayPal la cuenta guardada (DELETE /v3/vault/payment-tokens/{id}). Si no se puede, no pasa nada: aquí ya se borró. */
     fun paypalDeleteVault(k: PaypalKeys, vaultId: String): Boolean = runCatching {
-        paypalHttp("DELETE", paypalBase(k) + "/v3/vault/payment-tokens/" + java.net.URLEncoder.encode(vaultId, "UTF-8"), null,
+        paypal(k, "DELETE", paypalBase(k) + "/v3/vault/payment-tokens/" + java.net.URLEncoder.encode(vaultId, "UTF-8"), null,
             mapOf("Authorization" to "Bearer ${paypalToken(k)}", "Accept" to "application/json")).first in 200..299
     }.getOrDefault(false)
 
@@ -405,7 +436,7 @@ class PayEngine(private val tenants: Tenants) {
 
     /** Llamada al API JSON de Azul (se cambia en las pruebas): dirección, cuerpo y encabezados; devuelve código y cuerpo. */
     var azulHttp: (AzulApiKeys, String, String, Map<String, String>) -> Pair<Int, String> = { keys, url, body, headers ->
-        val b = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(120)).POST(HttpRequest.BodyPublishers.ofString(body))
+        val b = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(BANK_TIMEOUT_S)).POST(HttpRequest.BodyPublishers.ofString(body))
         headers.forEach { (k, v) -> b.header(k, v) }
         val r = azulClient(keys).sendWithin(b.build(), HttpResponse.BodyHandlers.ofString())
         r.statusCode() to r.body()
@@ -417,7 +448,7 @@ class PayEngine(private val tenants: Tenants) {
         (k.certBytes?.inputStream() ?: java.io.FileInputStream(k.certPath)).use { ks.load(it, k.certPass.toCharArray()) }
         val kmf = javax.net.ssl.KeyManagerFactory.getInstance(javax.net.ssl.KeyManagerFactory.getDefaultAlgorithm()).apply { init(ks, k.certPass.toCharArray()) }
         val ssl = javax.net.ssl.SSLContext.getInstance("TLS").apply { init(kmf.keyManagers, null, null) }
-        HttpClient.newBuilder().sslContext(ssl).connectTimeout(Duration.ofSeconds(15)).build()
+        HttpClient.newBuilder().sslContext(ssl).connectTimeout(Duration.ofSeconds(BANK_CONNECT_S)).build()
     }
     private fun azulApiUrl(k: AzulApiKeys, alt: Boolean = false) = when {
         !k.real -> "https://pruebas.azul.com.do/webservices/JSON/Default.aspx"
@@ -425,7 +456,7 @@ class PayEngine(private val tenants: Tenants) {
         else -> "https://pagos.azul.com.do/webservices/JSON/Default.aspx"
     }
     private fun azulPost(k: AzulApiKeys, method: String, body: String, alt: Boolean = false): Pair<Int, String> =
-        azulHttp(k, azulApiUrl(k, alt) + method, body, mapOf("Content-Type" to "application/json", "Auth1" to k.auth1, "Auth2" to k.auth2))
+        azul(k, azulApiUrl(k, alt) + method, body, mapOf("Content-Type" to "application/json", "Auth1" to k.auth1, "Auth2" to k.auth2))
 
     /**
      * Venta con la tarjeta guardada (sin número de tarjeta). [order] va como OrderNumber y CustomOrderId (para consultarla después).
@@ -599,18 +630,28 @@ class PayEngine(private val tenants: Tenants) {
      * Si el banco no responde, se espera hasta una hora más antes de soltar la hora (Azul no tiene consulta: una aprobación
      * firmada que llegue tarde igual se anota).
      */
-    fun sweep(repo: Repository, now: Long = System.currentTimeMillis()): Boolean {
+    fun sweep(repo: Repository, now: Long = System.currentTimeMillis(), askBank: Boolean = true): Boolean {
         var before = now - Payments.HOLD_MINUTES * 60_000
+        var unasked = false
         for (p in repo.db.paymentQueries.stale(before).executeAsList()) {
             if (p.provider != Payments.CARDNET && p.provider != Payments.PAYPAL) continue
-            val o = checked(repo, p, now)
+            val o = if (askBank) checked(repo, p, now) else known(p, now).also { if (it == null) unasked = true }
             if (o?.status == Payments.APPROVED) { record(repo, p, o); repo.metaPut("paysk.${p.id}", "") }
             else if (o == null && p.createdAt > now - (Payments.HOLD_MINUTES + 60) * 60_000) before = minOf(before, p.createdAt)
         }
         if (repo.db.paymentQueries.stale(before).executeAsList().isNotEmpty())
             repo.applyLocal(Op.ExpirePayments(before), "Nube", "Nube", MAIN_BRANCH)
+        // Sin preguntar (una página): los que faltan los pregunta la revisión de fondo dentro de 2 minutos.
+        if (unasked) tenants.idOf(repo)?.let { pending += it; sweeper }
         return repo.db.paymentQueries.stale(now + 1).executeAsList().isNotEmpty()
     }
+
+    /**
+     * Lo mismo, desde una página (reservas, enlaces de pago): nunca espera al banco dentro del pedido. Usa la última
+     * respuesta que se tiene del banco; lo que no se sabe todavía queda apartado y lo pregunta la revisión de fondo
+     * (cada 2 minutos, en su propio hilo).
+     */
+    fun sweepLocal(repo: Repository, now: Long = System.currentTimeMillis()): Boolean = sweep(repo, now, askBank = false)
 
     /** Última consulta al banco de cada cobro (orden → hora y respuesta): las páginas llaman [sweep] seguido y no hay que preguntar cada vez. */
     private val lastCheck = ConcurrentHashMap<String, Pair<Long, PayOutcome?>>()
@@ -619,6 +660,9 @@ class PayEngine(private val tenants: Tenants) {
         if (lastCheck.size > 5_000) lastCheck.clear()
         return gatewayStatus(repo, p).also { lastCheck[p.orderNumber] = now to it }
     }
+
+    /** Lo último que dijo el banco de un cobro (sin preguntar), si es de hace menos de 5 minutos. */
+    private fun known(p: Payment, now: Long): PayOutcome? = lastCheck[p.orderNumber]?.let { (at, o) -> if (now - at in 0 until 5 * 60_000) o else null }
 
     /**
      * Pregunta al banco cómo terminó un cobro de un negocio (sin cobrar nada). Solo CardNET y PayPal tienen consulta.
@@ -667,8 +711,8 @@ class PayEngine(private val tenants: Tenants) {
             put("OrdenId", order); put("TransactionId", Secure.digits(6))
             put("Amount", amount.toString()); put("Tax", "0"); put("Ipclient", ip.take(15))
         }.toString()
-        val (code, text) = runCatching { http("POST", cardnetBase(c.env) + "/sessions", body) }
-            .getOrElse { throw ApiError(HttpStatusCode.BadGateway, "No se pudo hablar con CardNET. Inténtalo otra vez.") }
+        val (code, text) = runCatching { cardnet(c, "POST", cardnetBase(c.env) + "/sessions", body) }
+            .getOrElse { if (it is ServiceDown || it is OutboundInTransaction) throw it; throw ApiError(HttpStatusCode.BadGateway, "No se pudo hablar con CardNET. Inténtalo otra vez.") }
         val j = runCatching { json.parseToJsonElement(text) as JsonObject }.getOrNull()
         val session = j?.get("SESSION")?.jsonPrimitive?.contentOrNull
         val sk = j?.get("session-key")?.jsonPrimitive?.contentOrNull
@@ -679,7 +723,7 @@ class PayEngine(private val tenants: Tenants) {
 
     /** Pregunta a CardNET cómo terminó la sesión (la vuelta del navegador no trae firma: esto es lo único que vale). */
     fun cardnetResult(c: PayCreds, session: String, sk: String): PayOutcome? {
-        val (code, text) = runCatching { http("GET", cardnetBase(c.env) + "/sessions/" + session + "?sk=" + sk, null) }.getOrNull() ?: return null
+        val (code, text) = runCatching { cardnet(c, "GET", cardnetBase(c.env) + "/sessions/" + session + "?sk=" + sk, null) }.getOrNull() ?: return null
         if (code == 404) return PayOutcome(Payments.EXPIRED, message = "La sesión del banco venció")
         if (code !in 200..299) return null
         val j = runCatching { json.parseToJsonElement(text) as JsonObject }.getOrNull() ?: return null

@@ -164,10 +164,10 @@ class Clientes(private val s: VitrinaServer, private val t: Tienda) {
             c.u("INSERT INTO cliente_codigo(cliente_id, tipo, codigo_hash, vence) VALUES (?, ?, ?, now() + make_interval(mins => ?))", id, kind, codeHash(id, kind, code), CODE_MINUTES)
         }
         val first = name.trim().substringBefore(' ')
-        if (kind == VERIFY) s.mailer.send(email, "Tu código de Vitrina Pedidos: $code",
+        if (kind == VERIFY) s.mail.send(email, "Tu código de Vitrina Pedidos: $code",
             "Hola $first:\n\nTu código para confirmar tu correo en Vitrina Pedidos es $code. Vence en $CODE_MINUTES minutos.\n\n" +
                 "Si no creaste una cuenta en Vitrina Pedidos, ignora este correo.")
-        else s.mailer.send(email, "Tu código para cambiar la contraseña: $code",
+        else s.mail.send(email, "Tu código para cambiar la contraseña: $code",
             "Hola $first:\n\nTu código para cambiar la contraseña de Vitrina Pedidos es $code. Vence en $CODE_MINUTES minutos.\n\n" +
                 "Si no lo pediste, ignora este correo: tu contraseña no cambia.")
     }

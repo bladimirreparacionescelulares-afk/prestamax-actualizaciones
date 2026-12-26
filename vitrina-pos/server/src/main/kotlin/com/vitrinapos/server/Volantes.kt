@@ -27,7 +27,7 @@ fun VitrinaServer.sendPayslips(biz: Long, repo: Repository, op: Op.PayPayroll) {
     if (mails.isEmpty()) return
     Thread {
         for ((userId, to, msg) in mails) {
-            val ok = runCatching { mailer.send(to, msg.first, msg.second) }.getOrDefault(false)
+            val ok = runCatching { mail.send(to, msg.first, msg.second) }.getOrDefault(false)
             if (ok) runCatching { repo.applyLocal(Op.MarkPayslipSent(userId, op.from, op.to, "correo", "Nube"), "Nube", "Nube") }
             else volLog.warn("No se pudo enviar un volante del negocio {}", biz)
         }

@@ -138,8 +138,8 @@ fun VitrinaServer.editBusiness(id: Long, r: BusinessEdit): BusinessEdited {
         val text = "Hola${if (acc.name.isBlank()) "" else " " + acc.name}:\n\nEl correo para entrar a Vitrina POS de ${b.name} cambió de ${acc.email} a $email.\n\n" +
             "Desde ahora entras a la app con $email y la misma contraseña. Tus equipos siguen funcionando como siempre.\n\n" +
             "Si no pediste este cambio, escríbenos enseguida."
-        runCatching { mailer.send(acc.email, "Cambió el correo de tu cuenta de Vitrina POS", text) }
-        runCatching { mailer.send(email, "Cambió el correo de tu cuenta de Vitrina POS", text) }
+        runCatching { mail.send(acc.email, "Cambió el correo de tu cuenta de Vitrina POS", text) }
+        runCatching { mail.send(email, "Cambió el correo de tu cuenta de Vitrina POS", text) }
         changed += "Correo"
     }
     if (ownerName != null) { control.setAccountName(acc.id, ownerName); log("Cambió el nombre del dueño", acc.name, ownerName); changed += "Dueño" }

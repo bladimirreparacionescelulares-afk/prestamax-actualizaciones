@@ -77,13 +77,19 @@ class WhatsAppCloud(private val s: VitrinaServer) {
 
     /** La llamada a Meta: método, dirección, cuerpo (JSON o nada) y la clave. Devuelve código y cuerpo. Las pruebas la cambian. */
     var http: (method: String, url: String, body: String?, token: String) -> Pair<Int, String> = { method, url, body, token ->
-        val b = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(25)).header("Accept", "application/json").header("Authorization", "Bearer $token")
+        val b = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(15)).header("Accept", "application/json").header("Authorization", "Bearer $token")
         if (body != null) b.header("Content-Type", "application/json").method(method, HttpRequest.BodyPublishers.ofString(body))
         else b.method(method, HttpRequest.BodyPublishers.noBody())
         val r = client.sendWithin(b.build(), HttpResponse.BodyHandlers.ofString())
         r.statusCode() to r.body()
     }
-    private val client by lazy { HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build() }
+    private val client by lazy { HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build() }
+
+    /**
+     * Meta: como mucho 8 llamadas a la vez y, si deja de contestar (sin respuesta o 5xx), se corta un minuto (incidente del
+     * 11/12). Cortado, cuenta como "Meta ocupado": el recibo y "Recordar" quedan en la fila y salen solos después.
+     */
+    private val guard get() = s.salidas.guard("whatsapp", "WhatsApp (Meta)", 8, Salidas.WHATSAPP_DOWN)
 
     /** Lo secreto de la conexión (cifrado en la base del negocio; nunca sale de la nube). */
     @Serializable
@@ -128,7 +134,8 @@ class WhatsAppCloud(private val s: VitrinaServer) {
     }
 
     private fun call(c: Creds, method: String, path: String, body: String?): Pair<Int, String> =
-        runCatching { http(method, WhatsAppAuto.GRAPH + path, body, c.token) }.getOrElse { 599 to "" }
+        runCatching { guard.call({ it.first >= 500 }) { http(method, WhatsAppAuto.GRAPH + path, body, c.token) } }
+            .getOrElse { if (it is OutboundInTransaction) throw it; 599 to "" }
 
     /**
      * Manda una plantilla a [phone] (como lo escribió el negocio). Queda en whatsapp_envio. Con "la clave no sirve", el negocio
@@ -608,7 +615,8 @@ class WhatsAppCloud(private val s: VitrinaServer) {
             put("messaging_product", "whatsapp"); put("to", from.filter(Char::isDigit)); put("type", "text")
             putJsonObject("text") { put("body", "Listo: no te mandaremos más avisos por WhatsApp. Si cambias de idea, avísale al negocio.") }
         }.toString()
-        runCatching { call(c, "POST", "/${c.phoneNumberId}/messages", body) }
+        // De fondo: Meta espera la respuesta del webhook enseguida y no tiene que esperar a su propio envío.
+        s.background.run("whatsapp-baja") { runCatching { call(c, "POST", "/${c.phoneNumberId}/messages", body) } }
     }
 
     companion object {

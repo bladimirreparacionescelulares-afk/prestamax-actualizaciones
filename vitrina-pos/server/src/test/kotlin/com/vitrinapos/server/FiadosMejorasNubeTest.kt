@@ -263,6 +263,7 @@ class FiadosMejorasNubeTest {
         meta = { _, _, _ -> 429 to """{"error":{"message":"Too many","code":130429}}""" }
         val cuota = com.vitrinapos.data.Debts.decode(repo.db.fiadoQueries.byId(id).executeAsOne().cuotas)[0].amount
         assertEquals(HttpStatusCode.OK, c.op(s, Op.CollectFiado(id, cuota, 0, PaymentMethods.CASH)).status)
+        server.background.drain() // el recibo sale en la fila de fondo (el equipo no espera)
         val rr: WaRemindReply = c.postJson("/v1/whatsapp/recordar", WaRemindReq(listOf(id)), s.token, s.user).body()
         assertTrue(rr.results.single().queued); assertFalse(rr.results.single().sent)
         assertEquals(listOf(WhatsAppAuto.Tpl.RECEIPT.key, WhatsAppAuto.Tpl.REMINDER.key), server.whatsapp.pending(repo).map { it.tpl })

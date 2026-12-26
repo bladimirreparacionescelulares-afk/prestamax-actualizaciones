@@ -151,16 +151,21 @@ class AutoRenew(private val s: VitrinaServer) {
         log.info("Tarjeta quitada: negocio {}", business)
     }
 
-    /** Borra la clave en la pasarela (Azul DataVault DELETE / PayPal vault). Si falla, no importa: aquí ya no existe. */
+    /**
+     * Borra la clave en la pasarela (Azul DataVault DELETE / PayPal vault). Si falla, no importa: aquí ya no existe.
+     * Va en la fila de fondo: quien quitó o cambió la tarjeta no espera al banco.
+     */
     private fun forget(c: SavedCard) {
         val t = runCatching { token(c) }.getOrNull() ?: return
-        runCatching {
-            when (c.provider) {
-                Payments.AZUL -> azulApiKeys()?.let { s.pay.azulDeleteToken(it, t) }
-                Payments.PAYPAL -> billing.paypalKeysOrNull()?.let { s.pay.paypalDeleteVault(it, t) }
-                else -> Unit
-            }
-        }.onFailure { log.warn("No se pudo borrar la tarjeta en la pasarela: {}", it.message) }
+        s.background.run("borrar-tarjeta-plan") {
+            runCatching {
+                when (c.provider) {
+                    Payments.AZUL -> azulApiKeys()?.let { s.pay.azulDeleteToken(it, t) }
+                    Payments.PAYPAL -> billing.paypalKeysOrNull()?.let { s.pay.paypalDeleteVault(it, t) }
+                    else -> Unit
+                }
+            }.onFailure { log.warn("No se pudo borrar la tarjeta en la pasarela: {}", it.message) }
+        }
     }
 
     /** El dueño enciende o apaga la renovación en Mi plan. */
@@ -260,6 +265,11 @@ class AutoRenew(private val s: VitrinaServer) {
         val amount = billing.amount(biz, months)
         if (amount <= 0) return null
         val usd = if (c.provider == Payments.PAYPAL) billing.usd(amount).takeIf { it > 0 } ?: return null else 0
+        // Si el banco está cortado (no contesta), no se aparta un intento en balde: se prueba en la próxima vuelta.
+        when (c.provider) {
+            Payments.AZUL -> azulApiKeys()?.let { s.pay.ensureUp(Payments.AZUL, it.real) }
+            Payments.PAYPAL -> billing.paypalKeysOrNull()?.let { s.pay.ensureUp(Payments.PAYPAL, it.live) }
+        }
         val order = s.pay.newOrder()
         val id = control.claimAutoCharge(biz, until, attempt, order, c.provider, label(c), amount, months) ?: return null
         val pid = control.addOnlinePayment(biz, control.subscription(biz)?.planId.orEmpty(), months, amount, methodOf(c.provider), order, usd)
@@ -304,7 +314,7 @@ class AutoRenew(private val s: VitrinaServer) {
                 if (!control.setAutoState(a.id, "practica", "Práctica: no se cobró y el plan no cambió", open)) return "practica"
                 pid?.let { control.onlinePractice(it, o.card, o.ref) }
                 ownerEmail(a.businessId)?.let { to ->
-                    s.mailer.send(to, "Vitrina POS · Renovación de práctica", "Era una prueba de la renovación automática: no se cobró nada a tu ${a.card} y tu plan no cambió.")
+                    s.mail.send(to, "Vitrina POS · Renovación de práctica", "Era una prueba de la renovación automática: no se cobró nada a tu ${a.card} y tu plan no cambió.")
                 }
                 return "practica"
             }
@@ -339,7 +349,7 @@ class AutoRenew(private val s: VitrinaServer) {
             append("Puedes pagar ahora con otra tarjeta, PayPal o transferencia: abre Vitrina POS → Mi plan → Pagar ahora.\n")
             append("Tarjeta: ${a.card} · Monto: ${Billing.money(a.amount)}")
         }
-        s.mailer.send(to, "Vitrina POS · No pudimos cobrar tu plan", body)
+        s.mail.send(to, "Vitrina POS · No pudimos cobrar tu plan", body)
     }
 
     /** Correo de 3 días antes (una sola vez por vencimiento). */
@@ -352,7 +362,7 @@ class AutoRenew(private val s: VitrinaServer) {
             "(plan ${control.subscription(c.businessId)?.planId?.let { control.plan(it)?.name ?: it }.orEmpty()} · ${if (c.months == 12) "1 año" else "1 mes"}).\n" +
             "Si quieres cambiar algo, entra a Vitrina POS → Mi plan: ahí puedes cambiar o quitar la tarjeta, o apagar la renovación." +
             (if (c.provider == Payments.PRACTICE) "\n\n(Modo práctica: no se cobra nada.)" else "")
-        if (s.mailer.send(to, "Vitrina POS · $subject", body)) control.markReminder(c.businessId, until, NOTICE_SOON)
+        if (s.mail.send(to, "Vitrina POS · $subject", body)) control.markReminder(c.businessId, until, NOTICE_SOON)
     }
 
     /** La tarjeta guardada está vencida: no se intenta cobrar; se le pide cambiarla (una vez por vencimiento). */
@@ -361,7 +371,7 @@ class AutoRenew(private val s: VitrinaServer) {
         val to = ownerEmail(c.businessId) ?: return
         val body = "Tu ${label(c)} guardada para renovar el plan está vencida, así que no la vamos a cobrar.\n" +
             "Cámbiala en Vitrina POS → Mi plan → Cambiar tarjeta, o paga con otra forma antes del ${Billing.dayMonth(until)}."
-        if (s.mailer.send(to, "Vitrina POS · Tu tarjeta guardada está vencida", body)) control.markReminder(c.businessId, until, NOTICE_EXPIRED)
+        if (s.mail.send(to, "Vitrina POS · Tu tarjeta guardada está vencida", body)) control.markReminder(c.businessId, until, NOTICE_EXPIRED)
     }
 
     /**
@@ -443,13 +453,13 @@ class AutoRenew(private val s: VitrinaServer) {
         if (ChronoUnit.DAYS.between(localDay(now), localDay(until)) > 1) throw ApiError(HttpStatusCode.Conflict, "Todavía no le toca: se cobra el ${Billing.dayMonth(until)}")
         if (expiredAt(c, now)) throw ApiError(HttpStatusCode.Conflict, "La tarjeta está vencida: mándale el enlace para pagar")
         if (!ready(c.provider)) throw ApiError(HttpStatusCode.Conflict, "Faltan las claves de ${Payments.providerName(c.provider)} para cobrar solo (vitrina-cobros)")
-        synchronized(this) {
-            val tries = control.autoCharges(business, until)
-            if (tries.any { it.state != "fallo" }) throw ApiError(HttpStatusCode.Conflict, "Ese período ya se cobró o el banco todavía no responde")
-            if (tries.size >= MAX_ATTEMPTS) throw ApiError(HttpStatusCode.Conflict, "Ya se intentó muchas veces: mándale el enlace para pagar")
-            if (!c.active) control.setCardActive(business, true, "")
-            return charge(control.savedCard(business)!!, until, tries.size + 1, now) ?: throw ApiError(HttpStatusCode.Conflict, "No se pudo intentar ahora")
-        }
+        // Sin candado alrededor del banco (antes esperaba toda la renovación de la noche): dos intentos a la vez no pueden
+        // cobrar el mismo período, porque la base aparta cada intento una sola vez (claimAutoCharge).
+        val tries = control.autoCharges(business, until)
+        if (tries.any { it.state != "fallo" }) throw ApiError(HttpStatusCode.Conflict, "Ese período ya se cobró o el banco todavía no responde")
+        if (tries.size >= MAX_ATTEMPTS) throw ApiError(HttpStatusCode.Conflict, "Ya se intentó muchas veces: mándale el enlace para pagar")
+        if (!c.active) control.setCardActive(business, true, "")
+        return charge(control.savedCard(business)!!, until, tries.size + 1, now) ?: throw ApiError(HttpStatusCode.Conflict, "No se pudo intentar ahora")
     }
 
     /** El panel manda al dueño un correo con el enlace para pagar su plan. */
@@ -460,7 +470,7 @@ class AutoRenew(private val s: VitrinaServer) {
             ?: throw ApiError(HttpStatusCode.Conflict, "No hay pago en línea encendido (tarjeta o PayPal)")
         val start = billing.startOnline(business, months, method, origin)
         val amount = control.payment(start.paymentId)?.amount ?: 0
-        val ok = s.mailer.send(to, "Vitrina POS · Enlace para pagar tu plan",
+        val ok = s.mail.send(to, "Vitrina POS · Enlace para pagar tu plan",
             "Aquí tienes el enlace para pagar tu plan de Vitrina POS (${Billing.money(amount)} · ${Billing.months(months)}):\n${start.url}\n\n" +
                 "Ahí puedes pagar con otra tarjeta y dejarla guardada para que se renueve sola. También puedes pagar con PayPal o transferencia desde la app → Mi plan.")
         if (!ok) throw ApiError(HttpStatusCode.BadGateway, "No se pudo enviar el correo")

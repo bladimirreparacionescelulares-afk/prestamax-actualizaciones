@@ -99,6 +99,10 @@ class ControlStore(
     /** Datos en memoria (2.7d): se declara antes de migrar, que ya escribe. */
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Any?>>()
 
+    /** Transacciones abiertas en este hilo: un banco, el correo o WhatsApp nunca se llaman dentro de una (ver [Salidas]). */
+    private val inTx: ThreadLocal<Int> = ThreadLocal.withInitial { 0 }
+    fun inTransaction(): Boolean = inTx.get() > 0
+
     init { migrate() }
 
     override fun close() = ds.close()
@@ -114,7 +118,8 @@ class ControlStore(
 
     fun <T> tx(block: (Connection) -> T): T = ds.connection.use { c ->
         c.autoCommit = false
-        try { block(c).also { c.commit(); cache.clear() } } catch (e: Throwable) { c.rollback(); throw e }
+        inTx.set(inTx.get() + 1)
+        try { block(c).also { c.commit(); cache.clear() } } catch (e: Throwable) { c.rollback(); throw e } finally { inTx.set(inTx.get() - 1) }
     }
 
     /**
@@ -123,7 +128,8 @@ class ControlStore(
      */
     fun <T> txOwn(block: (Connection) -> T): T = ds.connection.use { c ->
         c.autoCommit = false
-        try { block(c).also { c.commit() } } catch (e: Throwable) { c.rollback(); throw e }
+        inTx.set(inTx.get() + 1)
+        try { block(c).also { c.commit() } } catch (e: Throwable) { c.rollback(); throw e } finally { inTx.set(inTx.get() - 1) }
     }
 
     private fun <T> q(sql: String, vararg args: Any?, map: (ResultSet) -> T): List<T> = ds.connection.use { c -> c.q(sql, *args, map = map) }
@@ -761,7 +767,7 @@ class ControlStore(
         q("SELECT accion, detalle, creado FROM admin_actividad ORDER BY id DESC LIMIT ?", limit) { Triple(it.getString(1), it.getString(2), it.getTimestamp(3).time) }
 
     companion object {
-        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql", 15 to "V15__version_minima.sql", 16 to "V16__renovacion_automatica.sql", 17 to "V17__catalogo_vitrina.sql", 18 to "V18__modulos_nuevos.sql", 19 to "V19__clientes_pedidos.sql", 20 to "V20__tienda_fase3.sql", 21 to "V21__temporadas.sql", 22 to "V22__catalogo_estadisticas.sql", 23 to "V23__whatsapp.sql", 24 to "V24__avisos_push.sql", 25 to "V25__reservas_por_modulo.sql")
+        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql", 15 to "V15__version_minima.sql", 16 to "V16__renovacion_automatica.sql", 17 to "V17__catalogo_vitrina.sql", 18 to "V18__modulos_nuevos.sql", 19 to "V19__clientes_pedidos.sql", 20 to "V20__tienda_fase3.sql", 21 to "V21__temporadas.sql", 22 to "V22__catalogo_estadisticas.sql", 23 to "V23__whatsapp.sql", 24 to "V24__avisos_push.sql", 25 to "V25__reservas_por_modulo.sql", 26 to "V26__correo_pendiente.sql")
         /** Cuánto se guardan en memoria el equipo, el plan y la suscripción (2.7d). */
         const val CACHE_MS = 30_000L
     }

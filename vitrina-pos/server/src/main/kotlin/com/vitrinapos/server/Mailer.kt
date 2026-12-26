@@ -11,9 +11,17 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
 
-/** Envía correos. Con RESEND_API_KEY usa Resend; sin ella, solo los anota en el registro (para pruebas). */
+/** Cómo le fue a un intento de enviar un correo: salió, probar más tarde (el servicio no contestó u ocupado) o no se repite. */
+enum class MailResult { SENT, RETRY, FAILED }
+
+/**
+ * Envía correos. Con RESEND_API_KEY usa Resend; sin ella, solo los anota en el registro (para pruebas).
+ * El servidor no llama a [send] dentro de un pedido: usa la fila de correos ([MailQueue], VitrinaServer.mail).
+ */
 interface Mailer {
     fun send(to: String, subject: String, text: String): Boolean
+    /** Un solo intento, sin esperas (lo usa la fila de correos, que hace sus propios reintentos). Puede lanzar IOException. */
+    fun deliver(to: String, subject: String, text: String): MailResult = if (send(to, subject, text)) MailResult.SENT else MailResult.RETRY
     /** Puede enviar correos de verdad (tiene la llave de Resend). */
     val configured: Boolean get() = false
 }
@@ -52,7 +60,7 @@ class ResendMailer(
 ) : Mailer {
     override val configured: Boolean get() = true
     private val log = LoggerFactory.getLogger("correo")
-    private val http by lazy { HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build() }
+    private val http by lazy { HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build() }
     private val post: (String) -> Pair<Int, String> = post ?: { body ->
         val req = HttpRequest.newBuilder(URI("https://api.resend.com/emails"))
             .timeout(Duration.ofSeconds(15))
@@ -61,18 +69,27 @@ class ResendMailer(
         http.sendWithin(req, HttpResponse.BodyHandlers.ofString()).let { it.statusCode() to it.body() }
     }
 
+    private fun body(to: String, subject: String, text: String) = JsonObject(mapOf(
+        "from" to JsonPrimitive(from), "to" to JsonArray(listOf(JsonPrimitive(to))),
+        "subject" to JsonPrimitive(subject), "text" to JsonPrimitive(text),
+    )).toString()
+
+    /** Un intento: 2xx salió; 429 o 5xx, probar más tarde; otro 4xx (llave mala, correo inválido), no se repite. Lanza IOException sin red. */
+    private fun once(body: String, attempt: Int, of: Int): MailResult {
+        val (code, answer) = post(body)
+        if (code in 200..299) return MailResult.SENT
+        // La respuesta de Resend es su mensaje de error (no trae el contenido del correo).
+        log.warn("Resend respondió {} (intento {} de {}): {}", code, attempt, of, answer.take(300))
+        return if (code == 429 || code >= 500) MailResult.RETRY else MailResult.FAILED
+    }
+
+    override fun deliver(to: String, subject: String, text: String): MailResult = once(body(to, subject, text), 1, 1)
+
     override fun send(to: String, subject: String, text: String): Boolean {
-        val body = JsonObject(mapOf(
-            "from" to JsonPrimitive(from), "to" to JsonArray(listOf(JsonPrimitive(to))),
-            "subject" to JsonPrimitive(subject), "text" to JsonPrimitive(text),
-        )).toString()
+        val body = body(to, subject, text)
         for (attempt in 1..ATTEMPTS) {
             val transient = try {
-                val (code, answer) = post(body)
-                if (code in 200..299) return true
-                // La respuesta de Resend es su mensaje de error (no trae el contenido del correo).
-                log.warn("Resend respondió {} (intento {} de {}): {}", code, attempt, ATTEMPTS, answer.take(300))
-                code == 429 || code >= 500
+                when (once(body, attempt, ATTEMPTS)) { MailResult.SENT -> return true; MailResult.RETRY -> true; MailResult.FAILED -> false }
             } catch (e: IOException) {
                 log.warn("No se pudo enviar el correo (intento {} de {}): {}", attempt, ATTEMPTS, e.toString())
                 true

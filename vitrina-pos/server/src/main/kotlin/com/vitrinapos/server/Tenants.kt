@@ -155,6 +155,9 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
     /** Cuántas bases hay abiertas ahora. */
     fun openCount(): Int = synchronized(open) { open.size }
 
+    /** ¿Este hilo tiene tomado el candado de escritura de la base de algún negocio? (nunca se llama a un banco así). */
+    fun holdsWriteLock(): Boolean = synchronized(open) { open.values.toList() }.any { Thread.holdsLock(it.writeLock) }
+
     /**
      * Aparta la base de un negocio que se borró desde el panel: se cierra y su carpeta pasa a "borrado-negocio-ID-fecha"
      * (no se pierde: si fue un error, se puede devolver a mano).

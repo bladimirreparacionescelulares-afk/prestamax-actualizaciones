@@ -344,7 +344,7 @@ class FiadoCloud(private val s: VitrinaServer) {
             if (Fiados.remindedOn(r.f.events, today, tag)) continue
             val to = r.f.clientEmail.takeIf { it.contains('@') } ?: continue
             val text = Fiados.reminderText(kind, r, name, st.currencySymbol, link)
-            if (!s.mailer.send(to, Fiados.reminderSubject(kind, name), text)) continue
+            if (!s.mail.send(to, Fiados.reminderSubject(kind, name), text)) continue
             sent++
             repo.applyLocal(Op.LogFiado(r.f.id, Fiados.EV_EMAIL, "[$tag] " + Fiados.reminderSubject(kind, name).substringAfter(" · ")),
                 "Recordatorios", "Nube", MAIN_BRANCH)
@@ -367,7 +367,7 @@ class FiadoCloud(private val s: VitrinaServer) {
         val name = st.businessName.ifBlank { s.control.business(biz)?.name.orEmpty() }
         val text = Fiados.receiptText(r, name, p.amount, p.fee, p.createdAt, p.creditNumber, st.currencySymbol, r.owed) +
             link(biz, st, f.number).takeIf { it.isNotBlank() }?.let { "\n\nTus cuotas: $it" }.orEmpty()
-        if (s.mailer.send(to, "$name · Recibo de tu cuota", text))
+        if (s.mail.send(to, "$name · Recibo de tu cuota", text))
             repo.applyLocal(Op.LogFiado(f.id, Fiados.EV_EMAIL, "Recibo por correo (${Money.whole(p.amount, st.currencySymbol)})"), "Recibos", "Nube", MAIN_BRANCH)
     }
 
@@ -385,7 +385,7 @@ class FiadoCloud(private val s: VitrinaServer) {
         val d = repo.fiadoDailySync(day)
         val out = mutableListOf<String>()
         val to = s.control.business(biz)?.let { s.control.account(it.accountId)?.email }?.takeIf { it.contains('@') }
-        if (to != null && s.mailer.send(to, "$name · Resumen de fiados", Fiados.dailyText(d, name, day, st.currencySymbol) +
+        if (to != null && s.mail.send(to, "$name · Resumen de fiados", Fiados.dailyText(d, name, day, st.currencySymbol) +
                 "\nLos detalles están en Vitrina POS → Fiados de equipos.")) out += "correo"
         if (cfg.summaryWhatsApp && cfg.summaryPhone.isNotBlank() && com.vitrinapos.data.WhatsAppAuto.ready(repo.waConfNow(), com.vitrinapos.data.WhatsAppAuto.Tpl.DAILY)) {
             val t = com.vitrinapos.data.WhatsAppAuto.Tpl.DAILY

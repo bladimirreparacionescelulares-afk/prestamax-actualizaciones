@@ -153,7 +153,7 @@ class Reservas(private val s: VitrinaServer) {
         val state = PlanState.valueOf(ent.state)
         // Se lee la tabla, no el flujo: un cambio recién guardado (la clave de la TV) se ve al instante.
         if (!taking) {
-            val repo = s.tenants.repo(id); pay.sweep(repo); val st = repo.currentSettings()
+            val repo = s.tenants.repo(id); pay.sweepLocal(repo); val st = repo.currentSettings()
             val kind = Bookings.kindOfSlug(st, clean)
             val business = st.businessName.ifBlank { b.name }
             return Biz(id, kind?.let { Bookings.conf(st, it).name.ifBlank { business } } ?: business, repo, st, kind, business)
@@ -162,7 +162,7 @@ class Reservas(private val s: VitrinaServer) {
             throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo reservas por internet ahora")
         val repo = s.tenants.repo(id)
         // Las horas guardadas de pagos que nadie terminó se sueltan antes de mostrar horas libres.
-        pay.sweep(repo)
+        pay.sweepLocal(repo)
         val st = repo.currentSettings()
         // Una página = un módulo: el enlace dice cuál (el lavadero nunca ve lo de masajes, ni al revés).
         val kind = Bookings.kindOfSlug(st, clean) ?: throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo reservas por internet ahora")
@@ -523,7 +523,7 @@ class Reservas(private val s: VitrinaServer) {
         val id = clean.substringBefore('-', "").toLongOrNull(36) ?: throw ApiError(HttpStatusCode.NotFound, "Este enlace de pago no existe")
         val b = s.control.business(id)?.takeIf { s.tenants.exists(id) } ?: throw ApiError(HttpStatusCode.NotFound, "Este enlace de pago no existe")
         val repo = s.tenants.repo(id)
-        pay.sweep(repo)
+        pay.sweepLocal(repo)
         val st = repo.currentSettings()
         val l = repo.db.payLinkQueries.byCode(clean).executeAsOneOrNull() ?: throw ApiError(HttpStatusCode.NotFound, "Este enlace de pago no existe")
         return Biz(id, st.businessName.ifBlank { b.name }, repo, st, null) to l

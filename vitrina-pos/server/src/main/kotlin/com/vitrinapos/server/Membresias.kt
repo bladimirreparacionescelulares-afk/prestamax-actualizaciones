@@ -97,15 +97,20 @@ class MemberAutoPay(private val s: VitrinaServer) {
         log.info("Tarjeta guardada para una membresía: {} · {}", a.id, Payments.cardLabel(v.brand, v.last4))
     }
 
-    /** Borra la clave en el banco (Azul DataVault DELETE / PayPal vault). Si falla, no importa: aquí ya no existe. */
+    /**
+     * Borra la clave en el banco (Azul DataVault DELETE / PayPal vault). Si falla, no importa: aquí ya no existe.
+     * Va en la fila de fondo: quien quitó o cambió la tarjeta no espera al banco (las claves se leen antes, aquí).
+     */
     private fun forget(repo: Repository, v: Vault) {
-        runCatching {
-            when (v.provider) {
-                Payments.AZUL -> pay.azulApiKeysOf(repo)?.let { pay.azulDeleteToken(it, v.token) }
-                Payments.PAYPAL -> pay.paypalKeysOf(repo)?.let { pay.paypalDeleteVault(it, v.token) }
-                else -> Unit
-            }
-        }.onFailure { log.warn("No se pudo borrar la tarjeta en el banco: {}", it.message) }
+        val azul = if (v.provider == Payments.AZUL) runCatching { pay.azulApiKeysOf(repo) }.getOrNull() ?: return else null
+        val paypal = if (v.provider == Payments.PAYPAL) runCatching { pay.paypalKeysOf(repo) }.getOrNull() ?: return else null
+        if (azul == null && paypal == null) return
+        s.background.run("borrar-tarjeta-membresia") {
+            runCatching {
+                azul?.let { pay.azulDeleteToken(it, v.token) }
+                paypal?.let { pay.paypalDeleteVault(it, v.token) }
+            }.onFailure { log.warn("No se pudo borrar la tarjeta en el banco: {}", it.message) }
+        }
     }
 
     /** "Quitar tarjeta" desde la app: se borra aquí y en el banco, y se apaga el cobro automático. */
@@ -379,7 +384,7 @@ class MemberAutoPay(private val s: VitrinaServer) {
         val sale = repo.db.saleQueries.selectById(saleId).executeAsOneOrNull()
         val name = st.businessName.ifBlank { "el negocio" }
         val card = p.card.ifBlank { Payments.cardLabel(a.brand, a.last4) }
-        s.mailer.send(to, "$name · Tu membresía se renovó", buildString {
+        s.mail.send(to, "$name · Tu membresía se renovó", buildString {
             append("Hola ${m.clientName.substringBefore(' ')},\n\n")
             append("Renovamos tu membresía ${m.planName} en $name.\n")
             append("Cobramos ${Money.format(p.amount, st.currencySymbol)} a tu $card. Pagada hasta el ${Time.longDate(m.paidUntil)}.\n")
@@ -405,7 +410,7 @@ class MemberAutoPay(private val s: VitrinaServer) {
         val plan = m?.planName?.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
         val url = retryLink(biz, repo, now)
         val practice = (c?.provider ?: now.provider) == Payments.PRACTICE
-        s.mailer.send(to, "$name: no pudimos cobrar tu membresía", buildString {
+        s.mail.send(to, "$name: no pudimos cobrar tu membresía", buildString {
             append("Hola ${(m?.clientName ?: now.clientName).substringBefore(' ')},\n\n")
             if (c == null) {
                 append("Tu $card, guardada para renovar tu membresía$plan en $name, está vencida, así que no la cobramos.\n")
@@ -506,6 +511,8 @@ class MemberAutoPay(private val s: VitrinaServer) {
         val st = repo.currentSettings()
         val usd = if (v.provider == Payments.PAYPAL) Payments.usd(amount, st.payPaypalRate).takeIf { it > 0 } ?: return null else 0
         val env = if (v.provider == Payments.PRACTICE) Payments.PRACTICE else pay.creds(repo, v.provider)?.env ?: return null
+        // Si el banco está cortado (no contesta), no se aparta un intento en balde: se prueba en la próxima vuelta.
+        if (v.provider != Payments.PRACTICE) pay.ensureUp(v.provider, env == PayEngine.REAL)
         val order = pay.newOrder()
         val claimed = repo.applyLocal(Op.AutoPayCharge(a.id, due, attempt, order, v.provider, env, amount, usd), "Cobro automático", "Nube", a.branchId)
         val chargeId = (claimed as? JsonPrimitive)?.longOrNull ?: return null

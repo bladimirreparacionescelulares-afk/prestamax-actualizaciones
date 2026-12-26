@@ -230,6 +230,7 @@ class FiadosNubeTest {
         // El recibo por correo al cobrar desde un equipo.
         val r = c.op(s, Op.CollectFiado(id, cuotas[0].amount, 0, PaymentMethods.CASH))
         assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
+        server.background.drain() // el recibo sale en la fila de fondo (el equipo no espera)
         assertTrue(mailer.sent.last().second.endsWith("Recibo de tu cuota"), mailer.sent.last().second)
     }
 

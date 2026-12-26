@@ -207,6 +207,9 @@ class AvisosPush(private val s: VitrinaServer, private val t: Tienda) {
         runCatching { pool.execute { runCatching { deliver(job) }.onFailure { log.warn("Avisos push: no salió el aviso del pedido {}", job.code, it) } } }
     }
 
+    /** La fila de los avisos (para Vigilancia). */
+    fun info(): QueueInfo = QueueInfo("avisos", "Avisos al celular de Vitrina Pedidos", pool.queue.size + pool.activeCount)
+
     /** Para las pruebas: espera a que la cola se vacíe. */
     fun drain(timeoutMs: Long = 10_000) {
         val end = System.currentTimeMillis() + timeoutMs

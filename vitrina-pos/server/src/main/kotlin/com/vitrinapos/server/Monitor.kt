@@ -31,6 +31,10 @@ data class Health(
     val errorsDay: Int = 0,
     /** Tipos de aviso activos ahora mismo. */
     val problems: List<String> = emptyList(),
+    /** Las filas de lo que sale aparte (correos, recibos y avisos): cuántos esperan y desde cuándo. */
+    val queues: List<QueueInfo> = emptyList(),
+    /** Los servicios de afuera (bancos, correo, WhatsApp, DGII): si contestan, cuántas llamadas hay y si están cortados. */
+    val services: List<ServiceInfo> = emptyList(),
 )
 
 /** Todo lo de la pestaña Vigilancia: la salud, a quién se avisa, de qué y los avisos recientes. */
@@ -66,7 +70,10 @@ class Monitor(private val server: VitrinaServer, private val clock: () -> Long =
         val KINDS = linkedMapOf(
             "caida" to "El servidor no responde", "disco" to "El disco pasa del 85 %", "copias" to "Falla una copia de la noche",
             "memoria" to "La memoria pasa del 90 %", "ecf" to "Hay e-CF rechazados o atascados", "errores" to "La app da errores seguidos",
+            "colas" to "Se atrasan los correos o avisos por salir", "servicios" to "Un banco, el correo, WhatsApp o la DGII no contesta",
         )
+        /** Los avisos que salen de las filas y los servicios de afuera (se miran al momento, no solo cada 5 minutos). */
+        val LIVE = setOf("colas", "servicios")
         const val EMAIL_KEY = "alertas.correo"
         private val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$")
     }
@@ -93,17 +100,24 @@ class Monitor(private val server: VitrinaServer, private val clock: () -> Long =
         f.writeText(if (kinds()["caida"] == true) email() else "")
     }
 
-    fun vigilance() = Vigilance(last, email(), server.mailer.configured, kinds(), control.alerts(30))
+    /** Lo de la pestaña Vigilancia. Las filas y los servicios de afuera se leen al momento (cambian en segundos). */
+    fun vigilance(): Vigilance {
+        val q = server.salidas.queues(); val sv = server.salidas.services()
+        val live = server.salidas.problems(clock(), q, sv).keys
+        val h = last.copy(queues = q, services = sv, problems = last.problems.filter { it !in LIVE } + live)
+        return Vigilance(h, email(), server.mailer.configured, kinds(), control.alerts(30))
+    }
 
     private fun send(subject: String, text: String): Boolean {
         val to = email().takeIf { it.isNotBlank() } ?: return false
-        return server.mailer.send(to, "Vitrina POS · $subject", text + "\n\n— Vigilancia del servidor de Vitrina POS")
+        return server.mail.send(to, "Vitrina POS · $subject", text + "\n\n— Vigilancia del servidor de Vitrina POS")
     }
 
     /** Correo de prueba: se anota como aviso ya resuelto. */
     fun sendTest(): Boolean {
         val to = email().takeIf { it.isNotBlank() } ?: throw ApiError(io.ktor.http.HttpStatusCode.BadRequest, "Primero guarda el correo para las alertas")
-        val ok = send("Prueba de alertas", "Esta es una prueba: así te llegarán los avisos del servidor.")
+        // La prueba espera la respuesta de Resend (quiere saber si funciona); los avisos de verdad salen por la fila.
+        val ok = server.mail.sendNow(to, "Vitrina POS · Prueba de alertas", "Esta es una prueba: así te llegarán los avisos del servidor." + "\n\n— Vigilancia del servidor de Vitrina POS")
         val id = control.addAlert("prueba", "Prueba de alertas", if (ok) "Enviado a $to" else "No se pudo enviar a $to", ok)
         control.resolveAlert(id)
         if (!ok) throw ApiError(io.ktor.http.HttpStatusCode.BadGateway, "No se pudo enviar el correo. Revisa la llave de Resend con vitrina-correo.")
@@ -158,6 +172,10 @@ class Monitor(private val server: VitrinaServer, private val clock: () -> Long =
                 "Revisa en el panel → Negocios cuáles tienen comprobantes rechazados o por enviar. Los rechazos los corrige cada negocio desde la app."
         if (errorsHour >= errorsPerHour)
             problems["errores"] = "La app dio $errorsHour errores en la última hora" to "Míralos en el panel → Errores."
+        // Filas atrasadas (más de 500 o algo esperando más de 15 minutos) y servicios de afuera cortados (o que se cortaron hace poco).
+        val queues = runCatching { server.salidas.queues() }.getOrDefault(emptyList())
+        val services = runCatching { server.salidas.services() }.getOrDefault(emptyList())
+        problems.putAll(server.salidas.problems(now, queues, services))
 
         val open = control.openAlerts().filter { it.kind in KINDS }
         val enabled = kinds()
@@ -178,9 +196,23 @@ class Monitor(private val server: VitrinaServer, private val clock: () -> Long =
             backupCount = todays.size, backupCloud = todays.isNotEmpty() && todays.all { it.cloud },
             backupError = failed.firstOrNull()?.error ?: (if (testFailed != null) "Falló la prueba de restaurar" else notInCloud.firstOrNull()?.let { "No subieron a la nube" }).orEmpty(),
             ecfRejected = fiscal.first, ecfStuck = fiscal.second, ecfCheckedAt = fiscal.third, errorsHour = errorsHour, errorsDay = errorsDay,
-            problems = problems.keys.toList(),
+            problems = problems.keys.toList(), queues = queues, services = services,
         )
         return last
+    }
+
+    /**
+     * Un servicio de afuera se acaba de cortar (lo llama la fila de fondo, nunca quien llamó al servicio): se abre el aviso
+     * enseguida (sin esperar la revisión de cada 5 minutos) y se manda el correo si está encendido. La revisión lo cierra
+     * cuando pasan 15 minutos sin cortes.
+     */
+    @Synchronized
+    fun serviceDown(info: ServiceInfo) {
+        log.warn("Aviso: {} no contesta", info.label)
+        if (control.openAlerts().any { it.kind == "servicios" }) return
+        val msg = server.salidas.problems(clock())["servicios"] ?: ("No contesta: ${info.label}" to "Se cortó por un minuto para no trabar el servidor; se vuelve a probar solo.")
+        val sent = kinds()["servicios"] == true && send(msg.first, msg.second)
+        control.addAlert("servicios", msg.first, msg.second, sent)
     }
 
     /** Rechazados y atascados (más de 20 por enviar) de los negocios con facturación electrónica, uno por uno. */

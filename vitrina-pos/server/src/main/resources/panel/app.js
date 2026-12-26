@@ -357,7 +357,7 @@ function attention() {
   if (S.errors?.length) out.push({ i: "🐞", c: "cr", t: plural(S.errors.length, "error de la app sin resolver", "errores de la app sin resolver"), s: S.errors[0].type, go: "errores" });
   return out;
 }
-const PROBLEM = { disco: "el disco", memoria: "la memoria", copias: "las copias", ecf: "la facturación electrónica", errores: "los errores de la app", caida: "el servidor no respondía" };
+const PROBLEM = { disco: "el disco", memoria: "la memoria", copias: "las copias", ecf: "la facturación electrónica", errores: "los errores de la app", caida: "el servidor no respondía", colas: "los correos y avisos por salir", servicios: "un banco o servicio de afuera" };
 
 function renderHome() {
   const now = new Date();
@@ -1121,8 +1121,8 @@ async function renderBillingSettings() {
 }
 
 // ---------- Vigilancia ----------
-const ALERT_KINDS = { caida: "El servidor no responde", disco: "El disco pasa del 85 %", copias: "Falla una copia de la noche", memoria: "La memoria pasa del 90 %", ecf: "Hay e-CF rechazados o atascados", errores: "La app da errores seguidos" };
-const ALERT_ICON = { caida: ["⚠️", "cr"], disco: ["💽", "cw"], memoria: ["🧠", "cw"], copias: ["💾", "cr"], ecf: ["🧾", "cr"], errores: ["🐞", "cr"], prueba: ["✉️", "cg"] };
+const ALERT_KINDS = { caida: "El servidor no responde", disco: "El disco pasa del 85 %", copias: "Falla una copia de la noche", memoria: "La memoria pasa del 90 %", ecf: "Hay e-CF rechazados o atascados", errores: "La app da errores seguidos", colas: "Se atrasan los correos o avisos por salir", servicios: "Un banco, el correo, WhatsApp o la DGII no contesta" };
+const ALERT_ICON = { caida: ["⚠️", "cr"], disco: ["💽", "cw"], memoria: ["🧠", "cw"], copias: ["💾", "cr"], ecf: ["🧾", "cr"], errores: ["🐞", "cr"], colas: ["📨", "cw"], servicios: ["🔌", "cr"], prueba: ["✉️", "cg"] };
 function span(from, to) {
   const m = Math.max(1, Math.round((to - from) / 60000));
   const len = m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 6) / 10} h`.replace(".0 h", " h") : plural(Math.round(m / 1440), "día", "días");
@@ -1148,6 +1148,10 @@ async function renderVigilance(fresh, editing) {
       <div class="kv"><span>🧠 Memoria</span><b class="${probs.includes("memoria") ? "rd" : mem >= 80 ? "w" : ""}">${mem} % · ${plural(h.openBusinesses, "negocio abierto", "negocios abiertos")}</b></div>
       <div class="kv"><span>💾 Copias de la noche</span><b class="${bk[1]}">${esc(bk[0])}</b></div>
       <div class="kv"><span>🧾 Facturación electrónica</span><b class="${h.ecfRejected || h.ecfStuck ? "rd" : "g"}">${h.ecfRejected} por revisar${h.ecfStuck ? ` · ${h.ecfStuck} atascados` : ""}</b></div>
+      ${(() => { const m = (h.queues || []).find((q) => q.name === "correo"); if (!m) return ""; const n = m.waiting + m.saved;
+        return `<div class="kv"><span>📨 Correos por salir</span><b class="${probs.includes("colas") ? "rd" : n ? "w" : "g"}">${n ? `${n} en la fila${m.saved ? ` · ${m.saved} guardados` : ""}${m.oldestMs >= 60000 ? ` · el más viejo de hace ${Math.round(m.oldestMs / 60000)} min` : ""}` : "Ninguno"}</b></div>`; })()}
+      ${(() => { const down = (h.services || []).filter((x) => x.state !== "cerrado");
+        return `<div class="kv"><span>🔌 Bancos y servicios</span><b class="${down.length ? "rd" : probs.includes("servicios") ? "w" : "g"}">${down.length ? esc(down.map((x) => x.label + (x.state === "abierto" ? " (cortado)" : " (probando)")).join(", ")) : probs.includes("servicios") ? "Contestan (hubo un corte hace poco)" : "Contestan"}</b></div>`; })()}
     </div>
     <div class="h">Avisos recientes</div>
     <div class="cd ls">${v.alerts.length ? v.alerts.slice(0, 12).map((a) => {

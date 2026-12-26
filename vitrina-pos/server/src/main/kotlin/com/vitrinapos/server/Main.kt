@@ -49,6 +49,8 @@ fun main() {
     // 1.87: quien ya usa bancos, áreas, cobrar en caja, báscula, ponchador o Recursos Humanos y su plan no los trae los
     // conserva como extra (una sola vez, antes de atender a los equipos: así ninguno ve un candado por un momento).
     runCatching { ModulosNuevos.grandfather(server) }.onFailure { log.error("No se pudo revisar los módulos nuevos", it) }
+    // La fila de correos: arranca ya para mandar lo que quedó guardado de antes (al apagar o porque Resend no contestaba).
+    server.mail.start()
     // Vigilancia (2.7g): revisa cada 5 minutos y avisa por correo.
     server.monitor.start()
     Thread({ runCatching { server.grandfatherPharmacy() }.onFailure { log.error("No se pudo revisar las farmacias", it) }; runCatching { server.startFiscal() }.onFailure { log.error("No se pudo arrancar el envío a la DGII", it) } }, "dgii").apply { isDaemon = true }.start()

@@ -460,6 +460,7 @@ class RenovacionesTest {
         val v: BillingView = c.postJson("/v1/cobro/tarjeta/quitar", "{}", s.token, s.user).body()
         assertNull(v.autoRenew)
         assertNull(server.control.savedCard(s.biz))
+        server.background.drain() // borrar en el banco va en la fila de fondo
         assertEquals(listOf("734016F2-00E5-4611-948C-8179FB2B8C74"), azul.deleted)
         db().use { cn ->
             cn.createStatement().executeQuery("SELECT COUNT(*) FROM tarjeta_plan").use { rs -> rs.next(); assertEquals(0, rs.getInt(1)) }
@@ -493,6 +494,7 @@ class RenovacionesTest {
         assertEquals("Mastercard", card.brand); assertEquals("8810", card.last4)
         assertEquals("11111111-2222-3333-4444-555555555555", server.autoRenew.token(card))
         // La clave anterior se borró en Azul; no hubo ninguna venta.
+        server.background.drain() // borrar en el banco va en la fila de fondo
         assertEquals(listOf("734016F2-00E5-4611-948C-8179FB2B8C74"), azul.deleted)
         assertTrue(azul.sales.isEmpty())
     }
@@ -551,6 +553,7 @@ class RenovacionesTest {
         assertEquals("ORDAUTO0", server.control.autoCharges(s.biz, until).single().paypalOrder)
         // Quitar: se borra también en PayPal.
         c.postJson("/v1/cobro/tarjeta/quitar", "{}", s.token, s.user)
+        server.background.drain() // borrar en el banco va en la fila de fondo
         assertTrue(calls.any { it.first == "DELETE /v3/vault/payment-tokens/VAULT123" })
         dropFirst = false
     }

@@ -462,7 +462,7 @@ class Billing(private val s: VitrinaServer) {
         val done = control.payment(id)!!
         ownerEmail(p.businessId)?.let { to ->
             val planName = control.plan(p.plan)?.name ?: p.plan
-            if (done.auto) return@let s.mailer.send(to, "Vitrina POS · Recibo: plan $planName renovado", """
+            if (done.auto) return@let s.mail.send(to, "Vitrina POS · Recibo: plan $planName renovado", """
                 |Cobramos ${money(p.amount)} a tu ${done.card.ifBlank { "tarjeta guardada" }}. Pagado hasta el ${dayMonth(until)}.
                 |
                 |Negocio: ${p.businessName}
@@ -473,7 +473,7 @@ class Billing(private val s: VitrinaServer) {
                 |
                 |Puedes cambiar o quitar la tarjeta, o apagar la renovación, en Vitrina POS → Mi plan.
                 |""".trimMargin())
-            s.mailer.send(to, "Vitrina POS · Recibo de pago", """
+            s.mail.send(to, "Vitrina POS · Recibo de pago", """
                 |¡Gracias! Recibimos tu pago.
                 |
                 |Negocio: ${p.businessName}
@@ -504,7 +504,7 @@ class Billing(private val s: VitrinaServer) {
         val p = control.payment(id) ?: throw ApiError(HttpStatusCode.NotFound, "Ese pago no existe")
         if (!control.resolvePayment(id, false, note, null)) return p
         ownerEmail(p.businessId)?.let { to ->
-            s.mailer.send(to, "Vitrina POS · No pudimos confirmar tu pago",
+            s.mail.send(to, "Vitrina POS · No pudimos confirmar tu pago",
                 "No pudimos confirmar el comprobante de ${money(p.amount)} de ${p.businessName}.\n${if (note.isNotBlank()) "Motivo: $note\n" else ""}Puedes enviar otro desde la app: Más → Mi plan → Pagar el plan.")
         }
         return control.payment(id)!!
@@ -550,7 +550,7 @@ class Billing(private val s: VitrinaServer) {
                 "$what de ${b.name} venció el ${date(until)}. Puedes seguir vendiendo ${graceDays()} días más; después solo podrás consultar.\nPaga desde la app: Más → Mi plan → Pagar el plan (${money(runCatching { amount(b.id, 1) }.getOrDefault(0))} al mes)."
             else "$what de ${b.name} vence el ${date(until)}.\nPaga desde la app para seguir sin cortes: Más → Mi plan → Pagar el plan (${money(runCatching { amount(b.id, 1) }.getOrDefault(0))} al mes)."
             // Se anota solo si salió: si el correo falló, se intenta otra vez en la revisión del día siguiente.
-            if (s.mailer.send(to, "Vitrina POS · $subject", body)) { if (control.markReminder(b.id, until, step)) sent++ }
+            if (s.mail.send(to, "Vitrina POS · $subject", body)) { if (control.markReminder(b.id, until, step)) sent++ }
             else failed++
         }
         if (sent > 0) log.info("Avisos de vencimiento enviados: {}", sent)
@@ -562,7 +562,7 @@ class Billing(private val s: VitrinaServer) {
 
     private fun notifyAdmin(subject: String, text: String) {
         val to = control.setting(Monitor.EMAIL_KEY)?.takeIf { it.isNotBlank() } ?: return
-        s.mailer.send(to, "Vitrina POS · $subject", text)
+        s.mail.send(to, "Vitrina POS · $subject", text)
     }
 
     companion object {

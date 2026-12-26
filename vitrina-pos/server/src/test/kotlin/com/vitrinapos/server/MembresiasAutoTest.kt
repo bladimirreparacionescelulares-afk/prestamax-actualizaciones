@@ -539,6 +539,7 @@ class MembresiasAutoTest {
         assertEquals(com.vitrinapos.data.Payables.nextMonth(renewed), paidUntil(repo, m.id))
         // Quitar: también en PayPal.
         c.postJson("/v1/cobros/membresia/quitar", AutoPayIdReq(a.id), s.token, s.user)
+        server.background.drain() // borrar en el banco va en la fila de fondo
         assertTrue(calls.any { it.first == "DELETE /v3/vault/payment-tokens/VAULT-MARIA" })
     }
 
@@ -613,6 +614,7 @@ class MembresiasAutoTest {
         // Quitar la tarjeta: se borra aquí y en Azul; ya no se cobra sola.
         val r = c.postJson("/v1/cobros/membresia/quitar", AutoPayIdReq(a.id), s.token, s.user)
         assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
+        server.background.drain() // borrar en el banco va en la fila de fondo
         assertEquals(listOf("AZUL-TOKEN-1177"), deleted)
         assertNull(server.memberAuto.vault(repo, a.id))
         assertEquals("", repo.metaGet(MemberAutoPay.tokenKey(a.id)))

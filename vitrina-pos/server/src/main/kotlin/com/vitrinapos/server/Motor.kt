@@ -109,7 +109,8 @@ class Shutdown(
 /**
  * Apaga el servidor (lo usa el apagado del proceso; las pruebas lo miden). Todo en menos de ~20 s: los equipos que esperan
  * cambios reciben su respuesta, se deja de recibir pedidos, se paran las tareas y el envío a la DGII (hasta 8 s para que su
- * respuesta quede guardada) y se cierran las bases. Un paso que no termina a tiempo no detiene a los demás; si todo pasa de
+ * respuesta quede guardada), los trabajos de fondo terminan lo que tienen en curso, los correos que no salieron se guardan
+ * en la base central (salen al volver a arrancar) y se cierran las bases. Un paso que no termina a tiempo no detiene a los demás; si todo pasa de
  * 22 s, se escribe un volcado de hilos y se cierra a la fuerza. Devuelve los pasos que no terminaron a tiempo.
  */
 fun shutdownServer(
@@ -127,6 +128,9 @@ fun shutdownServer(
             runCatching { server.dispatcher?.stop(8) }
             t.join(4_000)
         },
+        // Antes de cerrar las bases: los recibos y avisos en curso terminan (hasta 1,5 s) y los correos de la fila se guardan.
+        Shutdown.Step("fondo", 2_000) { server.background.stop(1_500) },
+        Shutdown.Step("correo", 3_500) { server.mail.stop(2_000) },
         Shutdown.Step("bases", 4_000) { server.tenants.close() },
         Shutdown.Step("base-central", 2_000) { server.control.close() },
         Shutdown.Step("hilos", 500) { server.requests.close() },

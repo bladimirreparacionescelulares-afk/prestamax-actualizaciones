@@ -75,7 +75,7 @@ data class Config(
     val bookingUrl: String = "",
 )
 
-class ApiError(val status: HttpStatusCode, message: String) : RuntimeException(message)
+open class ApiError(val status: HttpStatusCode, message: String) : RuntimeException(message)
 
 // ================= Pedidos y respuestas =================
 
@@ -155,9 +155,52 @@ class VitrinaServer(
 
     /** Set de pruebas de la certificación con la DGII. */
     val certTests by lazy { CertTestRunner(tenants) }
+    /**
+     * Servicios de afuera (bancos, correo, WhatsApp, DGII): cuántas llamadas a la vez, el corte cuando no contestan y las
+     * filas de lo que sale aparte (incidente del 11/12). Vigilancia los muestra.
+     */
+    val salidas = Salidas().also { o ->
+        o.forbidden = {
+            when {
+                control.inTransaction() -> "dentro de una transacción de la base central"
+                tenants.holdsWriteLock() -> "con el candado de escritura de la base de un negocio"
+                else -> null
+            }
+        }
+    }
+
+    /**
+     * La DGII cuando se le pregunta desde un pedido ("Probar conexión"). El envío de los e-CF no pasa por aquí: corre en su
+     * propio despachador de fondo (4 hilos, con esperas cada vez más largas si no contesta).
+     */
+    val dgiiGuard: Guard get() = salidas.guard("dgii", "DGII", 4, Salidas.DGII_DOWN, isDown = { e ->
+        if (e is com.vitrinapos.fiscal.DgiiException) e.retry && (e.http == 0 || e.http >= 500) else Salidas.transportDown(e)
+    })
+
+    /** Trabajos de fondo que salen de un pedido y nadie tiene que esperar (recibos por WhatsApp, borrar una tarjeta en el banco). */
+    val background = Fondo()
+
+    /**
+     * La fila de correos: todo correo del servidor sale por aquí, nunca esperando a Resend dentro del pedido. [mailer] es el
+     * que de verdad envía (Resend, o solo el registro sin la llave).
+     */
+    val mail: MailQueue by lazy {
+        MailQueue(mailer, MailStore(control, config.masterKey), salidas.guard("correo", "Correo (Resend)", 4, Salidas.MAIL_DOWN))
+    }
+
+    private val tiendaLazy = lazy { Tienda(this) }
+
+    init {
+        salidas.queue("correo") { mail.info() }
+        salidas.queue("fondo") { background.info() }
+        salidas.queue("avisos") { if (tiendaLazy.isInitialized()) tienda.avisos.info() else null }
+        // Un servicio se acaba de cortar: aviso en Vigilancia (y por correo, si está encendido), sin detener a quien llamó.
+        salidas.onOpen = { g -> background.run("aviso-servicio") { monitor.serviceDown(g.info()) } }
+    }
+
     /** Cobros en línea con tarjeta (Azul, CardNET y práctica). Al aprobarse la renovación de una membresía, se registra (Cobros 2 · Parte B). */
     val pay by lazy {
-        PayEngine(tenants).also { e ->
+        PayEngine(tenants, salidas).also { e ->
             e.onRenewalPaid = { repo, p, o -> memberAuto.onPaid(repo, p, o) }
             e.onFiadoPaid = { repo, p -> fiados.onlinePaid(repo, p) }
         }
@@ -165,7 +208,7 @@ class VitrinaServer(
     /** Membresías que se cobran solas con la tarjeta que guardó el cliente (Cobros 2 · Parte B). */
     val memberAuto by lazy { MemberAutoPay(this) }
     /** Vitrina Pedidos: la página de cada negocio, las cuentas de los clientes, el directorio y "Tarjeta ahora". */
-    val tienda by lazy { Tienda(this) }
+    val tienda by tiendaLazy
     /** Fiados de equipos (88): la página del cliente, sus pagos, los recordatorios y el recibo por correo. */
     val fiados by lazy { FiadoCloud(this) }
     /** WhatsApp automático (Meta WhatsApp Cloud API): los avisos por el número de WhatsApp Business de cada negocio. */
@@ -194,6 +237,9 @@ class VitrinaServer(
     /** Datos para el volcado de hilos y el registro: conexiones a PostgreSQL, hilos de pedidos y bases abiertas. */
     fun diagnostics(): String = listOf(
         control.poolStats(), requests.stats(), "Bases de negocios abiertas: ${tenants.openCount()}",
+        // Sin preguntar a la base (esto se escribe justo cuando la base puede estar trabada).
+        "Filas: correo ${mail.info(withSaved = false).waiting} en memoria, fondo ${background.info().waiting}",
+        "Servicios de afuera: " + salidas.services().joinToString { "${it.name} ${it.state} ${it.inFlight}/${it.max}" },
     ).joinToString("\n")
 
     /** La versión más nueva publicada de la app (las entregas de GitHub). Las pruebas la cambian. */
@@ -694,7 +740,11 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         }
     }
     install(StatusPages) {
-        exception<ApiError> { call, e -> call.respond(e.status, ErrorBody(error = e.message ?: "Error")) }
+        exception<ApiError> { call, e ->
+            // Un servicio de afuera cortado: se puede volver a intentar en un minuto.
+            if (e is ServiceDown) call.response.headers.append(io.ktor.http.HttpHeaders.RetryAfter, "60")
+            call.respond(e.status, ErrorBody(error = e.message ?: "Error"))
+        }
         exception<RuleException> { call, e -> call.respond(HttpStatusCode.UnprocessableEntity, ErrorBody(error = e.message ?: "No se pudo")) }
         exception<IllegalStateException> { call, e -> call.respond(HttpStatusCode.UnprocessableEntity, ErrorBody(error = e.message ?: "No se pudo")) }
         // Un número mal escrito en la dirección no debe mostrar detalles internos.
@@ -975,7 +1025,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 s.control.accountByEmail(r.email)?.first?.let { acc ->
                     val code = Secure.digits(6)
                     s.control.addResetCode(acc.id, Secure.sha256("${acc.id}:$code"), 30)
-                    s.mailer.send(acc.email, "Tu código para Vitrina POS: $code",
+                    s.mail.send(acc.email, "Tu código para Vitrina POS: $code",
                         "Hola ${acc.name}:\n\nTu código para cambiar la contraseña de Vitrina POS es $code. Vence en 30 minutos.\n\nSi no lo pediste, ignora este correo: tu contraseña no cambia.")
                 }
                 // La misma respuesta exista o no la cuenta.
@@ -1106,16 +1156,18 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 // Recursos Humanos: al pagar la nómina, cada empleado con correo recibe su volante (sin que haya que hacer nada más).
                 if (op is Op.PayPayroll && !repeated) runCatching { s.sendPayslips(biz, repo, op) }
                 // Fiados de equipos: el recibo por correo al cliente (si está encendido y tiene correo) y por WhatsApp automático.
+                // Sale en la fila de fondo: el equipo no espera a Meta ni a Resend (incidente del 11/12).
+                val who = user?.name ?: "Dueño"
                 if (op is Op.CollectFiado && !repeated) (result as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull()?.let { id ->
-                    runCatching { s.fiados.receipt(biz, repo, id, user?.name ?: "Dueño") }.onFailure { log.warn("Fiados: no se envió el recibo {}", id, it) }
+                    s.background.run("recibo-fiado") { s.tenants.use(biz) { r -> runCatching { s.fiados.receipt(biz, r, id, who) }.onFailure { log.warn("Fiados: no se envió el recibo {}", id, it) } } }
                 }
                 // Mejoras (90): al aprobar el comprobante de transferencia que subió el cliente, también su recibo.
                 if (op is Op.DecideFiadoProof && op.approve && !repeated) repo.db.fiadoQueries.proofById(op.proofId).executeAsOneOrNull()?.payId?.let { id ->
-                    runCatching { s.fiados.receipt(biz, repo, id, user?.name ?: "Dueño") }.onFailure { log.warn("Fiados: no se envió el recibo {}", id, it) }
+                    s.background.run("recibo-fiado") { s.tenants.use(biz) { r -> runCatching { s.fiados.receipt(biz, r, id, who) }.onFailure { log.warn("Fiados: no se envió el recibo {}", id, it) } } }
                 }
-                // Taller: al quedar lista la orden, "Equipo listo" por WhatsApp automático (si el cliente aceptó).
+                // Taller: al quedar lista la orden, "Equipo listo" por WhatsApp automático (si el cliente aceptó), también de fondo.
                 if (op is Op.SetRepairStatus && !repeated && prevRepairStatus != null && s.whatsapp.becameReady(repo, prevRepairStatus, op.status))
-                    runCatching { s.whatsapp.repairReady(biz, repo, op.id, user?.name ?: "Dueño") }.onFailure { log.warn("WhatsApp: no salió el aviso de la orden {}", op.id, it) }
+                    s.background.run("equipo-listo") { s.tenants.use(biz) { r -> runCatching { s.whatsapp.repairReady(biz, r, op.id, who) }.onFailure { log.warn("WhatsApp: no salió el aviso de la orden {}", op.id, it) } } }
                 // Vitrina Pedidos: el aviso al celular del cliente si su pedido cambió (se manda en otro hilo; nunca detiene la operación).
                 if (!repeated) s.tienda.avisos.after(biz, repo, shopBefore)
                 // Un usuario eliminado ya no tiene acceso con su correo ni sus celulares.
@@ -1323,7 +1375,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val (biz, _) = s.fiscalManager(call)
                 val repo = s.tenants.repo(biz)
                 val msg = try {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repo.fiscal.testConnection() }
+                    // Con el límite y el corte de la DGII: si no contesta, se dice enseguida (no se esperan los 45 s de cada vez).
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { s.dgiiGuard.call { repo.fiscal.testConnection() } }
                 } catch (e: java.io.IOException) {
                     throw ApiError(HttpStatusCode.BadGateway, "La DGII respondió: ${e.message}")
                 }
@@ -1455,7 +1508,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val code = Secure.digits(6)
                 s.control.setInviteCode(id, Secure.sha256("$id:$code"))
                 val name = s.control.business(biz)!!.name
-                s.mailer.send(email, "Te invitaron a $name en Vitrina POS: código $code",
+                s.mail.send(email, "Te invitaron a $name en Vitrina POS: código $code",
                     "Hola ${user.name}:\n\n$name te dio acceso a Vitrina POS con este correo.\n\n" +
                         "1. Instala Vitrina POS en tu celular o computadora.\n" +
                         "2. En \"Iniciar sesión\" toca \"¿Te invitaron? Activa tu acceso\".\n" +

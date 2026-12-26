@@ -353,6 +353,7 @@ class WhatsAppNubeTest {
         assertEquals(HttpStatusCode.OK, hook(baja).status)
         assertEquals(0L, repo.db.clientQueries.selectAll().executeAsList().single { it.name == "María Pérez" }.waOptIn)
         assertTrue(events(repo, id).any { it.startsWith("Pidió no recibir más avisos") })
+        server.background.drain() // la confirmación sale de fondo (Meta no espera su propio envío)
         assertEquals("text", Json.parseToJsonElement(calls.single()[2]!!).jsonObject["type"]!!.jsonPrimitive.content)
         assertFalse(c.postJson("/v1/whatsapp/recordar", WaRemindReq(listOf(id)), s.token, s.user).body<WaRemindReply>().results.single().sent)
         // Las palabras de la baja.
@@ -387,6 +388,7 @@ class WhatsAppNubeTest {
         val cuota = com.vitrinapos.data.Debts.decode(repo.db.fiadoQueries.byId(id).executeAsOne().cuotas)[0].amount
         val r = c.op(s, Op.CollectFiado(id, cuota, 0, PaymentMethods.CASH))
         assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
+        server.background.drain() // el recibo sale en la fila de fondo (el equipo no espera)
         val receipt = Json.parseToJsonElement(bodies.last()).jsonObject["template"]!!.jsonObject
         assertEquals("vitrina_recibo_pago", receipt["name"]!!.jsonPrimitive.content)
         assertTrue(receipt["components"]!!.jsonArray[0].jsonObject["parameters"]!!.jsonArray[3].jsonObject["text"]!!.jsonPrimitive.content.startsWith("Te falta RD$"))

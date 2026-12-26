@@ -387,10 +387,10 @@ private suspend fun ApplicationCall.webSignup(s: VitrinaServer, r: WebSignup, lo
     val first = req.name.substringBefore(' ')
     // Los correos salen aparte para que la persona no espere.
     application.launch(Dispatchers.IO) {
-        runCatching { s.mailer.send(email, "Bienvenido a Vitrina POS: tu cuenta está lista", Sitio.welcomeText(first, req.businessName, email, until, s.config.trialDays, origin)) }
+        runCatching { s.mail.send(email, "Bienvenido a Vitrina POS: tu cuenta está lista", Sitio.welcomeText(first, req.businessName, email, until, s.config.trialDays, origin)) }
         runCatching {
             val to = s.monitor.email()
-            if (to.isNotBlank()) s.mailer.send(to, "Vitrina POS · Registro nuevo desde la página: ${req.businessName}", """
+            if (to.isNotBlank()) s.mail.send(to, "Vitrina POS · Registro nuevo desde la página: ${req.businessName}", """
                 Se registró un negocio nuevo desde la página web.
 
                 Negocio: ${req.businessName}
