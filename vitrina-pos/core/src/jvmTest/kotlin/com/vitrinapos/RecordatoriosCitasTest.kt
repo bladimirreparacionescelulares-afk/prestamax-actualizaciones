@@ -46,8 +46,11 @@ class RecordatoriosCitasTest {
 
     @Test
     fun cuandoLeTocaACadaCita() {
-        val c = ApptReminders.Config()
-        assertFalse(c.on); assertTrue(c.dayBefore); assertEquals(18, c.hour); assertTrue(c.sameDay); assertEquals(2, c.hoursBefore); assertFalse(c.onBooking)
+        // De entrada viene apagado (y así no le toca nada); el resto con lo que trae.
+        val off = ApptReminders.Config()
+        assertFalse(off.on); assertTrue(off.dayBefore); assertEquals(18, off.hour); assertTrue(off.sameDay); assertEquals(2, off.hoursBefore); assertFalse(off.onBooking)
+        assertEquals(emptyList(), ApptReminders.due(off, at(1, 10), AppointmentStatus.PENDING, at(-3, 12), null, at(0, 18, 0)))
+        val c = off.copy(on = true)
         val start = at(1, 10)
         val made = at(-3, 12)
         fun due(now: Long, status: String = AppointmentStatus.PENDING, created: Long = made, confirmed: Long? = null, cfg: ApptReminders.Config = c) =
