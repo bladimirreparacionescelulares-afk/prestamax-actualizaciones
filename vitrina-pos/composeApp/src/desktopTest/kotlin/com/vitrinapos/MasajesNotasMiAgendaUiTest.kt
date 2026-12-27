@@ -104,7 +104,7 @@ class MasajesNotasMiAgendaUiTest {
         onNodeWithTag("ultima-vez").assertExists()
         onNode(hasText("espalda y cuello, presión media, lavanda", substring = true)).assertExists()
         onNodeWithText("Terminar y usar la sesión").performScrollTo().performClick(); settle()
-        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("hoja-notas").fetchSemanticsNodes().isNotEmpty() }
+        esperar("onAllNodesWithTag('hoja-notas').fetchSemanticsNodes().isNotEmpty()") { onAllNodesWithTag("hoja-notas").fetchSemanticsNodes().isNotEmpty() }
         settle()
         onNodeWithText("Notas de la sesión · Laura Méndez").assertExists()
         // Todavía no sale "¿Agendamos la próxima?": va después.
@@ -114,7 +114,7 @@ class MasajesNotasMiAgendaUiTest {
         onNodeWithTag("nota-presion-FUERTE").performClick()
         onNodeWithTag("nota-aceite-Eucalipto").performClick(); settle()
         onNodeWithTag("nota-guardar").performClick(); settle()
-        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("¿Agendamos la próxima?").fetchSemanticsNodes().isNotEmpty() }
+        esperar("onAllNodesWithText('¿Agendamos la próxima?').fetchSemanticsNodes().isNotEmpty()") { onAllNodesWithText("¿Agendamos la próxima?").fetchSemanticsNodes().isNotEmpty() }
         val n = assertNotNull(runBlocking { r.spaNoteOf(s.laura) })
         assertEquals("espalda y hombros, presión fuerte, eucalipto", SpaNotes.summary(n))
         r.close()
@@ -126,9 +126,9 @@ class MasajesNotasMiAgendaUiTest {
         val r = s.g.repo
         startApp(s, false) { it.selectTab(Screen.Agenda); it.open(Screen.AppointmentDetail(s.laura)) }
         onNodeWithText("Terminar y usar la sesión").performScrollTo().performClick(); settle()
-        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("nota-saltar").fetchSemanticsNodes().isNotEmpty() }
+        esperar("onAllNodesWithTag('nota-saltar').fetchSemanticsNodes().isNotEmpty()") { onAllNodesWithTag("nota-saltar").fetchSemanticsNodes().isNotEmpty() }
         onNodeWithTag("nota-saltar").performClick(); settle()
-        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("¿Agendamos la próxima?").fetchSemanticsNodes().isNotEmpty() }
+        esperar("onAllNodesWithText('¿Agendamos la próxima?').fetchSemanticsNodes().isNotEmpty()") { onAllNodesWithText("¿Agendamos la próxima?").fetchSemanticsNodes().isNotEmpty() }
         assertNull(runBlocking { r.spaNoteOf(s.laura) })
         r.close()
     }
@@ -155,11 +155,11 @@ class MasajesNotasMiAgendaUiTest {
         onNode(hasText("Paquete: le quedan", substring = true)).assertExists()
         // Terminar: la hoja de notas y la cita queda terminada (la caja la cobra).
         onNodeWithTag("mi-terminar-${s.laura}").performClick(); settle()
-        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("hoja-notas").fetchSemanticsNodes().isNotEmpty() }
+        esperar("onAllNodesWithTag('hoja-notas').fetchSemanticsNodes().isNotEmpty()") { onAllNodesWithTag("hoja-notas").fetchSemanticsNodes().isNotEmpty() }
         assertEquals(AppointmentStatus.DONE, runBlocking { r.appointment(s.laura)!!.status })
         onNodeWithTag("nota-zona-Espalda").performClick(); settle()
         onNodeWithTag("nota-guardar").performClick(); settle()
-        waitUntil(timeoutMillis = 5_000) { runBlocking { r.spaNoteOf(s.laura) } != null }
+        esperar("runBlocking { r.spaNoteOf(s.laura) } != null") { runBlocking { r.spaNoteOf(s.laura) } != null }
         r.close()
     }
 
@@ -171,7 +171,7 @@ class MasajesNotasMiAgendaUiTest {
         onNodeWithTag("mi-agenda-hoy").assertExists()
         val maria = runBlocking { r.appointmentsBetween(Time.startOfDay(), Time.addDays(Time.startOfDay(), 1)).first { it.clientName == "María Gómez" } }
         onNodeWithTag("mi-llego-${maria.id}").performClick(); settle()
-        waitUntil(timeoutMillis = 5_000) { runBlocking { r.appointment(maria.id)!!.status } == AppointmentStatus.ARRIVED }
+        esperar("runBlocking { r.appointment(maria.id)!!.status } == AppointmentStatus.ARRIVED") { runBlocking { r.appointment(maria.id)!!.status } == AppointmentStatus.ARRIVED }
         // Tocar la cita abre el detalle en una hoja.
         onNodeWithTag("mi-cita-${s.laura}").performClick(); settle()
         onNodeWithTag("mi-cita").assertExists()

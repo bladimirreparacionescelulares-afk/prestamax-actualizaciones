@@ -121,7 +121,7 @@ class MasajesExtrasUiTest {
         onNodeWithText("RD$3,500").assertExists()
         // Con el reloj detenido performScrollTo no termina: el "Guardar" de arriba.
         onNodeWithText("Guardar").performClick(); settle()
-        waitUntil(timeoutMillis = 5_000) { runBlocking { s.g.repo.appointmentsBetween(tomorrow, Time.addDays(tomorrow, 1)) }.isNotEmpty() }
+        esperar("la cita de mañana guardada") { runBlocking { s.g.repo.appointmentsBetween(tomorrow, Time.addDays(tomorrow, 1)) }.isNotEmpty() }
         val a = runBlocking { s.g.repo.appointmentsBetween(tomorrow, Time.addDays(tomorrow, 1)) }.single()
         assertEquals(75L, a.minutes)
         assertEquals(listOf("Piedras calientes", "15 minutos más"), SpaExtras.of(a).map { it.name })
@@ -156,7 +156,7 @@ class MasajesExtrasUiTest {
         onNodeWithTag("hoja-proxima").assertExists()
         app.cart.clear()
         onNodeWithText("Ahora no").performClick(); settle()
-        waitUntil(timeoutMillis = 5_000) { app.cart.size == 3 }
+        esperar("app.cart.size == 3") { app.cart.size == 3 }
         assertEquals(listOf("Relajante 60 min", "Piedras calientes", "15 minutos más"), app.cart.map { it.name })
         assertEquals(350_000L, app.cart.sumOf { it.price })
         assertEquals("Laura Méndez", app.cartClient?.name)
@@ -188,14 +188,14 @@ class MasajesExtrasUiTest {
         fields[2].performTextReplacement("20")
         settle()
         onNodeWithTag("guardar-extra").performClick(); settle()
-        waitUntil(timeoutMillis = 5_000) { SpaExtras.all(s.g.repo).any { it.name == "Exfoliación" } }
+        esperar("SpaExtras.all(s.g.repo).any { it.name == 'Exfoliación' }") { SpaExtras.all(s.g.repo).any { it.name == "Exfoliación" } }
         val e = SpaExtras.all(s.g.repo).single { it.name == "Exfoliación" }
         assertEquals(30_000L, e.price); assertEquals(20, e.minutes); assertEquals(listOf(s.relajante), e.services)
-        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("+RD$300 · +20 min").fetchSemanticsNodes().isNotEmpty() }
+        esperar("onAllNodesWithText('+RD\$300 · +20 min').fetchSemanticsNodes().isNotEmpty()") { onAllNodesWithText("+RD$300 · +20 min").fetchSemanticsNodes().isNotEmpty() }
         // Cambiar → Quitar.
         onAllNodesWithText("Cambiar")[3].performClick(); settle()
         onNodeWithText("Quitar").performClick(); settle()
-        waitUntil(timeoutMillis = 5_000) { SpaExtras.all(s.g.repo).none { it.name == "Exfoliación" } }
+        esperar("SpaExtras.all(s.g.repo).none { it.name == 'Exfoliación' }") { SpaExtras.all(s.g.repo).none { it.name == "Exfoliación" } }
         s.g.repo.close()
     }
 
@@ -256,14 +256,14 @@ class MasajesExtrasUiTest {
         onNodeWithText("Total · 75 min").assertExists()
         onNodeWithText("RD$3,500.00").assertExists()
         onNodeWithText("Mañana").performClick(); settle()
-        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("10 am").fetchSemanticsNodes().isNotEmpty() }
+        esperar("onAllNodesWithText('10 am').fetchSemanticsNodes().isNotEmpty()") { onAllNodesWithText("10 am").fetchSemanticsNodes().isNotEmpty() }
         onNodeWithText("10 am").performClick(); settle()
         shotIf("extras-mostrador-pc")
         onNode(hasSetTextAction() and hasText("Nombre")).performTextInput("Rosa Peña")
         onNode(hasSetTextAction() and hasText("Teléfono (WhatsApp)")).performTextInput("8095550199"); settle()
         onNodeWithText("Guardar reserva").performClick(); settle()
         val tomorrow = Time.addDays(Time.startOfDay(), 1)
-        waitUntil(timeoutMillis = 5_000) { runBlocking { s.g.repo.appointmentsBetween(tomorrow, Time.addDays(tomorrow, 1)) }.isNotEmpty() }
+        esperar("la cita de mañana guardada") { runBlocking { s.g.repo.appointmentsBetween(tomorrow, Time.addDays(tomorrow, 1)) }.isNotEmpty() }
         val a = runBlocking { s.g.repo.appointmentsBetween(tomorrow, Time.addDays(tomorrow, 1)) }.single()
         assertEquals(75L, a.minutes)
         assertEquals(listOf("Piedras calientes", "15 minutos más"), SpaExtras.of(a).map { it.name })

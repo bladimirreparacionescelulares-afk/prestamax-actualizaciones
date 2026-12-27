@@ -10,7 +10,9 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -222,8 +224,10 @@ class MasajesAgendaTest {
         onNodeWithText("¿Agendamos la próxima?").assertExists()
         onNode(hasText("le quedan 9 sesiones del paquete", substring = true)).assertExists()
         onNodeWithText("Otra fecha…").assertExists()
+        // "Agendar" se enciende cuando la hoja termina de buscar las horas libres (en una máquina lenta tarda más).
+        esperar("Agendar encendido") { onAllNodes(hasTestTag("agendar-proxima") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         onNodeWithTag("agendar-proxima").performClick(); settle()
-        waitUntil(timeoutMillis = 5_000) { closed }
+        esperar("se cerró la hoja") { closed }
         val next = runBlocking { r.appointmentsBetween(Time.addDays(Time.startOfDay(), 7), Time.addDays(Time.startOfDay(), 8)) }.single()
         assertEquals(laura.startAt + 7 * 24 * hour, next.startAt)
         assertEquals("Ana", next.therapist); assertEquals("Cabina 2", next.room); assertEquals(laura.packageId, next.packageId)
