@@ -99,6 +99,9 @@ class CloudClient(
     private var paidNoticeJob: Job? = null
 
     fun dismissPaidNotice() { paidNoticeJob?.cancel(); _paidNotice.value = null }
+    /** El último "¡Pago recibido!" reactivó el negocio (estaba suspendido por falta de pago). */
+    @Volatile var paidReactivated = false
+        private set
 
     /** El número del plan que dio la nube con los últimos cambios (null: un servidor de antes, que no lo manda). */
     @Volatile private var planRev: Long? = null
@@ -118,6 +121,7 @@ class CloudClient(
         repo.metaPut("cloud.plan", json.encodeToString(Entitlements.serializer(), e))
         if (old != null && paidJustNow(old, e, Time.now())) {
             paidNoticeJob?.cancel()
+            paidReactivated = old.state == "SUSPENDED"
             _paidNotice.value = e.until ?: 0L
             paidNoticeJob = scope.launch { delay(PAID_NOTICE_MS); _paidNotice.value = null }
         }
@@ -883,12 +887,14 @@ class CloudClient(
 
         /**
          * ¿Se acaba de pagar? El plan pasó a "al día" con una fecha pagada más tarde, y antes se veía un aviso: vencido, en
-         * días de gracia, o la prueba o lo pagado a 7 días o menos de terminar. Cambiar de plan o sumar módulos no cuenta.
+         * días de gracia, o la prueba o lo pagado a 7 días o menos de terminar, o suspendido por falta de pago (el pago lo
+         * reactiva). Cambiar de plan, sumar módulos o que el panel lo reactive sin pago no cuenta.
          */
         fun paidJustNow(old: Entitlements, new: Entitlements, now: Long): Boolean {
             if (new.state != "ACTIVE" || (new.until ?: 0) <= (old.until ?: 0)) return false
             return when (old.state) {
                 "GRACE", "READ_ONLY" -> true
+                "SUSPENDED" -> old.suspendedReason == "pago"
                 "TRIAL", "ACTIVE" -> (old.until ?: Long.MAX_VALUE) - now <= 7 * 86_400_000L
                 else -> false
             }

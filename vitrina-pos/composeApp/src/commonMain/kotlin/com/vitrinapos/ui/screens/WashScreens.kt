@@ -287,6 +287,7 @@ fun WashHomeScreen() {
                     Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Nuevo turno")
                 }
             }
+            SuspendedHomeCard()
             val low = remember(products) { app.repo.lowWashSupplies(products) }
             if (low.isNotEmpty()) AppCard(color = ex.warnSoft, onClick = { app.open(if (app.allows(Screen.Purchases)) Screen.Purchases else Screen.Catalog) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1363,6 +1364,7 @@ fun SpaHomeScreen() {
                     Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Nueva cita")
                 }
             }
+            SuspendedHomeCard()
             if (!s.spaSetupDone) AppCard(color = ex.warnSoft, onClick = { app.open(Screen.SpaSetup) }) {
                 Text("Prepara tu centro", fontWeight = FontWeight.Bold)
                 Text("Servicios, cabinas, terapeutas y horario.", fontSize = 13.sp)

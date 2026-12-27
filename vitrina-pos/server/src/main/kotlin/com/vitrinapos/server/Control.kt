@@ -55,7 +55,13 @@ data class DeviceVersionRow(val version: String, val businessId: Long, val busin
 data class Account(val id: Long, val email: String, val name: String, val mustChange: Boolean)
 
 @Serializable
-data class Business(val id: Long, val accountId: Long, val name: String, val type: String, val suspended: Boolean)
+data class Business(
+    val id: Long, val accountId: Long, val name: String, val type: String, val suspended: Boolean,
+    /** Si está suspendido, por qué: [Suspension.PAY] (falta de pago: se reactiva al pagar) u [Suspension.OTHER]. Vacío si no. */
+    val suspendedReason: String = "",
+    /** Desde cuándo está suspendido (null si no lo está o no se sabe). */
+    val suspendedSince: Long? = null,
+)
 
 @Serializable
 data class Subscription(val planId: String, val trialUntil: Long?, val paidUntil: Long?, val period: String)
@@ -416,6 +422,8 @@ class ControlStore(
     fun approvePayment(id: Long, business: Long, note: String, until: Long): Boolean = tx { c ->
         if (c.u("UPDATE pago SET estado = 'aprobado', nota = ?, hasta = ?, resuelto = now() WHERE id = ? AND estado = 'pendiente'", note.take(300), Timestamp(until), id) != 1) return@tx false
         c.u("UPDATE suscripcion SET pagado_hasta = ? WHERE negocio_id = ?", Timestamp(until), business)
+        // Suspendido por falta de pago: se reactiva con el mismo pago (junto, en esta transacción).
+        Suspension.reactivateOnPay(c, business, id)
         true
     }.also { if (it) planTouched(business) }
 
@@ -562,10 +570,10 @@ class ControlStore(
     fun businessContacts(): Map<Long, Pair<String, String>> =
         q("SELECT id, whatsapp, origen FROM negocio") { it.getLong(1) to (it.getString(2) to it.getString(3)) }.toMap()
 
-    fun businessesOf(accountId: Long): List<Business> = q("SELECT id, cuenta_id, nombre, tipo, suspendido FROM negocio WHERE cuenta_id = ? ORDER BY id", accountId, map = ::business)
-    fun business(id: Long): Business? = cached("negocio:$id") { q("SELECT id, cuenta_id, nombre, tipo, suspendido FROM negocio WHERE id = ?", id, map = ::business).firstOrNull() }
-    fun allBusinesses(): List<Business> = q("SELECT id, cuenta_id, nombre, tipo, suspendido FROM negocio ORDER BY id", map = ::business)
-    private fun business(r: ResultSet) = Business(r.getLong(1), r.getLong(2), r.getString(3), r.getString(4), r.getBoolean(5))
+    fun businessesOf(accountId: Long): List<Business> = q("SELECT id, cuenta_id, nombre, tipo, suspendido, suspendido_razon, suspendido_desde FROM negocio WHERE cuenta_id = ? ORDER BY id", accountId, map = ::business)
+    fun business(id: Long): Business? = cached("negocio:$id") { q("SELECT id, cuenta_id, nombre, tipo, suspendido, suspendido_razon, suspendido_desde FROM negocio WHERE id = ?", id, map = ::business).firstOrNull() }
+    fun allBusinesses(): List<Business> = q("SELECT id, cuenta_id, nombre, tipo, suspendido, suspendido_razon, suspendido_desde FROM negocio ORDER BY id", map = ::business)
+    private fun business(r: ResultSet) = Business(r.getLong(1), r.getLong(2), r.getString(3), r.getString(4), r.getBoolean(5), r.getString(6), r.getTimestamp(7)?.time)
 
     /** Cuándo se creó cada negocio (para la ficha del panel). */
     fun businessCreatedAt(): Map<Long, Long> = q("SELECT id, creado FROM negocio") { it.getLong(1) to it.getTimestamp(2).time }.toMap()
@@ -611,7 +619,11 @@ class ControlStore(
         c.u("UPDATE restablecimiento SET usado = TRUE WHERE cuenta_id = ? AND NOT usado", accountId)
     }
 
-    fun setSuspended(businessId: Long, suspended: Boolean) = u("UPDATE negocio SET suspendido = ? WHERE id = ?", suspended, businessId).also { planTouched(businessId) }
+    /** Suspende (con la razón: [Suspension.PAY] u [Suspension.OTHER]) o reactiva un negocio. */
+    fun setSuspended(businessId: Long, suspended: Boolean, reason: String = Suspension.OTHER) =
+        u("UPDATE negocio SET suspendido = ?, suspendido_razon = ?, suspendido_desde = ? WHERE id = ?",
+            suspended, if (suspended) Suspension.reason(reason) else "", if (suspended) Timestamp(System.currentTimeMillis()) else null, businessId)
+            .also { planTouched(businessId) }
 
     fun subscription(businessId: Long): Subscription? = cached("suscripcion:$businessId") { loadSubscription(businessId) }
 
@@ -817,7 +829,7 @@ class ControlStore(
         q("SELECT accion, detalle, creado FROM admin_actividad ORDER BY id DESC LIMIT ?", limit) { Triple(it.getString(1), it.getString(2), it.getTimestamp(3).time) }
 
     companion object {
-        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql", 15 to "V15__version_minima.sql", 16 to "V16__renovacion_automatica.sql", 17 to "V17__catalogo_vitrina.sql", 18 to "V18__modulos_nuevos.sql", 19 to "V19__clientes_pedidos.sql", 20 to "V20__tienda_fase3.sql", 21 to "V21__temporadas.sql", 22 to "V22__catalogo_estadisticas.sql", 23 to "V23__whatsapp.sql", 24 to "V24__avisos_push.sql", 25 to "V25__reservas_por_modulo.sql", 26 to "V26__correo_pendiente.sql", 27 to "V27__whatsapp_citas.sql", 28 to "V28__tasa_dolar.sql")
+        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql", 15 to "V15__version_minima.sql", 16 to "V16__renovacion_automatica.sql", 17 to "V17__catalogo_vitrina.sql", 18 to "V18__modulos_nuevos.sql", 19 to "V19__clientes_pedidos.sql", 20 to "V20__tienda_fase3.sql", 21 to "V21__temporadas.sql", 22 to "V22__catalogo_estadisticas.sql", 23 to "V23__whatsapp.sql", 24 to "V24__avisos_push.sql", 25 to "V25__reservas_por_modulo.sql", 26 to "V26__correo_pendiente.sql", 27 to "V27__whatsapp_citas.sql", 28 to "V28__tasa_dolar.sql", 29 to "V29__suspension_razon.sql")
         /** Cuánto se guardan en memoria el equipo, el plan y la suscripción (2.7d). */
         const val CACHE_MS = 30_000L
     }

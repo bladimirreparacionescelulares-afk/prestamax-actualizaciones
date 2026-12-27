@@ -177,6 +177,7 @@ class Billing(private val s: VitrinaServer) {
     fun startOnline(business: Long, months: Int, method: String, origin: String): PlanPayStart {
         if (months !in listOf(1, 3, 12)) throw ApiError(HttpStatusCode.BadRequest, "Elige 1, 3 o 12 meses")
         if (method !in methods() || method == "transferencia") throw ApiError(HttpStatusCode.BadRequest, "Esa forma de pago no está disponible ahora")
+        Suspension.checkCanPay(control, business)
         val amount = amount(business, months)
         if (amount <= 0) throw ApiError(HttpStatusCode.BadRequest, "Tu plan no tiene precio: escríbenos")
         val plan = control.subscription(business)?.planId.orEmpty()
@@ -356,7 +357,7 @@ class Billing(private val s: VitrinaServer) {
     }
 
     private fun resultPage(p: PaymentInfo): String = when (p.state) {
-        "aprobado" -> PayHtml.result(true, "¡Pago recibido!", "Tu plan quedó pagado hasta el ${p.until?.let { date(it) }.orEmpty()}. " +
+        "aprobado" -> PayHtml.result(true, "¡Pago recibido!", (if (Suspension.reactivated(p.note)) "Tu negocio se reactivó y está pagado hasta el " else "Tu plan quedó pagado hasta el ") + "${p.until?.let { date(it) }.orEmpty()}. " +
             "Te llegó el recibo por correo. Ya puedes cerrar esta página y volver a Vitrina POS.")
         "en_linea" -> PayHtml.result(false, "Este pago no terminó", "Vuelve a Vitrina POS y toca Pagar otra vez.")
         "practica" -> PayHtml.result(true, "Pago de práctica aprobado", "Era una prueba: no se cobró nada y tu plan no cambió.")
@@ -441,6 +442,7 @@ class Billing(private val s: VitrinaServer) {
     fun transfer(business: Long, months: Int, reference: String, image: ByteArray): PaymentInfo {
         if (months !in listOf(1, 3, 12)) throw ApiError(HttpStatusCode.BadRequest, "Elige 1, 3 o 12 meses")
         if (accounts().isBlank()) throw ApiError(HttpStatusCode.BadRequest, "El pago por transferencia no está disponible")
+        Suspension.checkCanPay(control, business)
         if (image.size < 1_000 || image.size > 8 * 1024 * 1024) throw ApiError(HttpStatusCode.BadRequest, "Sube la foto del comprobante (hasta 8 MB)")
         val plan = control.subscription(business)?.planId.orEmpty()
         val name = "pago-" + Secure.token(12).filter { it.isLetterOrDigit() } + ".jpg"

@@ -121,6 +121,7 @@ fun HomeScreen() {
             Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            SuspendedHomeCard()
             OfflineBanner()
             OfflineNoticesCard()
             ExpiryHomeCard()

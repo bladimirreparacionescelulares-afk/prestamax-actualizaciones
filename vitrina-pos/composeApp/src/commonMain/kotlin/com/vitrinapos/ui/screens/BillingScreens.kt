@@ -191,7 +191,8 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
                     paidOk?.let { p ->
                         AppCard(color = ex.okSoft) {
                             Text("¡Pago recibido!", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = ex.ok)
-                            Text("Tu plan quedó pagado hasta el ${p.until?.let { planDate(it) }.orEmpty()}. Te llegó el recibo por correo.", fontSize = 14.sp)
+                            Text((if (reactivatedBy(p)) "Tu negocio se reactivó y está pagado hasta el " else "Tu plan quedó pagado hasta el ") +
+                                "${p.until?.let { planDate(it) }.orEmpty()}. Te llegó el recibo por correo.", fontSize = 14.sp)
                         }
                     }
                     if (opt != null) AppCard(modifier = Modifier.fillMaxWidth().testTag("resumen-pago")) {
@@ -339,6 +340,8 @@ internal fun lastApproved(payments: List<PaymentInfo>): PaymentInfo? =
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun PlanStatusCard(v: BillingView) {
+    // Suspendido: la tarjeta roja con la razón (maqueta aprobada del negocio suspendido).
+    if (v.state == "SUSPENDED") return SuspendedPlanCard(v.planName, v.entitlements?.suspendedReason.orEmpty(), v.entitlements?.suspendedSince, v)
     val last = lastApproved(v.payments)
     val until = v.until
     val left = daysLeft(until)

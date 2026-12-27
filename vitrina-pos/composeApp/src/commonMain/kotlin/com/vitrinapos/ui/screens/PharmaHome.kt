@@ -114,6 +114,7 @@ fun PharmaHomeScreen() {
                     Icon(Icons.Rounded.ShoppingCart, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Vender")
                 }
             }
+            SuspendedHomeCard()
             OfflineBanner()
             OfflineNoticesCard()
             PlanBanner()

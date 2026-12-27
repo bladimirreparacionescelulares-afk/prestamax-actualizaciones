@@ -232,7 +232,8 @@ class AutoRenew(private val s: VitrinaServer) {
 
     private fun handle(c: SavedCard, now: Long): Boolean {
         val biz = control.business(c.businessId) ?: return false
-        if (biz.suspended) return false
+        // Suspendido por falta de pago sí se cobra (el pago lo reactiva); por otra razón, no.
+        if (!Suspension.mayCharge(biz)) return false
         val until = until(c.businessId) ?: return false
         val left = ChronoUnit.DAYS.between(localDay(now), localDay(until))
         if (left > 3) return false

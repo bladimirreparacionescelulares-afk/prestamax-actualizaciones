@@ -76,8 +76,9 @@ object PanelActivity {
                 val d = Regex("(\\d+) días").find(rest)?.groupValues?.get(1)?.toIntOrNull()
                 e("Dio más días de prueba", listOfNotNull(biz(bizId), d?.let { limit(it, "día más", "días más") }).joinToString(" · "), "negocios", "⏳")
             }
-            "Suspendió" -> e("Suspendió ${biz(bizId)}", "", "negocios", "⛔")
+            "Suspendió" -> e("Suspendió ${biz(bizId)}", rest.takeIf { it.isNotEmpty() }?.let { "por $it" }.orEmpty(), "negocios", "⛔")
             "Reactivó" -> e("Reactivó ${biz(bizId)}", "", "negocios", "✅")
+            Suspension.LOG -> e("${biz(bizId).replaceFirstChar { it.uppercase() }} se reactivó al pagar", Suspension.LOG + rest.removePrefix("pago").trim().takeIf { it.isNotEmpty() }?.let { " · pago n.º $it" }.orEmpty(), "negocios", "✅")
             "Agregó un módulo" -> e("Agregó el módulo ${module(rest)}", "a ${biz(bizId)}", "negocios", "🧩")
             "Quitó un módulo" -> e("Quitó el módulo ${module(rest)}", "de ${biz(bizId)}", "negocios", "🧩")
             "Quitó un equipo" -> e("Quitó un equipo de ${biz(bizId)}", "", "negocios", "📵")
@@ -145,7 +146,7 @@ object PanelActivity {
         for ((action, detail, at) in rows) {
             val id = Regex("^negocio (\\d+)").find(detail)?.groupValues?.get(1)?.toLongOrNull() ?: continue
             if (id in done) continue
-            when (action) { "Suspendió" -> { out[id] = at; done += id }; "Reactivó" -> done += id }
+            when (action) { "Suspendió" -> { out[id] = at; done += id }; "Reactivó", Suspension.LOG -> done += id }
         }
         return out
     }

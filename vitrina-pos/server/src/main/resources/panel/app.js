@@ -77,7 +77,9 @@ function avCls(b) {
   return ["cg", "cw", "cb", "cp"][h % 4];
 }
 const av = (b, big) => `<span class="av ${big ? "big " : ""}${avCls(b)}" aria-hidden="true">${esc(initials(b.name))}</span>`;
-const stateChip = (state) => `<span class="chip ${STATE_CLS[state] || "cm"}">${esc(STATES[state] || state)}</span>`;
+/** "Suspendido · falta de pago" / "Suspendido · otra razón". */
+const suspText = (b) => "Suspendido · " + (b.suspendedReason === "pago" ? "falta de pago" : "otra razón");
+const stateChip = (state, b) => `<span class="chip ${STATE_CLS[state] || "cm"}">${esc(b && state === "SUSPENDED" ? suspText(b) : STATES[state] || state)}</span>`;
 function leftText(b) {
   if (b.state === "SUSPENDED") return b.suspendedSince ? "desde " + dS(b.suspendedSince) : "";
   const d = dd(until(b));
@@ -433,7 +435,7 @@ function bizRow(b) {
   const sub = [plan, b.devices ? plural(b.devices, "equipo", "equipos") : "sin equipos", b.branches > 1 ? `${b.branches} sucursales` : "", b.origin === "web" ? "web" : "", isDesk() ? b.email : ""].filter(Boolean).join(" · ");
   const ecf = ecfProblems(b);
   return `<a class="it" href="#/negocio/${b.id}">${av(b)}<span class="t"><b>${esc(b.name)}</b><small>${esc(sub)}</small>${ecf.length ? `<small class="rd">e-CF: ${esc(ecf.join(" · "))}</small>` : ""}</span>
-    <span class="r">${stateChip(b.state)}<small>${esc(leftText(b))}</small></span></a>`;
+    <span class="r">${stateChip(b.state, b)}<small>${esc(leftText(b))}</small></span></a>`;
 }
 function renderBusinesses() {
   const devices = businesses.reduce((s, b) => s + b.devices, 0);
@@ -571,7 +573,7 @@ function renderDetail(id) {
   if (!b) { toast("Ese negocio ya no está"); return go("negocios"); }
   const plan = planOf(b), u = until(b), d = dd(u), total = monthlyOf(b);
   setTop({ back: "negocios", backDesk: true, title: b.name, sub: b.email, actions: `<button class="ic" type="button" id="rename" aria-label="Editar datos" title="Editar datos">✏️</button>` });
-  const head = b.state === "SUSPENDED" ? "Suspendido" : b.state === "READ_ONLY" ? "Vencido: solo consulta" : b.state === "GRACE" ? (d < 0 ? `Venció hace ${plural(-d, "día", "días")}` : "Pago pendiente")
+  const head = b.state === "SUSPENDED" ? suspText(b) : b.state === "READ_ONLY" ? "Vencido: solo consulta" : b.state === "GRACE" ? (d < 0 ? `Venció hace ${plural(-d, "día", "días")}` : "Pago pendiente")
     : d === null ? STATES[b.state] : d < 0 ? (b.state === "TRIAL" ? "Prueba vencida" : `Venció hace ${plural(-d, "día", "días")}`) : d === 0 ? "Vence hoy" : d === 1 ? "Vence mañana" : `Vence en ${d} días`;
   const headSub = [b.state === "SUSPENDED" ? (b.suspendedSince ? "Desde el " + dS(b.suspendedSince) : "") : dY(u), "Plan " + (plan?.name || b.plan), rd(total) + "/mes"].filter(Boolean).join(" · ");
   const wa = waNumber(b.whatsapp || b.phone);
@@ -583,7 +585,7 @@ function renderDetail(id) {
   $("view").innerHTML = `<div class="grid2">
     <div>
       <div class="cd">
-        <div class="fx"><div class="tt">${stateChip(b.state)}<div class="big">${esc(head)}</div><div class="mu small">${esc(headSub)}</div></div>${av(b, true)}</div>
+        <div class="fx"><div class="tt">${stateChip(b.state, b)}<div class="big">${esc(head)}</div><div class="mu small">${esc(headSub)}</div></div>${av(b, true)}</div>
         <div class="acts mt"><button class="btn" type="button" id="pay">Registrar pago</button><button class="btn2" type="button" id="trial">Dar más días</button></div>
       </div>
       <div class="acts mb">
@@ -637,7 +639,7 @@ function renderDetail(id) {
         <button class="btn2 ${b.suspended ? "ok" : "warn"}" type="button" id="suspend">${b.suspended ? "Reactivar" : "Suspender"}</button>
         <button class="btn2 danger" type="button" id="delete">Borrar negocio</button>
       </div>
-      <p class="note">${b.suspended ? "Suspendido: nadie del negocio puede usar la app hasta que lo reactives." : "Suspender deja el negocio sin acceso (por ejemplo, por falta de pago). Sus datos se conservan."}</p>
+      <p class="note">${b.suspended ? (b.suspendedReason === "pago" ? "Suspendido por falta de pago: el dueño ve «Pagar y reactivar» en la app y se reactiva solo al pagar (por transferencia, cuando la apruebes). También puedes reactivarlo tú." : "Suspendido: nadie del negocio puede usar la app hasta que lo reactives.") : "Suspender deja el negocio sin acceso (por ejemplo, por falta de pago). Sus datos se conservan."}</p>
     </div></div>`;
 
   const doPay = (months) => {
@@ -671,9 +673,20 @@ function renderDetail(id) {
   });
   $("rename").addEventListener("click", () => editBusiness(b));
   $("edit-data").addEventListener("click", () => editBusiness(b));
-  $("suspend").addEventListener("click", async () => {
-    if (!b.suspended && !(await ask("¿Suspender " + b.name + "?", "Nadie del negocio podrá usar la app hasta que lo reactives. Sus datos se conservan.", "Suspender", true))) return;
-    act(id, () => post(`/negocios/${id}/suspender`, { suspended: !b.suspended }), b.suspended ? "Negocio reactivado" : "Negocio suspendido");
+  $("suspend").addEventListener("click", () => {
+    if (b.suspended) return act(id, () => post(`/negocios/${id}/suspender`, { suspended: false }), "Negocio reactivado");
+    // ¿Por qué? Por falta de pago (viene marcada): el dueño puede pagar desde la app y se reactiva solo. Por otra razón: solo tú lo reactivas.
+    modal(`<h2>Suspender ${esc(b.name)}</h2>
+      <div class="choices">
+        <label class="choice radio"><input type="radio" name="sp-why" value="pago" checked><b>Por falta de pago</b><span>Ve la tarjeta roja con "Pagar y reactivar". Al pagar con tarjeta o PayPal se reactiva solo; por transferencia, cuando la apruebes.</span></label>
+        <label class="choice radio"><input type="radio" name="sp-why" value="otra"><b>Por otra razón</b><span>No puede pagar para reactivarlo: ve "Escribir a Vitrina POS". Solo tú lo reactivas aquí.</span></label>
+      </div>
+      <div class="end"><button class="btn2" data-close>Cancelar</button><button class="btn" id="sp-go" style="background: var(--r); color: #fff">Suspender</button></div>`);
+    $("sp-go").addEventListener("click", () => {
+      const why = document.querySelector('input[name="sp-why"]:checked')?.value || "pago";
+      closeModal();
+      act(id, () => post(`/negocios/${id}/suspender`, { suspended: true, reason: why }), "Negocio suspendido por " + (why === "pago" ? "falta de pago" : "otra razón"));
+    });
   });
   $("delete").addEventListener("click", () => {
     modal(`<h2>Borrar ${esc(b.name)}</h2>

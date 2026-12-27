@@ -148,6 +148,13 @@ data class Entitlements(
      * Configuración → Módulos y en Inventario lo que no es de su tipo de negocio (la báscula en una farmacia, por ejemplo).
      */
     val extras: List<String> = emptyList(),
+    /**
+     * Si el negocio está suspendido, por qué: "pago" (falta de pago: el dueño paga desde Mi plan y se reactiva solo) u "otra"
+     * (solo Vitrina POS lo reactiva). Vacío si no está suspendido o el servidor es de antes.
+     */
+    val suspendedReason: String = "",
+    /** Desde cuándo está suspendido (null si no lo está o no se sabe). */
+    val suspendedSince: Long? = null,
 )
 
 /**

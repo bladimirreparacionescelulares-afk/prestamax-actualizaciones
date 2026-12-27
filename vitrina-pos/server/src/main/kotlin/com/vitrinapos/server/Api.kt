@@ -97,6 +97,8 @@ open class ApiError(val status: HttpStatusCode, message: String) : RuntimeExcept
     val planFor: Map<String, String> = emptyMap(),
     /** WhatsApp del dueño y de dónde vino la cuenta ("web" = el formulario de la página). */
     val whatsapp: String = "", val origin: String = "",
+    /** Si está suspendido, por qué: "pago" (falta de pago) u "otra". */
+    val suspendedReason: String = "",
     // Facturación electrónica (2.4): si está activa, comprobantes por enviar o rechazados y vencimiento del certificado.
     val fiscalOn: Boolean = false, val fiscalEnv: String = "", val ecfPending: Int = 0, val ecfRejected: Int = 0, val ecfAccepted: Int = 0,
     val certHolder: String = "", val certUntil: Long? = null,
@@ -125,7 +127,8 @@ internal class AdminFiscal(val on: Boolean, val env: String, val pending: Int, v
 /** El panel registra un pago: hasta cuándo queda pagado, cuántos meses y cuánto (months 0 = solo la fecha, como antes). */
 @Serializable data class PaidUntil(val until: Long, val months: Int = 0, val amount: Long = 0)
 @Serializable data class TrialDays(val days: Int)
-@Serializable data class Suspend(val suspended: Boolean)
+/** Suspender (con la razón: "pago" = falta de pago, "otra") o reactivar. */
+@Serializable data class Suspend(val suspended: Boolean, val reason: String = Suspension.OTHER)
 @Serializable data class ModuleChange(val module: String, val add: Boolean, val monthly: Long = 0)
 @Serializable data class PlanPrices(val monthly: Long, val yearly: Long)
 @Serializable data class NewPlan(val name: String, val kind: String = "GENERAL")
@@ -296,7 +299,8 @@ class VitrinaServer(
         val modules = ((plan?.modules ?: listOf(Modules.SALES)) + extras).distinct().sorted()
         val until = sub?.let { maxOf(it.paidUntil ?: 0, it.trialUntil ?: 0) }?.takeIf { it > 0 }
         return Entitlements(plan?.id ?: "", plan?.name ?: "", state.name, until, modules, plan?.maxDevices ?: 1, plan?.maxUsers ?: 1, plan?.maxBranches ?: 1,
-            extras = extras.distinct().sorted())
+            extras = extras.distinct().sorted(), suspendedReason = if (biz.suspended) Suspension.reason(biz.suspendedReason) else "",
+            suspendedSince = biz.suspendedSince.takeIf { biz.suspended })
     }
 
     /**
@@ -1603,8 +1607,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                         certHolder = fiscal?.holder.orEmpty(), certUntil = fiscal?.until,
                         extraPrices = s.control.extraPrices(b.id), photosBytes = s.photosUsed(b.id),
                         whatsapp = contacts[b.id]?.first.orEmpty(), origin = contacts[b.id]?.second.orEmpty(),
-                        registered = registered[b.id], rnc = rnc, phone = phone, suspendedSince = if (b.suspended) suspendedSince[b.id] else null,
-                        planFor = s.control.equivalentPlans(e.plan),
+                        registered = registered[b.id], rnc = rnc, phone = phone, suspendedSince = if (b.suspended) b.suspendedSince ?: suspendedSince[b.id] else null,
+                        suspendedReason = if (b.suspended) Suspension.reason(b.suspendedReason) else "", planFor = s.control.equivalentPlans(e.plan),
                     )
                 }
                 call.respond(out)
@@ -1636,7 +1640,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             post("/negocios/{id}/suspender") {
                 s.requireAdmin(call)
                 val id = call.parameters["id"]!!.toLong(); val r = call.receive<Suspend>()
-                s.control.setSuspended(id, r.suspended); s.control.adminLog(if (r.suspended) "Suspendió" else "Reactivó", "negocio $id")
+                s.control.setSuspended(id, r.suspended, r.reason)
+                s.control.adminLog(if (r.suspended) "Suspendió" else "Reactivó", "negocio $id" + if (r.suspended) " · " + Suspension.label(Suspension.reason(r.reason)) else "")
                 call.respond(s.entitlements(id))
             }
             // Borrar un negocio (pruebas o cuentas repetidas): hay que escribir su nombre, y uno con pagos no se borra (se suspende).

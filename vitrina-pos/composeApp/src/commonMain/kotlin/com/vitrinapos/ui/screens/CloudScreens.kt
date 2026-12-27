@@ -907,7 +907,7 @@ fun PlanBanner() {
                 .clickable { cloud.dismissPaidNotice() }.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp).testTag("aviso-pago-recibido"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("✅ ¡Pago recibido! Tu plan está al día" + (if (paid > 0) " hasta el ${planDate(paid)}." else "."),
+            Text("✅ ¡Pago recibido! " + (if (cloud.paidReactivated) "Tu negocio se reactivó y está pagado" else "Tu plan está al día") + (if (paid > 0) " hasta el ${planDate(paid)}." else "."),
                 color = ex.ok, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(vertical = 6.dp))
             Icon(androidx.compose.material.icons.Icons.Rounded.Close, "Quitar el aviso", tint = ex.ok.copy(alpha = 0.7f), modifier = Modifier.padding(6.dp).size(18.dp))
         }
@@ -919,7 +919,8 @@ fun PlanBanner() {
     val (text, fg, bg) = when (p.state) {
         "GRACE" -> Triple("El plan venció. ${planStateText(p)}.", ex.warn, ex.warnSoft)
         "READ_ONLY" -> Triple("El plan venció: puedes consultar, pero no registrar ventas. Paga para seguir vendiendo.", ex.danger, ex.dangerSoft)
-        "SUSPENDED" -> Triple("Este negocio está suspendido. Comunícate con Vitrina POS.", ex.danger, ex.dangerSoft)
+        // Suspendido: la tarjeta roja de arriba de todo en Inicio ([SuspendedHomeCard]).
+        "SUSPENDED" -> return
         "TRIAL", "ACTIVE" -> {
             if (left > 7) return
             Triple(if (left <= 0) "$what termina hoy." else "$what termina en $left ${if (left == 1) "día" else "días"}.", ex.warn, ex.warnSoft)

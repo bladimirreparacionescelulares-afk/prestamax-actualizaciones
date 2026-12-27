@@ -32,6 +32,30 @@ class PlanAlDiaCoreTest {
     }
 
     @Test
+    fun suspendidoPorFaltaDePagoQueSePaga() {
+        val now = Time.now()
+        fun susp(reason: String) = ent("SUSPENDED", now - 20 * day).copy(suspendedReason = reason, suspendedSince = now - 5 * day)
+        val paid = ent("ACTIVE", now + 365 * day)
+        assertTrue(CloudClient.paidJustNow(susp("pago"), paid, now), "suspendido por falta de pago → pagó y se reactivó")
+        assertFalse(CloudClient.paidJustNow(susp("otra"), paid, now), "por otra razón lo reactiva el panel, no un pago")
+        assertFalse(CloudClient.paidJustNow(susp("pago"), ent("ACTIVE", now - 20 * day), now), "reactivado sin pagar (misma fecha)")
+        // El plan guardado lleva la razón y la fecha (para verlo sin internet); un plan de un servidor de antes no las trae.
+        val dir = Files.createTempDirectory("plan-suspendido").toFile()
+        val repo = Repository(ServerLikePlatform(dir))
+        val c = CloudClient(repo, "http://127.0.0.1:1", "eq_1", "s")
+        try {
+            c.notePlan(susp("pago"))
+            assertEquals("pago", CloudClient(repo, "http://127.0.0.1:1", "eq_1", "s").let { o -> o.plan.value!!.suspendedReason.also { o.stop() } })
+            c.notePlan(paid)
+            assertTrue(c.paidReactivated)
+            assertEquals(now + 365 * day, c.paidNotice.value)
+            val old = com.vitrinapos.data.Op.json.decodeFromString(Entitlements.serializer(), """{"plan":"pro","planName":"Pro","state":"SUSPENDED","until":null,"modules":[],"maxDevices":1,"maxUsers":1}""")
+            assertEquals("", old.suspendedReason)
+            assertNull(old.suspendedSince)
+        } finally { c.stop(); repo.close() }
+    }
+
+    @Test
     fun elPlanSePoneAlDiaSinReiniciar() {
         val dir = Files.createTempDirectory("plan-al-dia").toFile()
         val repo = Repository(ServerLikePlatform(dir))

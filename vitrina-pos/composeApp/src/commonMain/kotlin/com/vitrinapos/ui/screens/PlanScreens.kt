@@ -102,11 +102,17 @@ internal fun MyPlanBody(
     val actions = rememberAutoRenewActions(billing, onBilling)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // El último cobro automático no pasó: la alerta va arriba, con "Pagar ahora" y "Cambiar tarjeta".
-        if (auto != null && auto.failed.isNotBlank()) AutoRenewFailed(auto, onPay = { app.open(Screen.PayPlan) }, onChangeCard = actions.changeCard)
+        val suspended = plan.state == "SUSPENDED"
+        if (auto != null && auto.failed.isNotBlank() && !suspended) AutoRenewFailed(auto, onPay = { app.open(Screen.PayPlan) }, onChangeCard = actions.changeCard)
         val left = daysLeft(plan.until)
         val trial = plan.state == "TRIAL"
+        // Suspendido (maqueta aprobada): la tarjeta roja con "Pagar y reactivar" (falta de pago) o "Escribir a Vitrina POS".
+        if (suspended) {
+            SuspendedPlanCard(plan.planName, plan.suspendedReason, plan.suspendedSince, billing)
+            SuspendedPlanActions(plan, owner, baseUrl)
+        }
         // La tarjeta grande: plan, estado, días y precio después.
-        Column(
+        else Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
                 .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, Color(0xFF14806A)))).padding(18.dp),
         ) {
@@ -142,7 +148,7 @@ internal fun MyPlanBody(
             onClick = { app.open(Screen.PayPlan) }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = ex.cta, contentColor = ex.onCta),
         ) { Text("Pagar el plan", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
-        TextButton(onClick = { if (!app.platform.openUrl(baseUrl.trimEnd('/') + "/sitio#contacto")) app.toast("No se pudo abrir la página") }, Modifier.fillMaxWidth()) {
+        if (!suspended) TextButton(onClick = { if (!app.platform.openUrl(baseUrl.trimEnd('/') + "/sitio#contacto")) app.toast("No se pudo abrir la página") }, Modifier.fillMaxWidth()) {
             Text("💬 Cambiar de plan o agregar módulos", fontWeight = FontWeight.Bold)
         }
 
