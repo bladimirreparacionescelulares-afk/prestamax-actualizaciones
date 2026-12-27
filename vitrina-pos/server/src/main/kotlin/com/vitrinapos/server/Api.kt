@@ -1086,7 +1086,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val offlineSale = com.vitrinapos.data.OfflineQueue.alreadyCharged(r.op) && r.op !is Op.ReceiveCreditPayment
                 if ((state == PlanState.READ_ONLY || state == PlanState.SUSPENDED) && !Rules.allowedReadOnly(r.op) && !offlineSale)
                     throw ApiError(HttpStatusCode.PaymentRequired,
-                        if (state == PlanState.SUSPENDED) "Este negocio está suspendido. Comunícate con Vitrina POS." else "El plan venció: puedes consultar y respaldar, pero no registrar. Renueva para seguir vendiendo.")
+                        if (state == PlanState.SUSPENDED) (if (s.control.business(biz)?.suspendedReason == Suspension.PAY) "Este negocio está suspendido por falta de pago: paga en Mi plan para reactivarlo." else "Este negocio está suspendido. Comunícate con Vitrina POS.") else "El plan venció: puedes consultar y respaldar, pero no registrar. Renueva para seguir vendiendo.")
                 var user = s.user(call, ctx, repo)
                 // Los que entran con PIN (un empleado sin entrada al programa no cuenta para el plan ni pide PIN).
                 val active = com.vitrinapos.data.Hr.loginUsers(repo.db.appUserQueries.selectAll().executeAsList())

@@ -5,6 +5,7 @@ import com.vitrinapos.data.Payments
 import com.vitrinapos.net.BillingView
 import com.vitrinapos.net.DeviceCredentials
 import com.vitrinapos.net.Entitlements
+import com.vitrinapos.net.OpRequest
 import com.vitrinapos.net.PlanPayRequest
 import com.vitrinapos.net.PlanPayStart
 import com.vitrinapos.net.SignupRequest
@@ -152,6 +153,26 @@ class SuspendidoTest {
         assertEquals("por otra razón", c.activity().first().sub)
         // Desde cuándo, también con lo anotado en el panel.
         assertNotNull(PanelActivity.suspendedSince(server.control.adminActivity())[s.biz])
+    }
+
+    @Test
+    fun elPagoRegistradoEnElPanelReactivaYVenderDiceComoSeguir() = testApplication {
+        val c = api()
+        val s = c.business()
+        c.suspend(s, Suspension.PAY)
+        // Vender estando suspendido por falta de pago: el mensaje dice cómo seguir.
+        val sale = c.postJson("/v1/operaciones", OpRequest(Secure.token(8), Op.SaveClient(null, "Laura", "8095550142", "", "", "", "")), s.token, s.user)
+        assertEquals(HttpStatusCode.PaymentRequired, sale.status)
+        assertTrue("paga en Mi plan para reactivarlo" in sale.bodyAsText(), sale.bodyAsText())
+        // Registrar el pago a mano en el panel también lo reactiva (como uno en línea).
+        server.control.registerPayment(s.biz, server.control.subscription(s.biz)!!.planId, 12, 990_000, System.currentTimeMillis() + 365 * day)
+        server.control.forgetCache()
+        assertEquals(false, server.control.business(s.biz)!!.suspended)
+        // Por otra razón, no: solo se reactiva a mano.
+        c.suspend(s, Suspension.OTHER)
+        server.control.registerPayment(s.biz, server.control.subscription(s.biz)!!.planId, 1, 99_000, System.currentTimeMillis() + 400 * day)
+        server.control.forgetCache()
+        assertEquals(true, server.control.business(s.biz)!!.suspended)
     }
 
     @Test

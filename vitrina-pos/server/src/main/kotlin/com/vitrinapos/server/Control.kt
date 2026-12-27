@@ -435,6 +435,8 @@ class ControlStore(
         val id = c.q("INSERT INTO pago(negocio_id, plan_id, meses, monto, metodo, estado, nota, hasta, resuelto) VALUES (?, ?, ?, ?, 'manual', 'aprobado', 'Registrado en el panel', ?, now()) RETURNING id",
             business, plan, months, amount, Timestamp(until)) { it.getLong(1) }.first()
         c.u("UPDATE suscripcion SET pagado_hasta = ? WHERE negocio_id = ?", Timestamp(until), business)
+        // Suspendido por falta de pago: el pago registrado en el panel también lo reactiva (como uno en línea).
+        Suspension.reactivateOnPay(c, business, id)
         id
     }.also { planTouched(business) }
 
