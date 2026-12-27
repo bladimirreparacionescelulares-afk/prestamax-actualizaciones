@@ -700,7 +700,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Lee la configuración directamente de la base (sin esperar al flujo), para hacer cumplir reglas. */
     fun currentSettings(): AppSettings {
         // Se lee siempre la tabla (así es exacta aun dentro de una transacción), pero solo se vuelve a armar si cambió algo (2.7e).
-        val map = db.settingQueries.selectAll().executeAsList().associate { it.key to it.content } + localSettings(meta.value)
+        // Los de este equipo también de la tabla: el flujo [meta] se pone al día un instante después de guardar, y leído justo
+        // después devolvía el valor de antes (una prueba del ponchador lo pescó en GitHub).
+        val map = db.settingQueries.selectAll().executeAsList().associate { it.key to it.content } +
+            localSettings(db.syncQueries.metaAll().executeAsList().associate { it.key to it.content })
         settingsCache?.let { (m, s) -> if (m == map) return s }
         return AppSettings.fromMap(map).also { settingsCache = map to it }
     }
