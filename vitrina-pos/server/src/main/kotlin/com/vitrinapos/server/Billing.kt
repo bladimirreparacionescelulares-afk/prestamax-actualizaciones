@@ -23,6 +23,8 @@ import java.time.ZonedDateTime
     val azul: Boolean = false, val paypal: Boolean = false, val cardnet: Boolean = false,
     /** Cobrar con tarjeta y con qué (AZUL, CARDNET o PRACTICE); PayPal encendido; tasa (centavos de RD$ por US$1); práctica. */
     val card: Boolean = true, val cardProvider: String = "AZUL", val paypalOn: Boolean = true, val rate: Long = 0, val practice: Boolean = false,
+    /** Tasa del dólar automática: "Actualizarla sola cada día", "De dónde" y "Margen" (null = no cambia: un panel de antes no los manda). */
+    val rateAuto: Boolean? = null, val rateSource: String? = null, val rateMargin: Int? = null,
 )
 
 /** Pestaña Cobros del panel. */
@@ -34,6 +36,8 @@ data class AdminBilling(
     val online: List<PaymentInfo> = emptyList(),
     /** Renovaciones automáticas (Cobros 2). */
     val auto: AutoAdmin? = null,
+    /** La tasa del dólar automática (lo leído, el aviso de un salto y los últimos días). */
+    val tasa: TasaAdmin? = null,
 )
 
 /**
@@ -79,7 +83,7 @@ class Billing(private val s: VitrinaServer) {
     private fun paypalReady() = flag("cobro.paypal", true) && rate() > 0 && (paypalOn() || practiceOn())
 
     fun settings() = BillingSettings(accounts(), graceDays(), remindersOn(), azulOn(), paypalOn(), cardnetOn(),
-        flag("cobro.tarjeta", true), cardProvider(), flag("cobro.paypal", true), rate(), practiceOn())
+        flag("cobro.tarjeta", true), cardProvider(), flag("cobro.paypal", true), rate(), practiceOn(), s.tasa.auto(), s.tasa.source(), s.tasa.margin())
     fun saveSettings(r: BillingSettings) {
         control.setSetting("cobro.cuentas", r.accounts.trim().take(1000))
         control.setSetting("cobro.gracia", r.graceDays.coerceIn(0, 60).toString())
@@ -87,7 +91,8 @@ class Billing(private val s: VitrinaServer) {
         control.setSetting("cobro.tarjeta", if (r.card) "1" else "0")
         control.setSetting("cobro.tarjetaProv", r.cardProvider.takeIf { it in Payments.providers } ?: Payments.AZUL)
         control.setSetting("cobro.paypal", if (r.paypalOn) "1" else "0")
-        control.setSetting("cobro.tasa", r.rate.coerceIn(0, 100_000_00).toString())
+        // Con la tasa sola, la pone la nube cada mañana: lo que trae el formulario (la de cuando se abrió) no la pisa.
+        if (!(r.rateAuto ?: s.tasa.auto())) control.setSetting("cobro.tasa", r.rate.coerceIn(0, 100_000_00).toString())
         control.setSetting("cobro.practica", if (r.practice) "1" else "0")
     }
 
@@ -522,7 +527,8 @@ class Billing(private val s: VitrinaServer) {
             if (Rules.state(sub, b.suspended, now, graceDays()) == PlanState.GRACE) grace++
         }
         return AdminBilling(paid, count, due, dueCount, grace, control.payments("pendiente"), control.payments(null, 30).filter { it.state != "pendiente" }, settings(),
-            control.onlineRecent(now - 7 * 86_400_000L), runCatching { s.autoRenew.admin(now) }.onFailure { log.error("No se pudo leer las renovaciones", it) }.getOrNull())
+            control.onlineRecent(now - 7 * 86_400_000L), runCatching { s.autoRenew.admin(now) }.onFailure { log.error("No se pudo leer las renovaciones", it) }.getOrNull(),
+            runCatching { s.tasa.admin(now) }.onFailure { log.error("No se pudo leer la tasa del dólar", it) }.getOrNull())
     }
 
     /**

@@ -85,6 +85,16 @@ class PanelShots {
         pay(ids[6], "esencial", 99000, "transferencia", "pendiente", now - 5 * 3_600_000, ref = "BP-55120")
         pay(ids[0], "pro", 349000, "paypal", "en_linea", now - 6 * day, order = "VTP-48213")
         c.setSetting("cobro.cuentas", "Banco Popular · Ahorros · 812-345678-9 · A nombre de Vitrina POS\nBanreservas · Corriente · 960-502888-6 · A nombre de Vitrina POS")
+        // Tasa del dólar sola cada día (maqueta): los últimos 5 días leídos del Banco Central y la de hoy con 3 %.
+        // PANELSHOTS_TASA=salto (saltó 6.2 %), fallo (hoy no se pudo leer) o mano (apagada, a mano).
+        val today = java.time.LocalDate.now(Tenants.ZONE)
+        val at7 = today.atTime(7, 0).atZone(Tenants.ZONE).toInstant().toEpochMilli()
+        listOf(6119L, 6122L, 6120L, 6126L, 6126L).forEachIndexed { i, r -> c.saveDollarRate(today.minusDays(4L - i), "bc", r, at7 - (4L - i) * day) }
+        val tasaShot = System.getenv("PANELSHOTS_TASA").orEmpty()
+        server.tasa.savePanel(tasaShot != "mano", "bc", 3, at7)
+        if (tasaShot == "mano") c.setSetting("cobro.tasa", "6113")
+        if (tasaShot == "salto") { c.saveDollarRate(today, "bc", 6506, at7); c.setSetting("cobro.tasa.pendiente", "6506"); c.setSetting("cobro.tasa.aplicada", (at7 - day).toString()) }
+        if (tasaShot == "fallo") { sql("DELETE FROM tasa_dolar WHERE dia = ?", java.sql.Date.valueOf(today)); c.setSetting("cobro.tasa.aplicada", (at7 - day).toString()); c.setSetting("tasa.fallo", (at7 + 60_000).toString()) }
         val prev = java.time.ZonedDateTime.now(Tenants.ZONE).minusMonths(1)
         c.setSetting("panel.mensual.%04d-%02d".format(prev.year, prev.monthValue), "349000")
         // Actividad como la de verdad (filas viejas, tal cual se guardan).

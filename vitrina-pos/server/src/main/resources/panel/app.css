@@ -173,6 +173,21 @@ button.kv:first-child { border-top: 0; }
 .step input { width: 64px; margin: 0; text-align: center; padding: 8px 4px; min-height: 40px; background: transparent; border-color: transparent; font-weight: 900; }
 .step input.wide { width: 84px; }
 .step em { font-style: normal; font-size: 11.5px; color: var(--mu); width: 64px; text-align: center; display: block; margin-top: -4px; }
+/* Tasa del dólar automática (Ajustes de cobro): la tasa de hoy con los últimos días y los avisos amarillo y rojo. */
+.tasa-hoy { background: var(--gs); border: 1px solid rgba(60,207,163,.32); border-radius: 14px; padding: 12px 14px; margin: 10px 0 12px; }
+.tasa-big { font-size: 26px; font-weight: 900; line-height: 1.25; }
+.tasa-big span { font-size: 14px; font-weight: 400; color: var(--mu); }
+.tasa-dias { display: flex; gap: 6px; margin-top: 10px; }
+.tasa-dias span { flex: 1; min-width: 0; background: var(--bg); border-radius: 8px; padding: 6px 4px; text-align: center; font-size: 11.5px; color: var(--mu); }
+.tasa-dias b { display: block; color: var(--ink); font-size: 13px; }
+.tasa-aviso { border-radius: 14px; padding: 12px 14px; margin: 4px 0 10px; font-size: 13px; line-height: 1.45; }
+.tasa-aviso b { display: block; font-size: 15px; margin-bottom: 2px; }
+.tasa-aviso.ojo { background: var(--ws); border: 1px solid rgba(243,180,74,.45); color: var(--w); }
+.tasa-aviso.mal { background: var(--rs); border: 1px solid rgba(255,107,107,.45); color: var(--r); }
+.tasa-bts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.tasa-aviso .btn2 { background: transparent; color: var(--ink); }
+.step .pct { font-weight: 900; margin: 0 10px 0 1px; }
+button.lk { background: none; border: 0; padding: 0; color: var(--g); font-weight: 800; font-size: inherit; cursor: pointer; }
 .moneyin { position: relative; }
 .moneyin input { padding-left: 46px; font-weight: 900; }
 .moneyin::before { content: "RD$"; position: absolute; left: 12px; bottom: 13px; font-weight: 800; color: var(--mu); font-size: 13px; }

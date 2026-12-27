@@ -1,6 +1,7 @@
 package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -11,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -22,6 +24,7 @@ import com.vitrinapos.LocalAppState
 import com.vitrinapos.Screen
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.Payments
+import com.vitrinapos.data.TasaDolar
 import com.vitrinapos.data.Time
 import com.vitrinapos.db.Payment
 import com.vitrinapos.ui.components.AppCard
@@ -41,7 +44,11 @@ import com.vitrinapos.ui.components.touchHorizontalScroll
 // ============================================================================
 
 /** Solo para las capturas de prueba: muestra la pantalla sin estar en la nube. */
-object PayPreview { var on = false; var tab = 0; var draft: PayLinkDraft? = null }
+object PayPreview {
+    var on = false; var tab = 0; var draft: PayLinkDraft? = null
+    /** La hoja de la tasa del dólar abierta y la lectura de la nube que se muestra (sin nube). */
+    var rateSheet = false; var reading: com.vitrinapos.net.DollarRateInfo? = null
+}
 
 private data class ProviderField(val key: String, val label: String, val secret: Boolean = false, val digits: Boolean = false)
 
@@ -837,30 +844,131 @@ private fun LinksList(links: List<com.vitrinapos.db.PayLink>, wide: Boolean, now
     }
 }
 
-/** La tasa del dólar del negocio para PayPal (se cambia aquí). */
+/**
+ * La tasa del dólar del negocio para PayPal (maqueta aprobada, frame C): dice si es "sola cada día" (la pone la nube cada
+ * mañana con la lectura del día y el margen del negocio) y "Cambiar" abre la hoja (en la computadora, la misma ventana).
+ * Si la tasa leída saltó 5 % o más, no se puso sola: el aviso amarillo pregunta si se usa la nueva o se sigue con la de ahora.
+ */
 @Composable
 private fun PaypalRate() {
     val app = LocalAppState.current
     val s = app.settings
+    val ex = AppTheme.extra
     val scope = rememberSafeScope()
-    var edit by remember { mutableStateOf(false) }
-    var text by remember(s.payPaypalRate) { mutableStateOf(if (s.payPaypalRate > 0) "%.2f".format(s.payPaypalRate / 100.0) else "") }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)).padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        if (!edit) {
+    val auto by app.repo.payRateAuto.collectAsState()
+    val cloud by app.repo.payRateCloud.collectAsState()
+    var sheet by remember { mutableStateOf(PayPreview.rateSheet) }
+    val rate = s.payPaypalRate
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)).padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Tasa del dólar de tu negocio", fontSize = 11.sp, color = AppTheme.extra.muted)
-                Text(if (s.payPaypalRate > 0) "RD$ ${"%.2f".format(s.payPaypalRate / 100.0)} por US$1" else "Sin tasa: PayPal no se ofrece", fontWeight = FontWeight.SemiBold,
-                    color = if (s.payPaypalRate > 0) MaterialTheme.colorScheme.onSurface else AppTheme.extra.warn)
+                Text("Tasa del dólar de tu negocio" + if (auto.on) " · sola cada día" else "", fontSize = 11.sp, color = ex.muted)
+                Text(if (rate > 0) "RD$ ${TasaDolar.rateText(rate)} por US$1" else "Sin tasa: PayPal no se ofrece", fontWeight = FontWeight.SemiBold,
+                    color = if (rate > 0) MaterialTheme.colorScheme.onSurface else ex.warn)
+                if (auto.on && cloud.base > 0)
+                    Text("${TasaDolar.sourceShort(cloud.src)} ${TasaDolar.rateText(cloud.base)} + ${auto.margin} % · ${rateWhen(cloud.at)}", fontSize = 11.sp, color = ex.muted)
             }
-            TextButton(onClick = { edit = true }) { Text("Cambiar") }
-        } else {
-            TextInput(text, { text = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(8) }, "RD$ por US$1", Modifier.weight(1f), keyboard = KeyboardType.Decimal)
-            TextButton(onClick = {
-                val c = text.replace(",", ".").toDoubleOrNull()?.let { Math.round(it * 100) } ?: 0L
-                if (c !in 1_00..1000_00) { app.toast("Escribe la tasa, por ejemplo 59.35"); return@TextButton }
-                scope.launch { runCatching { app.repo.updateSettings { it.copy(payPaypalRate = c) } }.onSuccess { edit = false }.onFailure { app.toast(it.message ?: "No se pudo") } }
-            }) { Text("Guardar") }
+            TextButton(onClick = { sheet = true }, modifier = Modifier.testTag("tasa-cambiar")) { Text("Cambiar") }
+        }
+        if (auto.on && cloud.pend > 0) {
+            val pct = TasaDolar.changePct(cloud.base, cloud.pend)
+            val next = TasaDolar.final(cloud.pend, auto.margin)
+            Column(Modifier.padding(top = 4.dp, bottom = 4.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(ex.warnSoft).padding(10.dp)) {
+                Text("La tasa ${TasaDolar.moved(pct)} ${TasaDolar.pctText(pct)} %", fontWeight = FontWeight.Bold, color = ex.warn)
+                Text("${TasaDolar.sourceShort(cloud.src)}: ${TasaDolar.rateText(cloud.base)} → ${TasaDolar.rateText(cloud.pend)}. No se puso sola: tus clientes siguen viendo RD$ ${TasaDolar.rateText(rate)}.",
+                    fontSize = 12.sp, color = ex.warn)
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(onClick = {
+                        scope.launch { runCatching { app.repo.savePayRate(cloud = cloud.copy(base = cloud.pend, at = Time.now(), pend = 0, pendAt = 0), rate = next) }
+                            .onSuccess { app.toast("Listo: tu tasa es RD$ ${TasaDolar.rateText(next)}") }.onFailure { app.toast(it.message ?: "No se pudo") } }
+                    }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+                        Text("Usar ${TasaDolar.rateText(next)} (${TasaDolar.rateText(cloud.pend)} + ${auto.margin} %)", fontSize = 13.sp)
+                    }
+                    OutlinedButton(onClick = {
+                        scope.launch { runCatching { app.repo.savePayRate(cloud = cloud.copy(pend = 0, pendAt = 0)) }.onFailure { app.toast(it.message ?: "No se pudo") } }
+                    }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Seguir con ${TasaDolar.rateText(rate)}", fontSize = 13.sp) }
+                }
+            }
+        }
+    }
+    if (sheet) PaypalRateSheet(auto, cloud, rate) { sheet = false; PayPreview.rateSheet = false }
+}
+
+/** "hoy 7:00 a. m.", "ayer 7:00 a. m." o "26 dic 7:00 a. m.". */
+private fun rateWhen(ms: Long) = "${Time.relativeDay(ms).replaceFirstChar { it.lowercase() }} ${Time.time(ms)}"
+
+/**
+ * La hoja "Tasa del dólar": "Sola cada día" (la del Banco Central más el margen, de 0 % a 10 %) o "La escribo yo" (la que
+ * ponga se queda hasta que la cambie). Abajo, cómo queda hoy con un ejemplo. Se guarda en una sola operación (sin internet,
+ * en la cola); si la nube todavía no tenía la lectura, la pone ella al llegar la operación.
+ */
+@Composable
+private fun PaypalRateSheet(auto: TasaDolar.Auto, cloud: TasaDolar.Cloud, rate: Long, onDismiss: () -> Unit) {
+    val app = LocalAppState.current
+    val ex = AppTheme.extra
+    val scope = rememberSafeScope()
+    var on by remember { mutableStateOf(auto.on || rate <= 0) }
+    var margin by remember { mutableStateOf(auto.margin) }
+    var text by remember { mutableStateOf(if (rate > 0) TasaDolar.rateText(rate) else "") }
+    var busy by remember { mutableStateOf(false) }
+    // La lectura más nueva de la nube (la misma para todos); sin internet, la última que se aplicó aquí.
+    val fetched by produceState(PayPreview.reading) {
+        if (!PayPreview.on) value = runCatching { app.graph.cloud?.dollarRate() }.getOrNull()?.takeIf { it.rate > 0 }
+    }
+    val read = fetched?.rate ?: cloud.base
+    val src = fetched?.source ?: cloud.src
+    val typed = text.replace(",", ".").toDoubleOrNull()?.let { Math.round(it * 100) } ?: 0L
+    val preview = if (on) (if (read > 0) TasaDolar.final(read, margin) else 0L) else typed
+    val ok = !busy && (if (on) true else typed in 1_00..1000_00)
+    com.vitrinapos.ui.components.AdaptiveSheet(onDismiss = onDismiss, width = 460.dp, maxHeight = 640.dp, tag = "hoja-tasa") { phone ->
+        com.vitrinapos.ui.components.SheetTitle("Tasa del dólar", onDismiss)
+        Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState()).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            RateOption(on, "Sola cada día", "La del ${TasaDolar.sourceName(src).replace(" · venta", " (venta)")} más tu margen. Si salta más de 5 %, te pregunta.", "tasa-sola") { on = true }
+            if (on) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Margen", fontSize = 14.sp, modifier = Modifier.weight(1f))
+                FilledTonalIconButton(onClick = { margin = (margin - 1).coerceAtLeast(0) }, enabled = margin > 0, modifier = Modifier.size(36.dp)) { Text("−", fontWeight = FontWeight.Bold) }
+                Text("$margin %", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 12.dp))
+                FilledTonalIconButton(onClick = { margin = (margin + 1).coerceAtMost(TasaDolar.MARGIN_MAX) }, enabled = margin < TasaDolar.MARGIN_MAX, modifier = Modifier.size(36.dp)) { Text("+", fontWeight = FontWeight.Bold) }
+            }
+            RateOption(!on, "La escribo yo", "Se queda la que pongas hasta que la cambies.", "tasa-mano") { on = false }
+            if (!on) TextInput(text, { text = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(8) }, "RD$ por US$1", keyboard = KeyboardType.Decimal,
+                error = if (text.isNotBlank() && typed !in 1_00..1000_00) "Escribe la tasa, por ejemplo 59.35" else null)
+            Text(if (preview > 0) "Hoy: RD$ ${TasaDolar.rateText(preview)} por US$1 · un depósito de RD$ 500 se cobra US$ ${"%.2f".format(Payments.usd(50_000, preview) / 100.0)}"
+                else "La tasa del día se pone sola cuando la nube la lea (cada mañana a las 7:00 a. m.).",
+                fontSize = 12.sp, color = ex.muted, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)).padding(10.dp))
+        }
+        com.vitrinapos.ui.components.SheetButtons(phone) { m ->
+            Button(enabled = ok, onClick = {
+                busy = true
+                scope.launch {
+                    runCatching {
+                        if (on) {
+                            // Al encenderla, la lectura de hoy (si se tiene) queda como la aplicada; si no, la pone la nube.
+                            val c = if (!auto.on) TasaDolar.Cloud(base = read.takeIf { fetched != null } ?: 0, src = src, at = if (fetched != null) Time.now() else 0)
+                                else cloud.copy(pend = 0, pendAt = 0).takeIf { cloud.pend > 0 }
+                            val base = c?.base ?: cloud.base
+                            app.repo.savePayRate(TasaDolar.Auto(true, margin), c, if (base > 0) TasaDolar.final(base, margin) else null)
+                        } else app.repo.savePayRate(TasaDolar.Auto(false, margin), if (cloud.pend > 0) cloud.copy(pend = 0, pendAt = 0) else null, typed)
+                    }.onSuccess { app.toast(if (on) "Listo: la tasa se pone sola cada día" else "Tasa guardada"); onDismiss() }
+                        .onFailure { busy = false; app.toast(it.message ?: "No se pudo") }
+                }
+            }, modifier = m.testTag("tasa-guardar"), shape = RoundedCornerShape(12.dp)) { Text("Guardar", fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+@Composable
+private fun RateOption(selected: Boolean, title: String, sub: String, tag: String, onClick: () -> Unit) {
+    val ex = AppTheme.extra
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        .border(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else ex.line, RoundedCornerShape(12.dp))
+        .clickable(onClick = onClick).testTag(tag).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.Top) {
+        RadioButton(selected = selected, onClick = onClick, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f).padding(top = 3.dp)) {
+            Text(title, fontWeight = FontWeight.Bold)
+            Text(sub, fontSize = 12.sp, color = ex.muted)
         }
     }
 }

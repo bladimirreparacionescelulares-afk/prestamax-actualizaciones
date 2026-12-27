@@ -62,6 +62,8 @@ import kotlinx.serialization.Serializable
 /** Claves de un proveedor de cobros (Azul o CardNET). Viajan una vez a la nube, se guardan cifradas y nunca vuelven. */
 @Serializable data class PayAccountReq(val provider: String, val env: String, val fields: Map<String, String>)
 @Serializable data class PayProviderReq(val provider: String)
+/** Tasa del dólar: la lectura más nueva de la nube (centavos de RD$ por US$1, sin margen; 0 = todavía no hay), de dónde y cuándo. */
+@Serializable data class DollarRateInfo(val rate: Long = 0, val source: String = "bc", val at: Long = 0)
 
 // ---------- WhatsApp automático (Meta WhatsApp Cloud API) ----------
 

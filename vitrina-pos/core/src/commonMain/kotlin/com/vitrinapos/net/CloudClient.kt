@@ -808,6 +808,9 @@ class CloudClient(
     suspend fun waReply(msgId: Long, text: String): Message =
         json.decodeFromString(Message.serializer(), send("POST", "/v1/whatsapp/responder", json.encodeToString(WaReplyReq.serializer(), WaReplyReq(msgId, text)), timeoutMs = 40_000))
 
+    /** Tasa del dólar: la lectura más nueva (para "Sola cada día" en PayPal Business). */
+    suspend fun dollarRate(): DollarRateInfo = get("/v1/cobros/tasa", DollarRateInfo.serializer(), watch = false, timeoutMs = 15_000)
+
     /** La nube prueba las claves con el proveedor. */
     suspend fun testPayAccount(provider: String): Message =
         json.decodeFromString(Message.serializer(), send("POST", "/v1/cobros/cuenta/probar", json.encodeToString(PayProviderReq.serializer(), PayProviderReq(provider)), timeoutMs = 40_000))

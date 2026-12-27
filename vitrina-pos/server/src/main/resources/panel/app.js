@@ -343,6 +343,11 @@ function attention() {
       out.push({ i: "🧾", c: "cb", t: `${all.length} ${what} por revisar`, s: `${all[0].businessName} · ${rd(all[0].amount)}${all.length > 1 ? ` y ${all.length - 1} más` : ""}`, go: "cobros" });
     }
     if (S.bill.auto?.failed) out.push({ i: "💳", c: "cr", t: plural(S.bill.auto.failed, "cobro automático falló", "cobros automáticos fallaron"), s: "Se reintenta solo · puedes mandar el enlace", go: "cobros" });
+    // Tasa del dólar automática: saltó 5 % o más (no se puso sola) o hoy no se pudo leer.
+    const tz = S.bill.tasa;
+    if (tz?.auto && tz.pending) out.push({ i: "💱", c: "cw", t: `La tasa del dólar ${tz.pendingPct >= 0 ? "subió" : "bajó"} ${Math.abs(tz.pendingPct).toFixed(1)} %`,
+      s: `${RATE_SRC[tz.source]?.[1] || "Banco Central"}: ${r2(tz.base)} → ${r2(tz.pending)} · no se puso sola`, go: "cobros/ajustes" });
+    else if (tz?.failed) out.push({ i: "💱", c: "cr", t: "Hoy no se pudo leer la tasa del dólar", s: `Se sigue usando RD$ ${r2(tz.rate)}${tz.retry ? " · se vuelve a intentar cada hora" : ""}`, go: "cobros/ajustes" });
   }
   const late = businesses.filter((b) => ["GRACE", "READ_ONLY"].includes(b.state));
   if (late.length) out.push({ i: "⌛", c: "cw", t: plural(late.length, "negocio con el pago atrasado", "negocios con el pago atrasado"), s: names(late), go: "negocios", f: "late" });
@@ -1077,11 +1082,10 @@ async function renderBillingSettings() {
       <div class="tg"><label for="bs-prov" style="margin:0;color:var(--ink);font-size:14px;font-weight:600">Se cobra con</label>
         <select id="bs-prov" style="width:auto;margin:0;min-width:130px">${[["AZUL", "Azul"], ["CARDNET", "CardNET"], ["PRACTICE", "Práctica"]].map(([v, t]) => `<option value="${v}" ${st.cardProvider === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>
       <div class="tg"><label for="bs-pp" style="margin:0;color:var(--ink);font-size:14px;font-weight:600">PayPal<small>Cobra en dólares</small></label><label class="sw"><input type="checkbox" id="bs-pp" ${st.paypalOn ? "checked" : ""}><span></span></label></div>
-      <div class="tg"><label for="bs-rate" style="margin:0;color:var(--ink);font-size:14px;font-weight:600">Tasa del dólar<small>RD$ por US$ 1</small></label>
-        <input type="number" id="bs-rate" min="0" step="0.01" inputmode="decimal" value="${st.rate ? (st.rate / 100).toFixed(2) : ""}" placeholder="59.35" style="width:120px;margin:0;text-align:right"></div>
-      <p class="note" id="bs-rate-ex"></p>
       <div class="tg"><label for="bs-prac" style="margin:0;color:var(--ink);font-size:14px;font-weight:600">Modo práctica<small>Pagos simulados para probar: no se cobra nada</small></label><label class="sw"><input type="checkbox" id="bs-prac" ${st.practice ? "checked" : ""}><span></span></label></div>
     </div>
+    <div class="h">Tasa del dólar</div>
+    <div class="cd kvs" id="bs-tasa"></div>
     <div class="h">Transferencia o depósito</div>
     <div class="cd">
       <div class="fx" style="justify-content:flex-start;gap:6px"><span class="dot ${st.accounts ? "" : "w"}"></span><span class="small mu">${st.accounts ? plural(accounts, "cuenta", "cuentas") + " · el cliente sube el comprobante" : "Escribe tus cuentas para activarla"}</span></div>
@@ -1105,19 +1109,95 @@ async function renderBillingSettings() {
       <span class="r">${ONLINE_CHIP[p.state] || ""}</span></button>`).join("") : `<p class="empty">No hay pagos en línea sin confirmar.</p>`}</div>
     <p class="note">Cada 15 minutos se le pregunta a CardNET y a PayPal por los que no terminaron: si se cobraron, el plan se extiende solo. Azul no permite consultar: revísalo en su portal y apruébalo aquí.</p>
   </div></div>`;
-  const ex = () => { const r = Math.round((+$("bs-rate").value || 0) * 100); $("bs-rate-ex").textContent = r ? `El cliente ve los dos montos, por ejemplo RD$ 1,890 = ${usd(Math.round(189000 * 100 / r))}.` : "Sin tasa, PayPal no se ofrece."; };
-  ex(); $("bs-rate").addEventListener("input", ex);
+  const tz = renderRateCard(b);
   const g = (d) => { $("bs-grace").value = Math.min(60, Math.max(0, (+$("bs-grace").value || 0) + d)); };
   $("g-dec").addEventListener("click", () => g(-1)); $("g-inc").addEventListener("click", () => g(1));
   document.querySelectorAll("[data-online]").forEach((x) => x.addEventListener("click", () => showPay(online.find((p) => p.id === +x.dataset.online), "online")));
   const save = async () => {
     try {
       S.bill = await post("/cobros/ajustes", { accounts: $("bs-accounts").value, graceDays: +$("bs-grace").value || 0, reminders: $("bs-rem").checked,
-        card: $("bs-card").checked, cardProvider: $("bs-prov").value, paypalOn: $("bs-pp").checked, rate: Math.round((+$("bs-rate").value || 0) * 100), practice: $("bs-prac").checked });
+        card: $("bs-card").checked, cardProvider: $("bs-prov").value, paypalOn: $("bs-pp").checked, practice: $("bs-prac").checked, ...tz.values() });
       toast("Ajustes de cobro guardados"); renderBillingSettings();
     } catch (err) { toast(err.message); }
   };
   $("bs-save").addEventListener("click", save); $("bs-save-top").addEventListener("click", save);
+}
+
+/** "61.26" */
+const r2 = (c) => ((c || 0) / 100).toFixed(2);
+const RATE_SRC = { bc: ["Banco Central · venta", "Banco Central"], mercado: ["Otra fuente de mercado", "Mercado"] };
+/** "hoy 7:00 a. m.", "ayer 7:00 a. m." o "26 dic 7:00 a. m.". */
+const whenTxt = (ms) => { const d = (sod(Date.now()) - sod(ms)) / 86400000; return `${d === 0 ? "hoy" : d === 1 ? "ayer" : dS(ms)} ${hm(ms)}`; };
+
+/**
+ * Tasa del dólar en Ajustes de cobro (maqueta aprobada, frames A y B): "Actualizarla sola cada día", "De dónde", "Margen",
+ * la tasa de hoy con los últimos 5 días y los avisos (saltó 5 % o más, no se pudo leer). Apagada, la tasa a mano como antes
+ * con "Banco Central hoy: X · Usar esa". Se guarda con el botón Guardar de la pantalla; "Usar" y "Seguir" van enseguida.
+ */
+function renderRateCard(b) {
+  const st = b.settings;
+  const t = b.tasa || { auto: false, source: "bc", margin: 3, rate: st.rate, base: 0, appliedAt: 0, pending: 0, today: 0, todayAt: 0, days: [] };
+  const f = { auto: t.auto, src: t.source, margin: t.margin, rate: st.rate ? r2(st.rate) : "" };
+  const lbl = 'style="margin:0;color:var(--ink);font-size:14px;font-weight:600"';
+  const short = (src) => RATE_SRC[src]?.[1] || "Banco Central";
+  const lastTxt = () => t.appliedAt && sod(Date.now()) - sod(t.appliedAt) === 86400000 ? "la de ayer" : "la última";
+  // La lectura con que se calcula lo que se ve: la aplicada (encendida) o la más nueva (al encenderla sin guardar).
+  const base = () => f.src !== t.source ? 0 : t.auto && t.base ? t.base : t.today;
+  const fin = (r) => Math.round(r * (100 + f.margin) / 100);
+  const draw = () => {
+    const box = $("bs-tasa");
+    const sw = `<div class="tg"><label for="bs-tauto" ${lbl}>Actualizarla sola cada día<small>A las 7:00 a. m. Apagado: la escribes tú</small></label><label class="sw"><input type="checkbox" id="bs-tauto" ${f.auto ? "checked" : ""}><span></span></label></div>`;
+    if (!f.auto) {
+      box.innerHTML = sw + `<div class="tg"><label for="bs-rate" ${lbl}>Tasa del dólar<small>RD$ por US$ 1</small></label>
+        <input type="number" id="bs-rate" min="0" step="0.01" inputmode="decimal" value="${f.rate}" placeholder="59.35" style="width:120px;margin:0;text-align:right"></div>
+        <p class="note" style="margin-bottom:8px"><span id="bs-rate-ex"></span>${t.today ? `<br>${short(t.source)} ${sod(t.todayAt) === sod(Date.now()) ? "hoy" : "el " + dS(t.todayAt)}: ${r2(t.today)} · <button class="lk" type="button" id="tz-take">Usar esa</button>` : ""}</p>`;
+      const ex = () => { const r = Math.round((+$("bs-rate").value || 0) * 100); $("bs-rate-ex").textContent = r ? `El cliente ve los dos montos, por ejemplo RD$ 1,890 = ${usd(Math.round(189000 * 100 / r))}.` : "Sin tasa, PayPal no se ofrece."; };
+      ex();
+      $("bs-rate").addEventListener("input", (e) => { f.rate = e.target.value; ex(); });
+      $("tz-take")?.addEventListener("click", () => { f.rate = r2(t.today); $("bs-rate").value = f.rate; ex(); });
+    } else {
+      let warn = "";
+      if (t.auto && t.pending && f.src === t.source) {
+        const up = t.pendingPct >= 0, since = t.appliedAt && sod(Date.now()) - sod(t.appliedAt) <= 86400000 ? " de ayer a hoy" : t.appliedAt ? " desde el " + dS(t.appliedAt) : "";
+        warn = `<div class="tasa-aviso ojo"><b>La tasa ${up ? "subió" : "bajó"} ${Math.abs(t.pendingPct).toFixed(1)} %${since}</b>
+          <span>${short(t.source)}: ${r2(t.base)} → ${r2(t.pending)}. No se puso sola: el cliente sigue viendo RD$ ${r2(t.rate)}.</span>
+          <div class="tasa-bts"><button class="btn sm" type="button" id="tz-use">Usar ${r2(t.pendingRate)} (${r2(t.pending)} + ${t.margin} %)</button><button class="btn2 sm" type="button" id="tz-keep">Seguir con ${r2(t.rate)}</button></div></div>`;
+      } else if (t.auto && t.failed) {
+        warn = `<div class="tasa-aviso mal"><b>Hoy no se pudo leer la tasa</b>
+          <span>Se sigue usando ${lastTxt()}, RD$ ${r2(t.rate)}. ${t.retry ? "Se vuelve a intentar cada hora." : "Se vuelve a intentar mañana a las 7:00 a. m."}</span>
+          <div class="tasa-bts"><button class="btn2 sm" type="button" id="tz-manual">Escribirla a mano</button></div></div>`;
+      }
+      const r = base(), now = r ? fin(r) : 0;
+      const applied = t.auto && f.src === t.source && t.appliedAt && f.margin === t.margin ? "actualizada " + whenTxt(t.appliedAt) : "se pone al guardar";
+      const sees = now ? `el cliente ve RD$ 1,890 = ${usd(Math.round(189000 * 100 / now))}` : "";
+      box.innerHTML = sw + warn + `
+        <div class="tg"><label for="bs-tsrc" ${lbl}>De dónde</label>
+          <select id="bs-tsrc" style="width:auto;margin:0;min-width:130px">${Object.entries(RATE_SRC).map(([v, [n]]) => `<option value="${v}" ${f.src === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+        <div class="tg"><span id="l-tmar">Margen<small>Para la comisión de PayPal y el retiro</small></span>
+          <span class="step"><button type="button" id="tm-dec" aria-label="Menos margen">−</button><input type="number" id="bs-tmar" min="0" max="10" value="${f.margin}" aria-labelledby="l-tmar" style="width:38px;padding:8px 2px;text-align:right"><b class="pct" aria-hidden="true">%</b><button type="button" id="tm-inc" aria-label="Más margen">+</button></span></div>
+        <div class="tasa-hoy">
+          <div class="mu small">Tasa de hoy</div>
+          ${now ? `<div class="tasa-big">RD$ ${r2(now)} <span>por US$ 1</span></div>
+          <div class="mu small">${short(f.src)} ${r2(r)} + ${f.margin} % · ${applied}${isDesk() ? " · " + sees : ""}</div>
+          ${isDesk() ? "" : `<div class="mu small" style="margin-top:6px">${sees.replace(/^el/, "El")}</div>`}`
+          : `<div class="mu small" style="margin-top:4px">Todavía no se ha leído de ${RATE_SRC[f.src][0]}: se lee al guardar y cada mañana a las 7:00 a. m.</div>`}
+          ${f.src === t.source && t.days.length ? `<div class="tasa-dias">${t.days.map((d) => `<span>${esc(d.label)}<b>${r2(d.rate)}</b></span>`).join("")}</div>` : ""}
+        </div>`;
+      $("bs-tsrc").addEventListener("change", (e) => { f.src = e.target.value; draw(); });
+      const m = (d) => { f.margin = Math.min(10, Math.max(0, (+$("bs-tmar").value || 0) + d)); draw(); };
+      $("tm-dec").addEventListener("click", () => m(-1)); $("tm-inc").addEventListener("click", () => m(1));
+      $("bs-tmar").addEventListener("change", () => m(0));
+      const decide = async (use) => {
+        try { S.bill = await post("/cobros/tasa", { use }); toast(use ? "Listo: se puso la tasa nueva" : "Se sigue con la tasa de antes"); renderBillingSettings(); } catch (err) { toast(err.message); }
+      };
+      $("tz-use")?.addEventListener("click", () => decide(true));
+      $("tz-keep")?.addEventListener("click", () => decide(false));
+      $("tz-manual")?.addEventListener("click", () => { f.auto = false; draw(); $("bs-rate").focus(); });
+    }
+    $("bs-tauto").addEventListener("change", (e) => { f.auto = e.target.checked; draw(); });
+  };
+  draw();
+  return { values: () => ({ rateAuto: f.auto, rateSource: f.src, rateMargin: f.margin, rate: f.auto ? st.rate : Math.round((+f.rate || 0) * 100) }) };
 }
 
 // ---------- Vigilancia ----------

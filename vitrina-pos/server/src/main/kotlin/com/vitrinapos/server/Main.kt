@@ -96,6 +96,12 @@ fun main() {
         runCatching { server.citas.runAll() }.onFailure { log.error("Falló la revisión de los recordatorios de citas", it) }
     }, 1, 15, TimeUnit.MINUTES)
 
+    // Tasa del dólar automática: a las 7:00 a. m. (hora de RD) la lee y, si falla, cada hora hasta las 12:00. Se revisa cada
+    // 5 minutos en el mismo hilo (no se cruza con las copias).
+    scheduler.scheduleWithFixedDelay({
+        runCatching { server.tasa.tick() }.onFailure { log.error("Falló la revisión de la tasa del dólar", it) }
+    }, 1, 5, TimeUnit.MINUTES)
+
     val port = env("PORT")?.toIntOrNull() ?: 8080
     log.info("Vitrina POS servidor {} en el puerto {}", AppInfo.VERSION, port)
     val engine = vitrinaEngine(server, port, env("HOST") ?: "0.0.0.0")

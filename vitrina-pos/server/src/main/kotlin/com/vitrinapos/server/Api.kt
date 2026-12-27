@@ -152,6 +152,8 @@ class VitrinaServer(
     val billing by lazy { Billing(this) }
     /** Renovación automática del plan con la tarjeta guardada (Cobros 2). */
     val autoRenew by lazy { AutoRenew(this) }
+    /** Tasa del dólar automática: cada mañana la lee y la pone en el panel y en los negocios con "Sola cada día". */
+    val tasa by lazy { TasaAuto(this) }
 
     /** Set de pruebas de la certificación con la DGII. */
     val certTests by lazy { CertTestRunner(tenants) }
@@ -1150,6 +1152,9 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val (result, repeated) = repo.applyLocalOnce(Rules.stamp(op2, user, ctx.device.id), user?.name ?: "Dueño", ctx.device.name, ctx.device.branchId, opId = r.opId)
                 // Vitrina Pedidos (fase 3): el directorio se pone al día con lo que guarda el negocio.
                 if (!repeated) s.tienda.directorio.touch(biz, repo, op)
+                // Tasa del dólar: el negocio encendió o apagó "Sola cada día" o cambió su margen (su tasa se pone ya).
+                if (!repeated && op is Op.SaveSettings && com.vitrinapos.data.TasaDolar.AUTO_KEY in op.values)
+                    runCatching { s.tasa.businessChanged(biz, repo) }.onFailure { log.warn("Tasa del dólar: no se puso la del negocio {}", biz, it) }
                 if (newRnc != null) { if (newRnc.isBlank()) s.control.clearReceptor(biz) else s.control.setReceptor(newRnc, biz) }
                 if (slugsTouched) reservas.syncSlugs(biz, repo)
                 if (oldCover.isNotBlank() && !repeated) s.catalogo.coverChanged(biz, repo, oldCover)
@@ -1340,6 +1345,11 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val u = s.memberAutoUser(call, ctx, repo, biz)
                 s.memberAuto.remove(repo, call.receive<AutoPayIdReq>().id, u?.name ?: "Dueño", ctx.device.name, ctx.device.branchId)
                 call.respond(Message(message = "Tarjeta quitada: ya no se cobra sola"))
+            }
+            // Tasa del dólar: la lectura más nueva (la app la muestra al elegir "Sola cada día").
+            get("/cobros/tasa") {
+                s.device(call)
+                call.respond(s.tasa.latest())
             }
             post("/cobros/cuenta/probar") {
                 val (biz, _) = s.settingsManager(call)
@@ -1837,8 +1847,18 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             }
             post("/cobros/ajustes") {
                 s.requireAdmin(call)
-                s.billing.saveSettings(call.receive<BillingSettings>())
+                val r = call.receive<BillingSettings>()
+                s.billing.saveSettings(r)
+                s.tasa.savePanel(r.rateAuto, r.rateSource, r.rateMargin)
                 s.control.adminLog("Cambió los ajustes de cobro", "")
+                call.respond(s.billing.admin())
+            }
+            // Tasa del dólar: "Usar X" o "Seguir con Y" cuando la tasa leída saltó 5 % o más.
+            post("/cobros/tasa") {
+                s.requireAdmin(call)
+                val use = call.receive<TasaDecision>().use
+                s.tasa.decidePanel(use)
+                s.control.adminLog(if (use) "Usó la tasa del dólar nueva" else "Siguió con la tasa del dólar de antes", "RD$ " + com.vitrinapos.data.TasaDolar.rateText(s.billing.rate()))
                 call.respond(s.billing.admin())
             }
 

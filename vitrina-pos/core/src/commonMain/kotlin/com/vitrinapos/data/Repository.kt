@@ -4736,6 +4736,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         "modLabels" -> "módulo Etiquetas"; "businessType" -> "tipo de negocio"; "lockMinutes" -> "bloqueo por inactividad"
         "modDelivery" -> "módulo Pedidos a domicilio"; "modEnvases" -> "módulo Envases"; "modPromos" -> "módulo Promociones"; "modRecipes" -> "módulo Recetas"
         "modFiados" -> "módulo Fiados de equipos"; "fiados" -> "ajustes de Fiados de equipos"; "waCloud" -> "WhatsApp automático"
+        TasaDolar.AUTO_KEY -> "tasa del dólar sola cada día"; TasaDolar.CLOUD_KEY, "payPaypalRate" -> "tasa del dólar de PayPal"
         "extraModsSet" -> "tipo de negocio"; "loyalty" -> "puntos para clientes"
         "blindClose" -> "cierre a ciegas"; "cashDiffLimit" -> "tope de diferencia de caja"; "returnMaxDays" -> "días para devolver"; "changeVoucherDays" -> "días del vale de cambio"
         "approvalAmount" -> "tope de devolución o merma"; "fiscalEnabled" -> "facturación electrónica"; "fiscalEnv" -> "ambiente DGII"
@@ -8150,6 +8151,31 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     fun apptRemindConfNow(): ApptReminders.Config = ApptReminders.parse(db.settingQueries.selectAll().executeAsList().firstOrNull { it.key == ApptReminders.SETTING }?.content)
 
     suspend fun saveApptRemindConf(c: ApptReminders.Config) { run(Op.SaveSettings(mapOf(ApptReminders.SETTING to ApptReminders.encode(c)))) }
+
+    /** Tasa del dólar de PayPal: "Sola cada día" con su margen, o "La escribo yo" (lo que eligió el negocio; ver [TasaDolar]). */
+    val payRateAuto: StateFlow<TasaDolar.Auto> = db.settingQueries.selectAll().asFlow().mapToList(io)
+        .map { rows -> TasaDolar.parseAuto(rows.firstOrNull { it.key == TasaDolar.AUTO_KEY }?.content) }
+        .distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, TasaDolar.parseAuto(settingNow(TasaDolar.AUTO_KEY)))
+
+    /** Tasa del dólar de PayPal: lo que calculó la nube (la tasa leída que se aplicó y la que espera respuesta). */
+    val payRateCloud: StateFlow<TasaDolar.Cloud> = db.settingQueries.selectAll().asFlow().mapToList(io)
+        .map { rows -> TasaDolar.parseCloud(rows.firstOrNull { it.key == TasaDolar.CLOUD_KEY }?.content) }
+        .distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, TasaDolar.parseCloud(settingNow(TasaDolar.CLOUD_KEY)))
+
+    private fun settingNow(key: String): String? = db.settingQueries.selectAll().executeAsList().firstOrNull { it.key == key }?.content
+
+    /**
+     * Guarda cómo se pone la tasa del dólar de PayPal en una sola operación: lo que eligió el negocio ([auto]), lo de la
+     * nube ([cloud], si cambia) y la tasa ([rate], si cambia). Sin internet queda en la cola, como todo.
+     */
+    suspend fun savePayRate(auto: TasaDolar.Auto? = null, cloud: TasaDolar.Cloud? = null, rate: Long? = null) {
+        val values = buildMap {
+            auto?.let { put(TasaDolar.AUTO_KEY, TasaDolar.encodeAuto(it)) }
+            cloud?.let { put(TasaDolar.CLOUD_KEY, TasaDolar.encodeCloud(it)) }
+            rate?.let { put("payPaypalRate", it.coerceAtLeast(0).toString()) }
+        }
+        if (values.isNotEmpty()) run(Op.SaveSettings(values))
+    }
 
     /** Cambia el estado de una cita. Devuelve el id de la sesión usada (0 si no se usó ninguna). */
     suspend fun setAppointmentStatus(id: Long, status: String, tip: Long = 0): Long =

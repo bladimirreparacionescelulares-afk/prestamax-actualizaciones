@@ -242,6 +242,23 @@ class ControlStore(
         uOwn("DELETE FROM whatsapp_cita WHERE creado < ?", before)
     }
 
+    // ---------- Tasa del dólar automática (V28) ----------
+
+    /** Una tasa leída: el día, de dónde, la tasa (centavos de RD$ por US$1, sin el margen) y cuándo se leyó. */
+    data class DollarReading(val day: java.time.LocalDate, val source: String, val rate: Long, val at: Long)
+
+    /** Guarda la tasa leída del día (si ya había una de ese día y esa fuente, queda la nueva). */
+    fun saveDollarRate(day: java.time.LocalDate, source: String, rate: Long, at: Long) {
+        uOwn("INSERT INTO tasa_dolar(dia, fuente, tasa, leida) VALUES (?, ?, ?, ?) ON CONFLICT (dia, fuente) DO UPDATE SET tasa = EXCLUDED.tasa, leida = EXCLUDED.leida",
+            java.sql.Date.valueOf(day), source, rate, Timestamp(at))
+    }
+
+    /** Las últimas [limit] tasas leídas de [source], de la más nueva a la más vieja. */
+    fun dollarRates(source: String, limit: Int = 5): List<DollarReading> =
+        q("SELECT dia, fuente, tasa, leida FROM tasa_dolar WHERE fuente = ? ORDER BY dia DESC LIMIT ?", source, limit) {
+            DollarReading(it.getDate(1).toLocalDate(), it.getString(2), it.getLong(3), it.getTimestamp(4).time)
+        }
+
     // ---------- Recordatorios de las citas de masajes por WhatsApp (V27) ----------
 
     /**
@@ -800,7 +817,7 @@ class ControlStore(
         q("SELECT accion, detalle, creado FROM admin_actividad ORDER BY id DESC LIMIT ?", limit) { Triple(it.getString(1), it.getString(2), it.getTimestamp(3).time) }
 
     companion object {
-        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql", 15 to "V15__version_minima.sql", 16 to "V16__renovacion_automatica.sql", 17 to "V17__catalogo_vitrina.sql", 18 to "V18__modulos_nuevos.sql", 19 to "V19__clientes_pedidos.sql", 20 to "V20__tienda_fase3.sql", 21 to "V21__temporadas.sql", 22 to "V22__catalogo_estadisticas.sql", 23 to "V23__whatsapp.sql", 24 to "V24__avisos_push.sql", 25 to "V25__reservas_por_modulo.sql", 26 to "V26__correo_pendiente.sql", 27 to "V27__whatsapp_citas.sql")
+        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql", 15 to "V15__version_minima.sql", 16 to "V16__renovacion_automatica.sql", 17 to "V17__catalogo_vitrina.sql", 18 to "V18__modulos_nuevos.sql", 19 to "V19__clientes_pedidos.sql", 20 to "V20__tienda_fase3.sql", 21 to "V21__temporadas.sql", 22 to "V22__catalogo_estadisticas.sql", 23 to "V23__whatsapp.sql", 24 to "V24__avisos_push.sql", 25 to "V25__reservas_por_modulo.sql", 26 to "V26__correo_pendiente.sql", 27 to "V27__whatsapp_citas.sql", 28 to "V28__tasa_dolar.sql")
         /** Cuánto se guardan en memoria el equipo, el plan y la suscripción (2.7d). */
         const val CACHE_MS = 30_000L
     }
