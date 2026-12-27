@@ -413,9 +413,10 @@ private fun BookingSettings(app: AppState, s: AppSettings, kind: String, state: 
             TextInput(c.close, { c = c.copy(close = it.take(8)) }, "Cierra", Modifier.weight(1f), placeholder = "18:00",
                 error = if (Clock.parse(c.close) == null) "Hora no válida" else null, hint = Clock.parse(c.close)?.let { Clock.label(it) })
         }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-            Text("Una hora cada", fontSize = 14.sp, modifier = Modifier.padding(end = 8.dp))
-            listOf(15, 30, 60).forEach { m -> FlatFilterChip(selected = c.step == m, enabled = canEdit, onClick = { c = c.copy(step = m) }, label = { Text("$m min") },
+        // En el celular los tres no caben al lado del texto: bajan a la otra línea (sin partir "60 min").
+        FlowRow(verticalArrangement = Arrangement.Center, modifier = Modifier.padding(top = 6.dp)) {
+            Text("Una hora cada", fontSize = 14.sp, modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp))
+            listOf(15, 30, 60).forEach { m -> FlatFilterChip(selected = c.step == m, enabled = canEdit, onClick = { c = c.copy(step = m) }, label = { Text("$m min", maxLines = 1, softWrap = false) },
                 modifier = Modifier.padding(end = 6.dp)) }
         }
         HorizontalDivider(Modifier.padding(vertical = 10.dp), color = ex.line)
