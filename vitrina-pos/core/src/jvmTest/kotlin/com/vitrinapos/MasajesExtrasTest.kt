@@ -63,9 +63,11 @@ class MasajesExtrasTest {
             taxable, false, null, "", isService = true, bookSpa = true, taxRate = rate)
         val masaje = r.saveProduct(svc("Relajante 60 min", 250_000, rate = 16.0))
         val facial = r.saveProduct(svc("Facial 60 min", 200_000, taxable = false))
-        val piedras = SpaExtra(SpaExtras.newId(), "Piedras calientes", 40_000, 0, listOf(masaje, facial))
-        val aroma = SpaExtra(SpaExtras.newId() + 1, "Aromaterapia", 25_000, 0, listOf(masaje))
-        val quince = SpaExtra(SpaExtras.newId() + 2, "15 minutos más", 60_000, 15, listOf(masaje))
+        // Un mismo número de base: con newId() en cada uno (hora + número al azar), dos podían salir iguales y uno pisaba al otro.
+        val id = SpaExtras.newId()
+        val piedras = SpaExtra(id, "Piedras calientes", 40_000, 0, listOf(masaje, facial))
+        val aroma = SpaExtra(id + 1, "Aromaterapia", 25_000, 0, listOf(masaje))
+        val quince = SpaExtra(id + 2, "15 minutos más", 60_000, 15, listOf(masaje))
         listOf(piedras, aroma, quince).forEach { r.saveSpaExtra(it) }
         return Spa(r, masaje, facial, piedras, aroma, quince)
     }
