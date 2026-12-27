@@ -32,12 +32,12 @@ object ApptReminders {
     private const val HOUR = 3_600_000L
 
     /**
-     * Lo que eligió el negocio en "Recordatorios de citas": encendido, un día antes a la hora [hour] (6:00 p. m. de entrada),
+     * Lo que eligió el negocio en "Recordatorios de citas": apagado de entrada (cada negocio lo enciende al conectar su WhatsApp), un día antes a la hora [hour] (6:00 p. m. de entrada),
      * el mismo día [hoursBefore] horas antes (2 de entrada) y "Al agendar" (apagado de entrada).
      */
     @Serializable
     data class Config(
-        val on: Boolean = true,
+        val on: Boolean = false,
         val dayBefore: Boolean = true,
         val hour: Int = 18,
         val sameDay: Boolean = true,

@@ -66,6 +66,8 @@ class RecordatoriosCitasUiTest {
             if (connected) {
                 r.applyLocal(Op.SaveSettings(mapOf(WhatsAppAuto.SETTING to WhatsAppAuto.encode(WhatsAppAuto.Public(on = true, number = "+1 809-555-0100", name = "Spa Armonía",
                     templates = WhatsAppAuto.Tpl.entries.associate { it.key to WhatsAppAuto.TplState(true, WhatsAppAuto.APPROVED) })))))
+                // Los recordatorios vienen apagados: el negocio los encendió.
+                r.saveApptRemindConf(ApptReminders.Config(on = true))
                 // Lo que anotó la nube: los recordatorios de las 6:00 p. m., Laura confirmó a las 6:12 y José pidió cambiar la suya.
                 r.applyLocal(Op.MarkReminded(laura)); r.applyLocal(Op.MarkReminded(pedro))
                 r.applyLocal(Op.SetAppointmentWa(laura, Op.SetAppointmentWa.CONFIRM, Time.startOfDay() + 18 * 3_600_000L + 12 * 60_000L))

@@ -134,6 +134,8 @@ class CitasWhatsAppNubeTest {
         val repo = server.tenants.repo(s.biz)
         server.control.addExtraModule(s.biz, Modules.SPA, 0)
         repo.applyLocal(Op.SaveSettings(mapOf("modSpa" to "true", "spaOpen" to "08:00", "spaClose" to "20:00", "spaTherapists" to "Ana:30;Carlos:30")))
+        // Los recordatorios vienen apagados: el negocio los enciende.
+        repo.applyLocal(Op.SaveSettings(mapOf(ApptReminders.SETTING to ApptReminders.encode(ApptReminders.Config(on = true)))))
         val laura = repo.applyLocal(Op.SaveClient(null, "Laura Méndez", "809-555-0142", "", "", "", "", waOptIn = optIn)).toString().toLong()
         val id = repo.applyLocal(Op.SaveAppointment(null, laura, "Laura Méndez", "809-555-0142", null, "Relajante 60 min", null, "Ana", "Cabina 2", at(1, 10), 60))
             .toString().toLong()
@@ -243,7 +245,7 @@ class CitasWhatsAppNubeTest {
         repo.applyLocal(Op.SaveSettings(mapOf(ApptReminders.SETTING to ApptReminders.encode(ApptReminders.Config(on = false)))))
         val other = repo.applyLocal(Op.SaveAppointment(null, null, "Pedro Rosario", "8095550177", null, "Facial 60 min", null, "Carlos", "", at(1, 15), 60)).toString().toLong()
         assertEquals(0, server.citas.runOne(s.biz, repo, at(1, 13, 5)))
-        repo.applyLocal(Op.SaveSettings(mapOf(ApptReminders.SETTING to ApptReminders.encode(ApptReminders.Config()))))
+        repo.applyLocal(Op.SaveSettings(mapOf(ApptReminders.SETTING to ApptReminders.encode(ApptReminders.Config(on = true)))))
         // Cancelada: nunca.
         repo.applyLocal(Op.SetAppointmentStatus(other, AppointmentStatus.CANCELLED))
         assertEquals(0, server.citas.runOne(s.biz, repo, at(1, 13, 5)))
@@ -315,7 +317,7 @@ class CitasWhatsAppNubeTest {
         server.background.drain()
         assertTrue(templates("vitrina_cita_agendada").isEmpty())
         // Encendido: sale enseguida al agendar desde un equipo (una vez).
-        repo.applyLocal(Op.SaveSettings(mapOf(ApptReminders.SETTING to ApptReminders.encode(ApptReminders.Config(onBooking = true, bookingSince = System.currentTimeMillis())))))
+        repo.applyLocal(Op.SaveSettings(mapOf(ApptReminders.SETTING to ApptReminders.encode(ApptReminders.Config(on = true, onBooking = true, bookingSince = System.currentTimeMillis())))))
         val r1 = c.op(s, Op.SaveAppointment(null, laura.id, laura.name, laura.phone, null, "Facial 60 min", null, "Carlos", "", at(4, 9), 60))
         val id1 = r1.body<ApiResponse>().result.jsonPrimitive.long
         server.background.drain()

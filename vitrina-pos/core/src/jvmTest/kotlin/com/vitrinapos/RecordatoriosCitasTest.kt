@@ -47,7 +47,7 @@ class RecordatoriosCitasTest {
     @Test
     fun cuandoLeTocaACadaCita() {
         val c = ApptReminders.Config()
-        assertTrue(c.on); assertTrue(c.dayBefore); assertEquals(18, c.hour); assertTrue(c.sameDay); assertEquals(2, c.hoursBefore); assertFalse(c.onBooking)
+        assertFalse(c.on); assertTrue(c.dayBefore); assertEquals(18, c.hour); assertTrue(c.sameDay); assertEquals(2, c.hoursBefore); assertFalse(c.onBooking)
         val start = at(1, 10)
         val made = at(-3, 12)
         fun due(now: Long, status: String = AppointmentStatus.PENDING, created: Long = made, confirmed: Long? = null, cfg: ApptReminders.Config = c) =
