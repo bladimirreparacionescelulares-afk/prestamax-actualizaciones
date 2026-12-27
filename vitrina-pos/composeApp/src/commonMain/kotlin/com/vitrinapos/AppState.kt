@@ -339,6 +339,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Progreso de la descarga (0..1); null cuando no se descarga. */
     var updateProgress by mutableStateOf<Float?>(null)
     var updateMessage by mutableStateOf<String?>(null)
+    /** Ya bajó y sigue sin pasos: la ventana lo explica y la app se cierra para instalar (ver Platform.updateHandoff). */
+    var updateHandoff by mutableStateOf<com.vitrinapos.platform.UpdateHandoff?>(null)
     var checkingUpdate by mutableStateOf(false)
     val canSelfUpdate: Boolean get() = platform.updateExtension.isNotBlank()
 
@@ -377,6 +379,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         val u = update ?: return
         if (updateProgress != null) return
         updateMessage = null
+        updateHandoff = null
         updateProgress = 0f
         scope.launch {
             val r = runCatching {
@@ -384,11 +387,36 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                     com.vitrinapos.data.Updater.download(u, platform.updateDir) { p -> scope.launch { updateProgress = p } }
                 }
                 repo.checkpoint()
-                platform.installUpdate(file)
+                val h = platform.updateHandoff(file, u.version)
+                when {
+                    h == null -> platform.installUpdate(file)
+                    h.needsConfirm -> { updateHandoff = h; null }
+                    else -> {
+                        // Se lee el aviso ("Instalando… se abre sola") un momento y la app se cierra para instalar.
+                        updateHandoff = h
+                        kotlinx.coroutines.delay(1_800)
+                        kotlinx.coroutines.withContext(platform.io) { h.go() }?.also { updateHandoff = null }
+                    }
+                }
             }
             updateProgress = null
-            r.onSuccess { msg -> updateMessage = msg }.onFailure { updateMessage = it.message ?: "No se pudo descargar la actualización" }
+            r.onSuccess { msg -> updateMessage = msg }.onFailure { updateHandoff = null; updateMessage = it.message ?: "No se pudo descargar la actualización" }
         }
+    }
+
+    /** "Seguir" (la Mac que no deja reemplazarla sola): la app se cierra y se abre la ventana para arrastrarla. */
+    fun continueUpdateHandoff() {
+        val h = updateHandoff ?: return
+        scope.launch {
+            val msg = runCatching { kotlinx.coroutines.withContext(platform.io) { h.go() } }.getOrElse { it.message ?: "No se pudo seguir" }
+            if (msg != null) { updateHandoff = null; updateMessage = msg }
+        }
+    }
+
+    /** Al abrir: cómo fue la última actualización sin pasos ("✅ Vitrina POS se actualizó a la …"), una sola vez. */
+    fun showUpdateOutcome() {
+        val o = platform.takeUpdateOutcome() ?: return
+        if (o.updated) toast(o.message) else toastError(o.message)
     }
 
     // ---------- Versión mínima obligatoria ----------

@@ -270,6 +270,7 @@ private fun MainShell(app: AppState) {
     // segundo (antes de 2 segundos) lo deja al sistema, que sale de la app.
     PlatformBackHandler(enabled = !app.exitArmed || app.canGoBack) { app.backKey() }
     if (app.exitArmed) LaunchedEffect(Unit) { kotlinx.coroutines.delay(2_000); app.exitArmed = false }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(1_500); app.showUpdateOutcome() }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(4_000); app.autoCheckUpdates() }
     // Versión mínima obligatoria: lo que pide la nube (llega con los cambios y queda guardado en el equipo) y si ya no
     // deja cobrar. Se revisa también cada minuto: la fecha puede llegar con la app abierta.
@@ -896,7 +897,8 @@ private fun NoAccessScreen() {
 @Composable
 fun UpdateDialog(app: AppState) {
     val u = app.update ?: return
-    val busy = app.updateProgress != null
+    val handoff = app.updateHandoff
+    val busy = app.updateProgress != null || (handoff != null && !handoff.needsConfirm)
     com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { if (!busy) app.dismissUpdate() },
         title = { Text(if (u.important) "Actualización importante" else "Actualización disponible") },
@@ -906,15 +908,24 @@ fun UpdateDialog(app: AppState) {
                 if (u.notes.isNotBlank()) Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                     Text(u.notes, Modifier.heightIn(max = 220.dp).touchVerticalScroll(rememberScrollState()).padding(12.dp), fontSize = 13.sp)
                 }
-                if (u.size > 0) Text("Descarga de ${"%.1f".format(u.size / 1_048_576.0)} MB. Tus datos no se tocan.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                if (handoff == null && u.size > 0) Text("Descarga de ${"%.1f".format(u.size / 1_048_576.0)} MB. Tus datos no se tocan.", fontSize = 12.sp, color = AppTheme.extra.muted)
                 app.updateProgress?.let { p ->
                     androidx.compose.material3.LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
                     Text("Descargando… ${(p * 100).toInt()} %", fontSize = 12.sp, color = AppTheme.extra.muted)
                 }
+                // Actualizar sin pasos: qué pasa al terminar de bajar, y luego "Instalando…" (maqueta maq-actualizar).
+                val note = handoff?.note ?: app.platform.updateAutoNote?.takeIf { app.updateMessage == null }
+                if (handoff != null) androidx.compose.material3.LinearProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxWidth())
+                if (note != null) Surface(shape = RoundedCornerShape(10.dp), color = AppTheme.extra.ok.copy(alpha = 0.12f), modifier = Modifier.testTag("aviso-actualizar-solo")) {
+                    Text(note, Modifier.padding(horizontal = 12.dp, vertical = 9.dp), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface)
+                }
                 app.updateMessage?.let { Text(it, color = AppTheme.extra.warn, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
             }
         },
-        confirmButton = { androidx.compose.material3.Button(onClick = { app.installUpdate() }, enabled = !busy) { Text(if (app.updateMessage != null) "Intentar de nuevo" else "Actualizar") } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = { app.dismissUpdate() }, enabled = !busy) { Text("Cerrar") } },
+        confirmButton = {
+            if (handoff?.needsConfirm == true) androidx.compose.material3.Button(onClick = { app.continueUpdateHandoff() }, modifier = Modifier.testTag("actualizar-seguir")) { Text("Seguir") }
+            else androidx.compose.material3.Button(onClick = { app.installUpdate() }, enabled = !busy) { Text(if (app.updateMessage != null) "Intentar de nuevo" else "Actualizar") }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { app.updateHandoff = null; app.dismissUpdate() }, enabled = !busy) { Text("Cerrar") } },
     )
 }

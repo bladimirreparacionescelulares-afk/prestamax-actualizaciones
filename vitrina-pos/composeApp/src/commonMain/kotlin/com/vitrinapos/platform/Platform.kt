@@ -137,7 +137,26 @@ interface Platform : CorePlatform {
 
     /** Abre el instalador descargado. Devuelve un aviso si hace falta un paso de la persona (null si ya arrancó). */
     fun installUpdate(file: java.io.File): String?
+
+    /**
+     * Actualizar sin pasos (computadoras): cómo sigue con la versión [version] ya bajada. La ventana muestra
+     * [UpdateHandoff.note] y llama [UpdateHandoff.go] (enseguida, o al tocar "Seguir" si [UpdateHandoff.needsConfirm]):
+     * la app se cierra, se instala y se vuelve a abrir sola. null: como siempre, con [installUpdate].
+     */
+    fun updateHandoff(file: java.io.File, version: String): UpdateHandoff? = null
+
+    /** Lo que se dice antes de bajar: qué pasa al terminar (null: nada que decir). */
+    val updateAutoNote: String? get() = null
+
+    /** Cómo fue la última actualización sin pasos (una sola vez, al abrir). null: no hubo ninguna. */
+    fun takeUpdateOutcome(): UpdateOutcome? = null
 }
+
+/** El paso final de una actualización sin pasos. [go]: cierra la app para instalar (null) o dice por qué no pudo. */
+class UpdateHandoff(val note: String, val needsConfirm: Boolean, val go: () -> String?)
+
+/** [updated]: ya está en la versión nueva; si no, [message] dice qué pasó y en cuál sigue. */
+class UpdateOutcome(val updated: Boolean, val message: String)
 
 interface ImagePicker {
     val canTakePhoto: Boolean

@@ -142,7 +142,8 @@ private fun ToastPill(data: SnackbarData) {
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
         ) {
             Text(
-                when (kind) { ToastKind.SUCCESS -> "✓ "; ToastKind.ERROR -> "! "; ToastKind.ACTION -> "" } + v.message,
+                // Un aviso que ya trae su marca ("✅ Vitrina POS se actualizó…") no lleva otra.
+                (if (v.message.startsWith("✅")) "" else when (kind) { ToastKind.SUCCESS -> "✓ "; ToastKind.ERROR -> "! "; ToastKind.ACTION -> "" }) + v.message,
                 fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center, modifier = Modifier.weight(1f, fill = false),
             )

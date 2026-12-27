@@ -192,6 +192,39 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Crear instalador .msi
         run: ./gradlew :composeApp:packageMsi --no-daemon
+      # Actualizar sin pasos: el mismo script que usa la app (resources/actualizar), con una carpeta con espacio y acento
+      # (como C:\Users\José Pérez), una "app" abierta unos segundos y otra carpeta de instalación. Debe esperar a que la
+      # app se cierre, instalar con la barrita (sin "Siguiente") en esa carpeta y anotar 0.
+      - name: Probar la actualización sin pasos
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = Join-Path $env:RUNNER_TEMP "Actualización de prueba"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $msi = Get-ChildItem composeApp\build\compose\binaries\main\msi\*.msi | Select-Object -First 1
+          Copy-Item $msi.FullName (Join-Path $dir "Vitrina POS nueva.msi")
+          # Como lo copia la app: con fin de línea de Windows.
+          (Get-Content composeApp\src\desktopMain\resources\actualizar\actualizar-windows.cmd -Raw) -replace "`r?`n", "`r`n" |
+            Set-Content -NoNewline -Encoding ascii (Join-Path $dir "actualizar-windows.cmd")
+          $app = Start-Process ping -ArgumentList "-n", "6", "127.0.0.1" -PassThru -WindowStyle Hidden
+          $env:VITRINA_PID = "$($app.Id)"
+          $env:VITRINA_MSI = Join-Path $dir "Vitrina POS nueva.msi"
+          $env:VITRINA_DIR = "C:\Vitrina Prueba\Vitrina POS"
+          $env:VITRINA_EXE = "C:\Vitrina Prueba\Vitrina POS\Vitrina POS.exe"
+          $env:VITRINA_RES = Join-Path $dir "resultado.txt"
+          $env:VITRINA_LOG = Join-Path $dir "instalacion.log"
+          $env:VITRINA_NO_ABRIR = "1"
+          $t = Get-Date
+          Push-Location $dir
+          cmd.exe /d /c actualizar-windows.cmd
+          Pop-Location
+          $s = [int]((Get-Date) - $t).TotalSeconds
+          $code = (Get-Content $env:VITRINA_RES -Raw).Trim()
+          "Código de msiexec: $code · tardó $s s"
+          if ($s -lt 4) { throw "No esperó a que la app se cerrara." }
+          if ($code -ne "0") { Get-Content $env:VITRINA_LOG -Tail 80; throw "msiexec terminó con $code." }
+          if (-not (Test-Path $env:VITRINA_EXE)) { Get-ChildItem -Recurse "C:\Vitrina Prueba" -ErrorAction SilentlyContinue | Select-Object -First 20; throw "No quedó instalada en la carpeta de siempre." }
+          "Instalada sola en $env:VITRINA_DIR"
       - uses: actions/upload-artifact@v4
         with:
           name: VitrinaPOS-windows
@@ -232,6 +265,41 @@ jobs:
           cd composeApp/build/compose/binaries/main/dmg
           for f in *.dmg; do mv "$f" "${f%.dmg}-Mac-${{ matrix.tipo }}.dmg"; done
           ls -la
+      # Actualizar sin pasos: el mismo script que usa la app (resources/actualizar). 1) Reemplazar sola una app "de antes"
+      # (con una app abierta unos segundos: debe esperar). 2) Sin permiso: espera a que la persona la arrastre y termina.
+      - name: Probar la actualización sin pasos
+        run: |
+          set -e
+          DMG=$(ls "$PWD"/composeApp/build/compose/binaries/main/dmg/*.dmg | head -n1)
+          VER=$(sed -n 's/.*VERSION = "\(.*\)".*/\1/p' core/src/commonMain/kotlin/com/vitrinapos/AppInfo.kt)
+          SCRIPT="$PWD/composeApp/src/desktopMain/resources/actualizar/actualizar-mac.sh"
+          T="$RUNNER_TEMP/Aplicación de prueba"
+          vieja() { rm -rf "$1"; mkdir -p "$1/Contents"; /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string 0.0.1" "$1/Contents/Info.plist" >/dev/null; }
+          version() { /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$1/Contents/Info.plist"; }
+          export VITRINA_DMG="$DMG" VITRINA_NEW="$VER" VITRINA_NO_ABRIR=1
+          # 1) Reemplazar sola
+          mkdir -p "$T/uno"; vieja "$T/uno/Vitrina POS.app"
+          sleep 6 & APP=$!
+          t=$(date +%s)
+          VITRINA_PID=$APP VITRINA_APP="$T/uno/Vitrina POS.app" VITRINA_RES="$T/uno/resultado.txt" VITRINA_LOG="$T/uno/registro.log" VITRINA_MODO=reemplazar bash "$SCRIPT"
+          s=$(( $(date +%s) - t )); cat "$T/uno/registro.log"
+          [ "$(cat "$T/uno/resultado.txt")" = 0 ] || { echo "::error::No se reemplazó sola (resultado $(cat "$T/uno/resultado.txt"))."; exit 1; }
+          [ "$(version "$T/uno/Vitrina POS.app")" = "$VER" ] || { echo "::error::Quedó otra versión."; exit 1; }
+          [ "$s" -ge 4 ] || { echo "::error::No esperó a que la app se cerrara."; exit 1; }
+          [ ! -e "$T/uno/Vitrina POS.app.vieja" ] && [ ! -e "$T/uno/Vitrina POS.app.nueva" ] || { echo "::error::Quedaron copias de más."; exit 1; }
+          [ -x "$T/uno/Vitrina POS.app/Contents/MacOS/Vitrina POS" ] || { echo "::error::La app nueva no trae su ejecutable."; exit 1; }
+          echo "Reemplazada sola: $VER en $s s"
+          # 2) Esperar a que la arrastren
+          mkdir -p "$T/dos"; vieja "$T/dos/Vitrina POS.app"
+          VITRINA_PID="" VITRINA_APP="$T/dos/Vitrina POS.app" VITRINA_RES="$T/dos/resultado.txt" VITRINA_LOG="$T/dos/registro.log" VITRINA_MODO=esperar bash "$SCRIPT" &
+          ESPERA=$!
+          sleep 3
+          [ ! -e "$T/dos/resultado.txt" ] || { echo "::error::No esperó a que la pasaran."; exit 1; }
+          rm -rf "$T/dos/Vitrina POS.app"; ditto "$T/uno/Vitrina POS.app" "$T/dos/Vitrina POS.app"   # "la arrastra"
+          for i in $(seq 1 60); do kill -0 $ESPERA 2>/dev/null || break; sleep 1; done
+          cat "$T/dos/registro.log"
+          [ "$(cat "$T/dos/resultado.txt" 2>/dev/null)" = 0 ] || { echo "::error::No notó que la pasaron."; exit 1; }
+          echo "Al pasarla, se abre sola."
       - uses: actions/upload-artifact@v4
         with:
           name: VitrinaPOS-mac-${{ matrix.tipo }}

@@ -431,12 +431,7 @@ class DesktopPlatform : Platform {
      * enseguida con error, la app sigue abierta y se dice por qué.
      */
     private fun installMsi(file: File): String? {
-        // Nunca se abre un archivo vacío o cortado: un .msi empieza con la firma de los archivos de Windows Installer.
-        val head = runCatching { file.inputStream().use { it.readNBytes(MSI_MAGIC.size) } }.getOrDefault(ByteArray(0))
-        if (file.length() < 64 * 1024 || !head.contentEquals(MSI_MAGIC)) {
-            file.delete()
-            return "El instalador descargado está incompleto o dañado. Toca Intentar de nuevo."
-        }
+        msiProblem(file)?.let { return it }
         val log = File(file.parentFile, "instalacion.log")
         val process = try {
             ProcessBuilder("msiexec", "/i", file.absolutePath, "/l*v", log.absolutePath).start()
@@ -445,15 +440,102 @@ class DesktopPlatform : Platform {
         }
         // Si msiexec termina enseguida con un error, la app no se cierra.
         if (process.waitFor(1_500, java.util.concurrent.TimeUnit.MILLISECONDS) && process.exitValue() != 0) return msiError(process.exitValue())
+        exitForUpdate()
+        return null
+    }
+
+    /** Nunca se abre un archivo vacío o cortado: un .msi empieza con la firma de los archivos de Windows Installer. */
+    private fun msiProblem(file: File): String? {
+        val head = runCatching { file.inputStream().use { it.readNBytes(MSI_MAGIC.size) } }.getOrDefault(ByteArray(0))
+        if (file.length() >= 64 * 1024 && head.contentEquals(MSI_MAGIC)) return null
+        file.delete()
+        return "El instalador descargado está incompleto o dañado. Toca Intentar de nuevo."
+    }
+
+    /**
+     * El instalador ya está en marcha: se ocultan las ventanas, se guarda y se cierra la base en orden, y la app sale
+     * para liberar sus archivos (el instalador los reemplaza).
+     */
+    private fun exitForUpdate() {
         Thread({
-            // msiexec ya está abierto: se ocultan las ventanas, se guarda y se cierra la base en orden, y la app sale
-            // para liberar sus archivos (el instalador los reemplaza).
             runCatching { javax.swing.SwingUtilities.invokeAndWait { java.awt.Window.getWindows().forEach { it.isVisible = false } } }
             runCatching { beforeUpdateExit() }
             kotlin.system.exitProcess(0)
         }, "salir-para-actualizar").start()
-        return null
     }
+
+    // ---------- Actualizar sin pasos (ver AutoUpdate) ----------
+
+    /** El ejecutable de la app instalada (lo pone el instalador; no existe si se corre desde el código). */
+    private val installedExe: File? get() = System.getProperty("jpackage.app-path")?.let(::File)?.takeIf { it.isFile }
+
+    private val macBundle: File? get() = installedExe?.let(AutoUpdate::macBundle)
+
+    override val updateAutoNote: String?
+        get() = when {
+            installedExe == null -> null
+            updateExtension == "msi" -> "Al terminar de bajar, Vitrina POS se cierra, se instala y se vuelve a abrir sola."
+            updateExtension == MAC_APPLE || updateExtension == MAC_INTEL -> macBundle?.takeIf(AutoUpdate::macCanReplace)?.let {
+                "Al terminar de bajar, Vitrina POS se cierra, se reemplaza en Aplicaciones y se vuelve a abrir sola. No hay que arrastrar nada."
+            }
+            else -> null
+        }
+
+    override fun updateHandoff(file: File, version: String): UpdateHandoff? {
+        val exe = installedExe ?: return null
+        return when (updateExtension) {
+            "msi" -> UpdateHandoff("Instalando… Windows te va a pedir permiso: toca Sí. La app se cierra y se abre sola en un momento.", false) {
+                msiProblem(file) ?: runHelper(AutoUpdate.WINDOWS_SCRIPT, version, mapOf(
+                    "VITRINA_MSI" to file.absolutePath, "VITRINA_DIR" to AutoUpdate.windowsInstallDir(exe), "VITRINA_EXE" to exe.absolutePath,
+                ))
+            }
+            MAC_APPLE, MAC_INTEL -> {
+                val bundle = macBundle ?: return null
+                val base = mapOf("VITRINA_DMG" to file.absolutePath, "VITRINA_APP" to bundle.absolutePath, "VITRINA_NEW" to version)
+                if (AutoUpdate.macCanReplace(bundle)) UpdateHandoff("Instalando… La app se cierra y se abre sola en un momento.", false) {
+                    runHelper(AutoUpdate.MAC_SCRIPT, version, base + ("VITRINA_MODO" to "reemplazar"))
+                } else UpdateHandoff(
+                    "Esta Mac no deja reemplazarla sola. Al tocar Seguir, la app se cierra y se abre la ventana: arrastra Vitrina POS a " +
+                        "Aplicaciones (reemplázala). Cuando termines, se abre sola.", true,
+                ) {
+                    runHelper(AutoUpdate.MAC_SCRIPT, version, base + ("VITRINA_MODO" to "esperar")) {
+                        ProcessBuilder("open", file.absolutePath).start()
+                    }
+                }
+            }
+            else -> null
+        }
+    }
+
+    /**
+     * Arranca el script que termina la actualización (aparte de la app, sigue cuando ella se cierra), hace [also] y cierra
+     * la app. Si algo falla antes de cerrar, la app sigue abierta y se dice por qué.
+     */
+    private fun runHelper(script: String, version: String, env: Map<String, String>, also: () -> Unit = {}): String? {
+        val dir = updateDir
+        return try {
+            val file = AutoUpdate.writeScript(dir, script)
+            AutoUpdate.mark(dir, version)
+            val cmd = if (script.endsWith(".cmd")) listOf("cmd.exe", "/d", "/c", file.name) else listOf("/bin/bash", file.absolutePath)
+            ProcessBuilder(cmd).directory(dir)
+                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(File(dir, "script.log")))
+                .apply {
+                    environment().putAll(env)
+                    environment()["VITRINA_PID"] = ProcessHandle.current().pid().toString()
+                    environment()["VITRINA_RES"] = File(dir, AutoUpdate.RESULT).absolutePath
+                    environment()["VITRINA_LOG"] = File(dir, AutoUpdate.LOG).absolutePath
+                }
+                .start()
+            also()
+            exitForUpdate()
+            null
+        } catch (e: Exception) {
+            AutoUpdate.unmark(dir)
+            "No se pudo empezar la instalación (${e.message ?: "error"}). La app sigue abierta."
+        }
+    }
+
+    override fun takeUpdateOutcome(): UpdateOutcome? = runCatching { AutoUpdate.take(updateDir, com.vitrinapos.AppInfo.VERSION) }.getOrNull()
 
     private fun msiError(code: Int): String = when (code) {
         1602 -> "Se canceló la instalación. La app sigue abierta; puedes intentarlo de nuevo."
