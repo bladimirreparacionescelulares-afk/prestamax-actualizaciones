@@ -7211,7 +7211,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     // ================= Configuración =================
 
-    suspend fun saveSettings(s: AppSettings) = saveSettings(s, settings.value)
+    suspend fun saveSettings(s: AppSettings) {
+        // Con la tasa del dólar sola cada día, la tasa de PayPal la pone la nube: una pantalla abierta desde antes (con la
+        // tasa de ayer) no la devuelve al guardar otra cosa. Para escribirla a mano se apaga primero "Sola cada día".
+        val keepRate = withContext(io) { TasaDolar.parseAuto(settingNow(TasaDolar.AUTO_KEY)).on }
+        val base = settings.value
+        saveSettings(if (keepRate) s.copy(payPaypalRate = base.payPaypalRate) else s, base)
+    }
 
     /** Guarda lo que cambió de [s] respecto de [base] (la configuración de la que se partió). */
     private suspend fun saveSettings(s: AppSettings, base: AppSettings) {
