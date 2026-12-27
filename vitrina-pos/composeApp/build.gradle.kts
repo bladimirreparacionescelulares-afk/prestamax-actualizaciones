@@ -1,4 +1,7 @@
 import java.util.Properties
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -185,6 +188,77 @@ compose.desktop {
                 }
             }
         }
+    }
+}
+
+// Instalador de escritorio más liviano (la actualización se baja más rápido). No se toca el código de nada: solo se dejan
+// fuera del paquete archivos enteros que la app nunca usa.
+//  - material-icons-extended trae miles de íconos (~36 MB) y la app usa unos pocos: quedan solo los que el código nombra
+//    (y los que esos nombran). Se buscan en todos los .jar que van en el paquete.
+//  - sqlite-jdbc trae su librería nativa para todos los sistemas (~13 MB): quedan solo las del sistema donde se arma el
+//    paquete (el instalador de Windows se arma en Windows y el de Mac en una Mac; ver el workflow).
+// Sirve para createDistributable, packageMsi y packageDmg.
+val slimDesktopJars by tasks.registering {
+    val outDir = layout.buildDirectory.dir("compose/jars-livianos")
+    // Las mismas librerías que van en el paquete, más el .jar de la app.
+    inputs.files(configurations.named("desktopRuntimeClasspath"), tasks.named("desktopJar"))
+    outputs.dir(outDir)
+    doLast {
+        val out = outDir.get().asFile.apply { deleteRecursively(); mkdirs() }
+        val jars = inputs.files.files.filter { it.isFile && it.name.endsWith(".jar") }
+        val icons = jars.single { it.name.startsWith("material-icons-extended") }
+        val sqlite = jars.single { it.name.startsWith("sqlite-jdbc") }
+        val nameRx = Regex("androidx[/.]compose[/.]material[/.]icons[/.][A-Za-z0-9_$/.]+")
+        fun namesIn(bytes: ByteArray) = nameRx.findAll(String(bytes, Charsets.ISO_8859_1)).map { it.value.replace('.', '/') }
+
+        // Íconos: los que nombran las demás librerías y la app; después, los que nombran esos.
+        val iconClasses = ZipFile(icons).use { z -> z.entries().toList().filter { it.name.endsWith(".class") }.associate { it.name.removeSuffix(".class") to z.getInputStream(it).readBytes() } }
+        val keep = HashSet<String>()
+        val pending = ArrayDeque<String>()
+        fun found(n: String) {
+            for (c in listOf(n, n.removeSuffix("/class"))) if (c in iconClasses && keep.add(c)) pending.add(c)
+        }
+        for (jar in jars) if (jar != icons) ZipFile(jar).use { z ->
+            for (e in z.entries()) if (e.name.endsWith(".class")) namesIn(z.getInputStream(e).readBytes()).forEach(::found)
+        }
+        while (pending.isNotEmpty()) namesIn(iconClasses.getValue(pending.removeFirst())).forEach(::found)
+        // Las clases internas de un ícono van con él.
+        iconClasses.keys.filter { c -> '$' in c && c.substringBefore('$') in keep }.forEach { keep.add(it) }
+        if (keep.size < 20) throw GradleException("No se encontraron los íconos que usa la app (${keep.size}): no se arma el paquete")
+
+        val os = System.getProperty("os.name").lowercase()
+        val nativesHere = when {
+            os.startsWith("windows") -> listOf("Windows/")
+            os.startsWith("mac") -> listOf("Mac/")
+            else -> listOf("Linux/", "Linux-Musl/")
+        }
+        fun copyJar(src: File, skip: (String) -> Boolean) {
+            ZipFile(src).use { z ->
+                ZipOutputStream(File(out, src.name).outputStream().buffered()).use { o ->
+                    for (e in z.entries()) {
+                        if (skip(e.name)) continue
+                        o.putNextEntry(ZipEntry(e.name).apply { time = e.time })
+                        if (!e.isDirectory) z.getInputStream(e).use { it.copyTo(o) }
+                        o.closeEntry()
+                    }
+                }
+            }
+        }
+        copyJar(icons) { n -> n.endsWith(".class") && n.removeSuffix(".class") !in keep }
+        copyJar(sqlite) { n ->
+            val rest = n.removePrefix("org/sqlite/native/")
+            rest != n && rest.isNotEmpty() && nativesHere.none { rest.startsWith(it) || it.startsWith(rest) }
+        }
+        logger.lifecycle("Paquete liviano: ${keep.size} de ${iconClasses.size} íconos; sqlite solo con ${nativesHere.joinToString()}")
+    }
+}
+afterEvaluate {
+    // En Windows packageMsi arma su paquete por su cuenta (no usa el de createDistributable): se cambia en todos.
+    tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>().matching { "Release" !in it.name }.configureEach {
+        if (files.from.isEmpty()) return@configureEach
+        val all = project.files(files.from.toList())
+        val slimmed = { f: File -> f.name.startsWith("material-icons-extended") || f.name.startsWith("sqlite-jdbc") }
+        files.setFrom(all.filter { !slimmed(it) }, slimDesktopJars.map { it.outputs.files.asFileTree })
     }
 }
 

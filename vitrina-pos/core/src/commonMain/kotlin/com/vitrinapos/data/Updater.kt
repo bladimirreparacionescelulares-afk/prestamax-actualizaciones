@@ -100,15 +100,135 @@ object Updater {
         } finally { c.disconnect() }
     }
 
+    /** Partes que se bajan a la vez (con "Range": GitHub lo acepta). */
+    const val PARTS = 4
+    /** Un archivo más chico que esto se baja en una sola parte (igual puede seguir donde se quedó). */
+    private const val MIN_SPLIT = 1L shl 20
+
+    /** El servidor no aceptó bajar por partes (respondió el archivo entero). */
+    private class NoRangeException : IOException("El servidor no acepta bajar por partes")
+
     /**
-     * Descarga el instalador y comprueba que llegó completo y sin alterar. Se baja a un archivo aparte (.part) y solo
-     * toma su nombre final al terminar bien: nunca queda un instalador vacío o cortado listo para abrirse.
+     * Descarga el instalador y comprueba que llegó completo y sin alterar. Se baja a archivos aparte y solo toma su nombre
+     * final al terminar bien: nunca queda un instalador vacío o cortado listo para abrirse.
+     *
+     * Para que baje más rápido se pide en [parts] partes a la vez (cada una por su conexión). Si el servidor no acepta
+     * partes, se baja entero por una sola conexión, como antes; si una parte falla, lo que falta se sigue bajando por una
+     * sola conexión. Si se corta, lo ya bajado se queda guardado (archivos .partN) y el próximo intento sigue desde ahí.
      */
-    fun download(u: AppUpdate, dir: File, progress: (Float) -> Unit): File {
+    fun download(u: AppUpdate, dir: File, parts: Int = PARTS, progress: (Float) -> Unit): File {
         dir.mkdirs()
-        dir.listFiles()?.forEach { it.delete() } // descargas viejas
         val dest = File(dir, File(u.fileName).name)
+        val info = File(dir, dest.name + ".info")
+        // Sin el tamaño no se puede partir ni seguir: se baja entero, como antes.
+        val ranges = if (u.size > 0) splitRanges(u.size, if (u.size >= MIN_SPLIT) parts.coerceAtLeast(1) else 1) else emptyList()
+        val pieces = ranges.indices.map { File(dir, "${dest.name}.part$it") }
+        // Lo bajado antes solo sirve si es de este mismo archivo (mismo nombre, tamaño y huella; sin huella, misma dirección).
+        val key = listOf(dest.name, u.size, u.sha256.ifBlank { u.url }, ranges.size).joinToString("\n")
+        val resume = ranges.isNotEmpty() && info.isFile && runCatching { info.readText() }.getOrNull() == key
+        dir.listFiles()?.forEach { if (!resume || (it != info && it !in pieces)) it.delete() } // descargas viejas
+        if (ranges.isEmpty()) return downloadWhole(u, dest, progress)
+        info.writeText(key)
+
+        val lock = Any()
+        val done = java.util.concurrent.atomic.AtomicLong()
+        val report = { synchronized(lock) { progress((done.get().toFloat() / u.size).coerceIn(0f, 1f)) } }
+        pieces.forEachIndexed { i, f -> if (f.length() > ranges[i].size()) f.delete() } // no cuadra: esa parte de nuevo
+        done.set(pieces.sumOf { it.length() })
+        if (done.get() > 0) report()
+        val pending = { ranges.indices.filter { pieces[it].length() < ranges[it].size() } }
+        try {
+            // Todas las partes que faltan a la vez.
+            val errors = java.util.Collections.synchronizedList(mutableListOf<Exception>())
+            pending().map { i ->
+                Thread {
+                    try { downloadRange(u.url, u.size, ranges[i], pieces[i], done, report) } catch (e: Exception) { errors.add(e) }
+                }.apply { isDaemon = true; start() }
+            }.forEach { it.join() }
+            if (errors.any { it is NoRangeException }) {
+                // Este servidor no da partes: entero por una sola conexión.
+                pieces.forEach { it.delete() }; info.delete()
+                return downloadWhole(u, dest, progress)
+            }
+            // Si alguna falló, lo que falta va por una sola conexión (una parte detrás de otra).
+            for (i in pending()) downloadRange(u.url, u.size, ranges[i], pieces[i], done, report)
+        } catch (e: NoRangeException) {
+            pieces.forEach { it.delete() }; info.delete()
+            return downloadWhole(u, dest, progress)
+        }
+        // Se juntan las partes en orden y se comprueba la huella del archivo entero.
         val part = File(dir, dest.name + ".part")
+        val md = MessageDigest.getInstance("SHA-256")
+        try {
+            part.outputStream().use { out ->
+                val buf = ByteArray(64 * 1024)
+                for (f in pieces) f.inputStream().use { input ->
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n); md.update(buf, 0, n)
+                    }
+                }
+            }
+        } catch (e: Exception) { part.delete(); throw e }
+        pieces.forEach { it.delete() }; info.delete()
+        if (part.length() != u.size) { part.delete(); throw IOException("La descarga quedó incompleta") }
+        return finish(u, md, part, dest)
+    }
+
+    /** Cuántos bytes tiene el tramo (sin recorrerlo). */
+    private fun LongRange.size() = last - first + 1
+
+    /** Parte [size] bytes en [n] tramos seguidos (desde, hasta), sin tramos vacíos. */
+    fun splitRanges(size: Long, n: Int): List<LongRange> {
+        val count = n.toLong().coerceIn(1, size.coerceAtLeast(1))
+        val chunk = size / count
+        return (0 until count).map { i -> (i * chunk) until (if (i == count - 1) size else (i + 1) * chunk) }
+    }
+
+    /**
+     * Baja el tramo [range] al archivo [piece], siguiendo desde lo que ya tenga. Lanza [NoRangeException] si el servidor
+     * responde el archivo entero en vez del tramo.
+     */
+    private fun downloadRange(url: String, size: Long, range: LongRange, piece: File, done: java.util.concurrent.atomic.AtomicLong, report: () -> Unit) {
+        val from = range.first + piece.length()
+        if (from > range.last) return
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 15_000; c.readTimeout = 60_000
+        c.instanceFollowRedirects = true
+        c.setRequestProperty("User-Agent", "VitrinaPOS/${AppInfo.VERSION}")
+        c.setRequestProperty("Range", "bytes=$from-${range.last}")
+        // Se pide sin comprimir: así los bytes son los del archivo (y cuadran con el tramo).
+        c.setRequestProperty("Accept-Encoding", "identity")
+        try {
+            val code = c.responseCode
+            // 200: mandó el archivo entero. 416: no le cuadra el tramo (el archivo no es del tamaño anunciado).
+            if (code == 200 || code == 416) throw NoRangeException()
+            if (code != 206) throw IOException("La descarga respondió $code")
+            // "bytes 100-199/1000": tiene que ser justo el tramo pedido, de un archivo del tamaño anunciado.
+            val cr = Regex("""bytes\s+(\d+)-\d+/(\d+|\*)""").find(c.getHeaderField("Content-Range").orEmpty())
+            val total = cr?.groupValues?.get(2)?.toLongOrNull()
+            if (cr?.groupValues?.get(1)?.toLongOrNull() != from || (total != null && total != size)) throw NoRangeException()
+            val want = range.last - from + 1
+            var got = 0L
+            c.inputStream.use { input ->
+                java.io.FileOutputStream(piece, true).use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (got < want) {
+                        val n = input.read(buf, 0, minOf(buf.size.toLong(), want - got).toInt())
+                        if (n < 0) break
+                        out.write(buf, 0, n); got += n
+                        done.addAndGet(n.toLong()); report()
+                    }
+                }
+            }
+            if (got < want) throw IOException("La descarga quedó incompleta")
+        } finally { c.disconnect() }
+    }
+
+    /** Baja el archivo entero por una sola conexión (cuando no se puede por partes). */
+    private fun downloadWhole(u: AppUpdate, dest: File, progress: (Float) -> Unit): File {
+        val part = File(dest.parentFile, dest.name + ".part")
         val c = URL(u.url).openConnection() as HttpURLConnection
         c.connectTimeout = 15_000; c.readTimeout = 60_000
         c.instanceFollowRedirects = true
@@ -135,6 +255,11 @@ object Updater {
         } catch (e: Exception) {
             part.delete(); throw e
         } finally { c.disconnect() }
+        return finish(u, md, part, dest)
+    }
+
+    /** Comprueba la huella publicada y le pone al instalador su nombre final. */
+    private fun finish(u: AppUpdate, md: MessageDigest, part: File, dest: File): File {
         val hash = md.digest().joinToString("") { "%02x".format(it) }
         if (u.sha256.isNotBlank() && hash != u.sha256) { part.delete(); throw IOException("El archivo descargado no coincide con el publicado. Inténtalo otra vez.") }
         if (!moveIntoPlace(part, dest)) { part.delete(); throw IOException("No se pudo guardar el instalador descargado") }
