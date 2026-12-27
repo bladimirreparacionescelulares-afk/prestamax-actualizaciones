@@ -1,3 +1,4 @@
+import java.time.Duration
 import java.util.Properties
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -266,6 +267,10 @@ afterEvaluate {
 tasks.withType<Test>().configureEach {
     // En GitHub se ve el motivo exacto de una prueba que falla.
     testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; events("failed") }
+    // En GitHub (o con -Dtestlog) se anota cada prueba al empezar: si una se queda pegada, el registro dice cuál.
+    if (System.getenv("CI") != null || System.getProperty("testlog") != null) testLogging { events("started", "failed", "skipped") }
+    // Una prueba pegada no debe gastarse todo el tiempo del trabajo: a los 45 minutos falla con su informe.
+    timeout.set(Duration.ofMinutes(45))
     systemProperty("vitrina.noUpdates", "true")
     // Las pruebas de pantalla dibujan con Skia (memoria fuera del heap) y se acumula de una clase a otra: con todas en
     // una sola JVM, el sistema la mataba por memoria (código 137). Un heap acotado y una JVM nueva cada tanto lo evitan.

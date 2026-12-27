@@ -52,9 +52,12 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       - name: Pruebas
-        run: ./gradlew :core:jvmTest :composeApp:desktopTest --no-daemon
+        run: |
+          # Si una prueba se queda pegada, a los 40 minutos se anota en qué estaba cada hilo (para saber dónde).
+          ( sleep 2400; for p in $(pgrep -f GradleWorkerMain); do echo "::group::Hilos de las pruebas ($p)"; jstack "$p" || true; echo "::endgroup::"; done ) &
+          ./gradlew :core:jvmTest :composeApp:desktopTest --no-daemon
       - name: Guardar el informe si una prueba falla
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
           name: informe-pruebas
