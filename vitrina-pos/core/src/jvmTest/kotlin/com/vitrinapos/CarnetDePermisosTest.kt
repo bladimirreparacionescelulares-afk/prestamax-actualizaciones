@@ -272,8 +272,10 @@ class CarnetDePermisosTest {
         val log = Op.LogAuthorization("cola-1", AuthAction.WHOLESALE.name, "Venta", method = StaffCards.CARD, at = com.vitrinapos.data.Time.now())
         assertTrue(OfflineQueue.allowed(log))
         assertFalse(OfflineQueue.allowed(Op.NewStaffCards(listOf(1))), "imprimir un carnet pide internet")
-        caja.currentUser.value = caja.users.value.first { it.name == "Luis Pérez" }
-        caja.logAuthorization(AuthAction.WHOLESALE, "Venta", caja.users.value.first { it.name == "Ana Martínez" }, "Ana Martínez", StaffCards.CARD)
+        // Los usuarios recién llegados de la nube se leen de la base (la lista en pantalla se pone al día un momento después).
+        val people = caja.db.appUserQueries.selectAll().executeAsList()
+        caja.currentUser.value = people.first { it.name == "Luis Pérez" }
+        caja.logAuthorization(AuthAction.WHOLESALE, "Venta", people.first { it.name == "Ana Martínez" }, "Ana Martínez", StaffCards.CARD)
         assertEquals(1, caja.outbox().size)
         red.down = false
         caja.sendOutbox { id, op -> cloud.applyLocalOnce(op, "Luis Pérez", "Caja", opId = id).first to "" }
