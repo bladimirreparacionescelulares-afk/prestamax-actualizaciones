@@ -1405,7 +1405,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val biz = ctx.claims.business
                 s.requireFiscalModule(biz)
                 val repo = s.tenants.repo(biz)
-                if (!repo.settings.value.fiscalCertOnClients) throw ApiError(HttpStatusCode.Forbidden, "El administrador no permite firmar sin internet en los equipos")
+                if (!repo.currentSettings().fiscalCertOnClients) throw ApiError(HttpStatusCode.Forbidden, "El administrador no permite firmar sin internet en los equipos")
                 // La firma legal del negocio: nunca a un celular personal de empleado, y solo con el PIN de quien maneja la facturación.
                 if (ctx.device.memberUserId != null) throw ApiError(HttpStatusCode.Forbidden, "Un celular personal no guarda la firma del negocio")
                 val users = com.vitrinapos.data.Hr.loginUsers(repo.db.appUserQueries.selectAll().executeAsList())
