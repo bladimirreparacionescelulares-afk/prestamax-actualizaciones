@@ -14,4 +14,8 @@ SELECT
   EXISTS (SELECT 1 FROM saleOrder) AS orders,
   EXISTS (SELECT 1 FROM delivery) AS deliveries,
   EXISTS (SELECT 1 FROM product WHERE active = 1 AND (wholesaleMode = 1 OR wholesaleMin > 0)) AS wholesale,
-  EXISTS (SELECT 1 FROM product WHERE active = 1 AND packs != '' AND packs != '[]') AS packs;
+  EXISTS (SELECT 1 FROM product WHERE active = 1 AND packs != '' AND packs != '[]') AS packs,
+  EXISTS (SELECT 1 FROM appointment) OR EXISTS (SELECT 1 FROM clientPackage) OR EXISTS (SELECT 1 FROM booking WHERE kind = 'SPA') AS spa,
+  EXISTS (SELECT 1 FROM washTicket) OR EXISTS (SELECT 1 FROM booking WHERE kind = 'WASH') AS carwash,
+  EXISTS (SELECT 1 FROM productLot) AS pharma,
+  EXISTS (SELECT 1 FROM insuranceAuth) AS insurance;

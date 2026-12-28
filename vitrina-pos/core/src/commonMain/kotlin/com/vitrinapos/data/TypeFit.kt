@@ -39,6 +39,10 @@ object TypeFit {
         if (r.deliveries) add(Feature.DELIVERY)
         if (r.wholesale) add(Feature.WHOLESALE)
         if (r.packs) add(Feature.PACKS)
+        if (r.spa) add(Feature.SPA)
+        if (r.carwash) add(Feature.CARWASH)
+        if (r.pharma) add(Feature.PHARMA)
+        if (r.insurance) add(Feature.INSURANCE)
     }
 
     /** Lo que se apagaría ahora en este negocio ([extras]: los módulos extra del plan; null = sin nube). */
