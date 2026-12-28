@@ -78,7 +78,7 @@ button{font-family:inherit}
 .opt{border:1.5px solid #d9e2de;background:#fff;border-radius:12px;padding:10px 12px;cursor:pointer;text-align:left;font-size:14px;color:#13201C;min-width:120px}
 .opt b{display:block;font-size:15px}.opt small{color:#6B7873;font-size:12px}
 .opt.on{border-color:#0E7C66;background:#E3F4EE}
-.plan{border:1.5px solid #E3E9E6;border-radius:14px;padding:14px;background:#fff;margin-bottom:10px}
+.plan{border:1.5px solid #E3E9E6;border-radius:14px;padding:14px;background:#fff;margin-bottom:10px;display:block;font:inherit;color:inherit;cursor:pointer}
 .plan.on{border-color:#0E7C66;background:#f4fbf8}
 .plan .p{font-weight:800;white-space:nowrap}
 .plan .hd{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}

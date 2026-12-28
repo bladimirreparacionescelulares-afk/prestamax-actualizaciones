@@ -434,4 +434,26 @@ class CuentaTest {
         val home = c.get("/sitio").bodyAsText()
         assertTrue(home.contains("""<a class="mc" href="/cuenta">Mi cuenta</a>""") && home.contains("¿Dónde pago, veo mis recibos o quito un equipo?"))
     }
+
+    /** Cambiar de plan desde Mi cuenta: la misma lógica de la app (PlanChange). En la prueba gratis cambia ya y sin pagar. */
+    @Test
+    fun cambiarDePlanDesdeMiCuenta() = testApplication {
+        val c = api()
+        val creds = signup("cambio@correo.com")
+        val cookie = c.entrar("cambio@correo.com").cookie()!!
+        val view = c.getC("/cuenta/api/negocio/${creds.businessId}/cambio", cookie).body<com.vitrinapos.net.PlanChangeView>()
+        assertTrue(view.plans.isNotEmpty() && view.plans.any { it.current }, "los planes de su tipo, con el suyo")
+        val other = view.plans.first { !it.current && it.monthly > 0 }
+        val r = c.postJson("/cuenta/api/negocio/${creds.businessId}/cambio", com.vitrinapos.net.PlanChangeRequest(other.id, 1), cookie)
+        assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
+        assertTrue(r.body<com.vitrinapos.net.PlanChangeResult>().done)
+        assertEquals(other.id, server.control.subscription(creds.businessId)!!.planId)
+        // Otra cuenta no puede ver ni cambiar el plan de un negocio ajeno.
+        signup("ajeno@correo.com", "Otro Spa")
+        val cookie2 = c.entrar("ajeno@correo.com").cookie()!!
+        assertEquals(HttpStatusCode.NotFound, c.getC("/cuenta/api/negocio/${creds.businessId}/cambio", cookie2).status)
+        assertEquals(HttpStatusCode.NotFound, c.postJson("/cuenta/api/negocio/${creds.businessId}/cambio", com.vitrinapos.net.PlanChangeRequest(view.plans.first { it.current }.id, 1), cookie2).status)
+        // Sin la cabecera de Mi cuenta (otra página que intenta mandar el formulario): no deja.
+        assertEquals(HttpStatusCode.Forbidden, c.postJson("/cuenta/api/negocio/${creds.businessId}/cambio", com.vitrinapos.net.PlanChangeRequest(other.id, 1), cookie, mark = false).status)
+    }
 }

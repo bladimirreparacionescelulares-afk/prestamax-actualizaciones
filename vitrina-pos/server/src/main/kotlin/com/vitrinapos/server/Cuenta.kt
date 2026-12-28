@@ -310,8 +310,24 @@ fun Route.cuentaRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
             val me = call.me()
             call.respond(CuentaIr(s.billing.startCardChange(call.biz(me).id, call.siteOrigin()).url))
         }
-        // Cambiar de plan: por ahora solo se ven los planes de su tipo (ver CuentaDatos.plans).
+        // Cambiar de plan: la misma lógica de la app (PlanChange.kt: subir con descuento, bajar programado, prueba gratis).
         get("/negocio/{negocio}/planes") { val me = call.me(); call.respond(datos.plans(call.biz(me))) }
+        get("/negocio/{negocio}/cambio") { val me = call.me(); call.respond(s.planChanges.view(call.biz(me).id)) }
+        post("/negocio/{negocio}/cambio") {
+            val me = call.me()
+            val b = call.biz(me)
+            if (call.request.header("Content-Length")?.toLongOrNull()?.let { it > 12L * 1024 * 1024 } == true) throw ApiError(HttpStatusCode.PayloadTooLarge, "La foto pesa demasiado (máximo 8 MB)")
+            val r = call.receive<com.vitrinapos.net.PlanChangeRequest>()
+            val image = r.image.takeIf { it.isNotBlank() }?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrElse { throw ApiError(HttpStatusCode.BadRequest, "No se pudo leer la foto") } }
+            if (r.method == "transferencia" && image == null) throw ApiError(HttpStatusCode.BadRequest, "Sube la foto del comprobante")
+            call.respond(s.planChanges.change(b.id, r.plan, r.months, r.method, call.siteOrigin(), r.reference.take(60), image))
+        }
+        post("/negocio/{negocio}/cambio/cancelar") {
+            val me = call.me()
+            val b = call.biz(me)
+            s.planChanges.cancelScheduled(b.id)
+            call.respond(s.planChanges.view(b.id))
+        }
         get("/negocio/{negocio}/pagos") { val me = call.me(); call.respond(CuentaPagos(s.control.paymentsOf(call.biz(me).id, 200))) }
 
         // ---------- Equipos ----------

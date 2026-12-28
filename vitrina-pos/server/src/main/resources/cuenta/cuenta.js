@@ -300,20 +300,97 @@
       });
     },
 
-    // Cambiar de plan: por ahora solo muestra los planes de su tipo. Lo conecta quien integra con PlanChange.kt
-    // (otro compañero hace la lógica: subir, bajar y descontar lo que le quedaba): aquí va el botón de cada plan.
+    // Cambiar de plan (frame D, como en la app): los planes de su tipo, el período, el detalle con el descuento y el pago.
+    // La lógica es la de la app (PlanChange.kt): subir empieza hoy con lo que le quedaba descontado; bajar se programa
+    // para el día que termina lo pagado, sin pagar nada hoy; en la prueba gratis cambia ya.
     cambiar: function () {
-      return api('GET', nb() + '/planes').then(function (p) {
-        V.innerHTML = '<div class="mut" style="margin-bottom:10px">Tienes <b>' + esc(p.currentName || 'sin plan') + '</b>' + (p.until ? ' hasta el ' + day(p.until, true) : '') + '. Estos son los planes para tu tipo de negocio:</div>' +
-          p.plans.map(function (x) {
+      return api('GET', nb() + '/cambio').then(function (v) {
+        var methodName = { tarjeta: 'Tarjeta', paypal: 'PayPal', transferencia: 'Transferencia' };
+        var mine = v.plans.filter(function (p) { return p.current; })[0];
+        var up = v.plans.filter(function (p) { return !p.current && (!mine || p.monthly > mine.monthly); });
+        var sel = { plan: ((up.filter(function (p) { return p.recommended; })[0] || up[0] || mine || v.plans[0] || {}).id), months: 1, method: v.methods[0] || '' };
+        function quote() { return v.quotes.filter(function (q) { return q.plan === sel.plan && q.months === sel.months; })[0]; }
+        function draw() {
+          var q = quote();
+          var pays = q && q.kind === 'subir' && q.toPay > 0;
+          var html = '<div class="mut" style="margin-bottom:10px">Tienes <b>' + esc(v.planName || 'sin plan') + '</b>' + (v.until ? (v.state === 'TRIAL' ? ' (prueba gratis hasta el ' : ' pagado hasta el ') + day(v.until, true) + (v.state === 'TRIAL' ? ')' : '') : '') + '.</div>';
+          if (v.scheduledPlan) html += '<div class="al g">🔁 Cambia a <b>' + esc(v.scheduledPlanName) + '</b> el ' + day(v.scheduledFrom, true) + '. <a href="#" id="cancelar-cambio">Cancelar</a></div>';
+          if (v.blocked) { V.innerHTML = html + '<div class="al r">' + esc(v.blocked) + ' <a href="#ayuda">Ayuda</a></div>'; return bindCancel(); }
+          html += v.plans.map(function (x) {
             var lim = [x.maxDevices ? plural(x.maxDevices, 'equipo', 'equipos') : 'Sin límite de equipos', x.maxUsers ? plural(x.maxUsers, 'usuario', 'usuarios') : 'Sin límite de usuarios',
               x.maxBranches > 1 ? x.maxBranches + ' sucursales' : x.maxBranches === 0 ? 'Sucursales sin límite' : ''].filter(Boolean).join(' · ');
-            return '<div class="plan' + (x.mine ? ' on' : '') + '"><div class="hd"><div><b>' + esc(x.name) + '</b> ' + (x.mine ? '<span class="chip g">El tuyo</span>' : x.recommended ? '<span class="chip">Recomendado</span>' : '') +
+            return '<button type="button" class="plan' + (x.id === sel.plan ? ' on' : '') + '" data-plan="' + esc(x.id) + '" style="width:100%;text-align:left"><div class="hd"><div><b>' + esc(x.name) + '</b> ' +
+              (x.current ? '<span class="chip">El tuyo</span>' : x.recommended ? '<span class="chip g">Recomendado</span>' : '') +
               '<div class="mut">' + esc(lim) + '</div></div><div class="p">' + (x.monthly ? money(x.monthly) + '/mes' : '') + '</div></div>' +
-              (x.description ? '<div class="mut mt">' + esc(x.description) + '</div>' : '') +
-              (x.modules.length ? '<div class="mut">' + esc(x.modules.join(' · ')) + '</div>' : '') + '</div>';
-          }).join('') +
-          '<div class="al g mt">🔁 <b>Muy pronto podrás cambiarlo aquí.</b> Mientras tanto, escríbenos en <a href="#ayuda">Ayuda</a> y te lo cambiamos.</div>';
+              (x.description ? '<div class="mut mt">' + esc(x.description) + '</div>' : '') + '</button>';
+          }).join('');
+          var periods = [1, 3, 12].filter(function (m) { return v.quotes.some(function (k) { return k.plan === sel.plan && k.months === m; }); });
+          html += '<div class="card mt"><div class="k">Por cuánto tiempo</div><div class="opts">' + periods.map(function (m) {
+            return '<button type="button" class="opt' + (m === sel.months ? ' on' : '') + '" data-m="' + m + '"><b>' + (m === 12 ? '1 año · 2 gratis' : months(m)) + '</b></button>';
+          }).join('') + '</div>';
+          if (!q) html += '<div class="al mt">Ese plan no está disponible para tu negocio. Escríbenos en <a href="#ayuda">Ayuda</a>.</div>';
+          else if (q.kind === 'mismo') html += '<div class="mut mt">Es tu plan de ahora: para pagarlo o renovarlo ve a <a href="#plan">Plan y pagar</a>.</div>';
+          else {
+            html += '<div class="dv mt"><span>' + esc(q.planName) + ' · ' + months(q.months) + '</span><b>' + money(q.price) + '</b></div>';
+            if (q.credit > 0) html += '<div class="dv"><span>Lo que te quedaba del ' + esc(q.fromPlanName) + ' (' + plural(q.creditDays, 'día', 'días') + ')</span><b style="color:#0E7C66">−' + money(q.credit) + '</b></div>';
+            if (q.kind === 'bajar') html += '<div class="dv"><span><b>Empieza el ' + day(q.from, true) + ', sin pagar nada hoy</b></span><b>' + money(0) + '</b></div>';
+            else if (q.kind === 'prueba') html += '<div class="dv"><span><b>En la prueba gratis cambia ya, sin pagar</b></span><b>' + money(0) + '</b></div>';
+            else html += '<div class="dv"><span><b>A pagar</b>' + (q.until ? ' · queda pagado hasta el ' + day(q.until, true) : '') + (q.extraDays ? ' (con ' + plural(q.extraDays, 'día', 'días') + ' de más)' : '') + '</span><b>' + money(q.toPay) + '</b></div>';
+            (q.warnings || []).forEach(function (w) { html += '<div class="al mt">⚠️ ' + esc(w) + '</div>'; });
+            if (pays) {
+              if (!v.methods.length) html += '<div class="al mt">Ahora mismo no se puede pagar desde aquí. Escríbenos en <a href="#ayuda">Ayuda</a>.</div>';
+              else {
+                html += '<div class="k mt">¿Cómo pagas?</div><div class="opts">' + v.methods.map(function (m) {
+                  return '<button type="button" class="opt' + (m === sel.method ? ' on' : '') + '" data-p="' + m + '"><b>' + methodName[m] + '</b><small>' +
+                    (m === 'tarjeta' ? 'Crédito o débito' : m === 'paypal' ? (q.usd ? usd(q.usd) : 'En dólares') : 'Subes la foto del comprobante') + '</small></button>';
+                }).join('') + '</div>';
+                if (sel.method === 'transferencia') html += '<div class="mut mt" style="white-space:pre-line">' + esc(v.accounts) + '</div>' +
+                  '<label class="fl"><span>Número de referencia (si lo tiene)</span><input id="ref" maxlength="60"></label>' +
+                  '<label class="fl"><span>Foto del comprobante</span><input id="foto" type="file" accept="image/*"></label>';
+              }
+            }
+            if (!pays || v.methods.length) html += '<div class="err" id="e-cambio" hidden></div><button class="bt mt" type="button" id="cambiar-plan" style="width:100%">' +
+              (q.kind === 'bajar' ? 'Programar el cambio' : !pays ? 'Cambiar ahora' : sel.method === 'transferencia' ? 'Enviar el comprobante y cambiar' : 'Pagar y cambiar') + '</button>' +
+              (pays ? '<div class="mut mt">Tarjeta o PayPal: cambia al momento. Transferencia: cuando aprobemos el comprobante.</div>' : '');
+          }
+          V.innerHTML = html + '</div>';
+          V.querySelectorAll('[data-plan]').forEach(function (b) { b.onclick = function () { sel.plan = b.getAttribute('data-plan'); if (!quote()) sel.months = 1; draw(); }; });
+          V.querySelectorAll('[data-m]').forEach(function (b) { b.onclick = function () { sel.months = Number(b.getAttribute('data-m')); draw(); }; });
+          V.querySelectorAll('[data-p]').forEach(function (b) { b.onclick = function () { sel.method = b.getAttribute('data-p'); draw(); }; });
+          var go = $('cambiar-plan');
+          if (go) go.onclick = function () {
+            var box = $('e-cambio'); box.hidden = true;
+            var body = { plan: sel.plan, months: sel.months, method: pays ? sel.method : '' };
+            function done(r) {
+              if (r.url) { location.href = r.url; return; }
+              toast(r.message || 'Listo');
+              location.hash = r.payment ? '#pagos' : '#resumen';
+            }
+            if (pays && sel.method === 'transferencia') {
+              var f = $('foto').files[0];
+              if (!f) { box.textContent = 'Sube la foto del comprobante'; box.hidden = false; return; }
+              return hold(go, 'Enviando…', function () {
+                return photo(f).then(function (b64) { body.reference = $('ref').value.trim(); body.image = b64; return api('POST', nb() + '/cambio', body); }).then(done).catch(function (e) { fail(e, box); });
+              });
+            }
+            var msg = q.kind === 'bajar' ? 'El ' + day(q.from, true) + ' cambias al plan ' + esc(q.planName) + ', sin pagar nada hoy. Lo puedes cancelar antes de esa fecha.'
+              : !pays ? 'Cambias al plan ' + esc(q.planName) + ' desde hoy, sin pagar nada.' : null;
+            (msg ? ask('¿Cambiar al plan ' + esc(q.planName) + '?', msg, 'Sí, cambiar') : Promise.resolve(true)).then(function (y) {
+              if (y) hold(go, pays ? 'Abriendo el pago…' : 'Cambiando…', function () { return api('POST', nb() + '/cambio', body).then(done).catch(function (e) { fail(e, box); }); });
+            });
+          };
+          bindCancel();
+        }
+        function bindCancel() {
+          var c = $('cancelar-cambio');
+          if (c) c.onclick = function (ev) {
+            ev.preventDefault();
+            ask('¿Cancelar el cambio programado?', 'Sigues con el plan ' + esc(v.planName) + '.', 'Cancelar el cambio', true).then(function (y) {
+              if (y) hold(null, '', function () { return api('POST', nb() + '/cambio/cancelar', {}).then(function (nv) { v = nv; draw(); toast('Cambio cancelado'); }).catch(function (e) { fail(e); }); });
+            });
+          };
+        }
+        draw();
       });
     },
 
