@@ -170,7 +170,8 @@ class CitasWhatsAppNubeTest {
         calls.clear()
         val made: WaStatus = c.postJson("/v1/whatsapp/plantillas/crear", "{}", s.token, s.user).body()
         val creates = calls.filter { it[0] == "POST" && it[1]!!.endsWith("/message_templates") }.map { Json.parseToJsonElement(it[2]!!).jsonObject }
-        assertEquals(WhatsAppAuto.Tpl.entries.size, creates.size)
+        // Solo las que le aplican (la regla única): un spa no recibe en su Meta las de cuotas, recibo, resumen ni "Equipo listo".
+        assertEquals(setOf("vitrina_recordatorio_cita", "vitrina_cita_agendada"), creates.map { it["name"]!!.jsonPrimitive.content }.toSet())
         val cita = creates.single { it["name"]!!.jsonPrimitive.content == "vitrina_recordatorio_cita" }
         assertEquals("UTILITY", cita["category"]!!.jsonPrimitive.content); assertEquals("es", cita["language"]!!.jsonPrimitive.content)
         val comps = cita["components"]!!.jsonArray.map { it.jsonObject }

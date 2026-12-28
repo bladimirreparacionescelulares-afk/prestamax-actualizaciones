@@ -32,11 +32,16 @@ class CatalogoListoTest {
         assertEquals(listOf("lavadero"), ids(BusinessType.CARWASH))
         assertEquals(emptyList(), ids(BusinessType.OTHER), "Otro: se escoge a mano")
         assertEquals(emptyList(), ids(null), "sin tipo elegido: se escoge a mano")
-        // Los módulos suman su lista: un colmado con taller, una ferretería con farmacia, Otro con lavadero.
-        assertEquals(listOf("colmado", "taller"), ProductTemplates.forSettings(settings(BusinessType.COLMADO).copy(modTaller = true)).map { it.id })
-        assertEquals(listOf("ferreteria", "farmacia"), ProductTemplates.forSettings(settings(BusinessType.HARDWARE).copy(modPharma = true)).map { it.id })
+        // Los módulos suman su lista: un colmado con el taller comprado como extra, una ferretería con farmacia, Otro con lavadero.
+        // Encendido sin extra (quedó de otro tipo) no la suma: la regla única ve el tipo.
+        val col = settings(BusinessType.COLMADO).copy(modTaller = true)
+        assertEquals(listOf("colmado", "taller"), ProductTemplates.forSettings(col, com.vitrinapos.data.FeatureCtx(col, extras = listOf(com.vitrinapos.data.PlanModules.WORKSHOP))).map { it.id })
+        assertEquals(listOf("colmado"), ProductTemplates.forSettings(col).map { it.id })
+        val hw = settings(BusinessType.HARDWARE).copy(modPharma = true)
+        assertEquals(listOf("ferreteria", "farmacia"), ProductTemplates.forSettings(hw, com.vitrinapos.data.FeatureCtx(hw, extras = listOf(com.vitrinapos.data.PlanModules.PHARMA))).map { it.id })
         assertEquals(listOf("lavadero"), ProductTemplates.forSettings(settings(BusinessType.OTHER).copy(modCarwash = true)).map { it.id })
-        assertEquals(listOf("colmado", "belleza"), ProductTemplates.forSettings(settings(BusinessType.COLMADO).copy(modSpa = true)).map { it.id })
+        val spa = settings(BusinessType.COLMADO).copy(modSpa = true)
+        assertEquals(listOf("colmado", "belleza"), ProductTemplates.forSettings(spa, com.vitrinapos.data.FeatureCtx(spa, extras = listOf(com.vitrinapos.data.PlanModules.SPA))).map { it.id })
         // Por qué sale cada una.
         assertEquals(listOf("Tu tipo de negocio", "Tienes el taller"), ProductTemplates.forSettings(settings(BusinessType.PHONES)).map { it.why })
         // Todas las listas del mapa existen en el registro, con título, figura y color; ninguna dice "ejemplo".
