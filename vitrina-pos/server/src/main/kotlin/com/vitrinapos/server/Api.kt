@@ -651,6 +651,9 @@ private fun VitrinaServer.memberAutoUser(call: ApplicationCall, ctx: DeviceCtx, 
     return u
 }
 
+/** Falta la sesión del usuario en la nube (venció): la app la renueva con el PIN o lo vuelve a pedir (lleva la palabra "PIN"). */
+internal const val NEED_PIN = "Entra con tu PIN para continuar"
+
 /** Quien puede administrar el negocio: el dueño con su correo o un usuario con permiso de Usuarios. */
 private fun VitrinaServer.manager(call: ApplicationCall): Long {
     val c = call.bearer()?.let { Secure.verify(config.tokenSecret, it) } ?: throw ApiError(HttpStatusCode.Unauthorized, "Entra de nuevo")
@@ -660,6 +663,8 @@ private fun VitrinaServer.manager(call: ApplicationCall): Long {
     val users = com.vitrinapos.data.Hr.loginUsers(repo.db.appUserQueries.selectAll().executeAsList())
     val u = user(call, ctx, repo)
     if (users.isEmpty() || (u != null && (Rules.can(u, Permission.USERS) || Rules.can(u, Permission.NETWORK)))) return ctx.claims.business
+    // Sin la sesión del usuario (venció y el equipo no la renovó) no se sabe quién es: se pide el PIN, no "solo el administrador".
+    if (u == null) throw ApiError(HttpStatusCode.Unauthorized, NEED_PIN)
     throw ApiError(HttpStatusCode.Forbidden, "Solo el administrador maneja los equipos")
 }
 
@@ -671,7 +676,8 @@ private fun VitrinaServer.fiscalManager(call: ApplicationCall): Pair<Long, Strin
         val repo = tenants.repo(ctx.claims.business)
         val users = com.vitrinapos.data.Hr.loginUsers(repo.db.appUserQueries.selectAll().executeAsList())
         val u = user(call, ctx, repo)
-        if (users.isNotEmpty() && (u == null || !Rules.can(u, Permission.FISCAL)))
+        if (users.isNotEmpty() && u == null) throw ApiError(HttpStatusCode.Unauthorized, NEED_PIN)
+        if (users.isNotEmpty() && !Rules.can(u!!, Permission.FISCAL))
             throw ApiError(HttpStatusCode.Forbidden, "Solo quien maneja la facturación electrónica puede hacer esto")
         ctx.claims.business to (u?.name ?: "Dueño")
     }
@@ -695,7 +701,8 @@ private fun VitrinaServer.settingsManager(call: ApplicationCall): Pair<Long, Str
     val repo = tenants.repo(ctx.claims.business)
     val users = com.vitrinapos.data.Hr.loginUsers(repo.db.appUserQueries.selectAll().executeAsList())
     val u = user(call, ctx, repo)
-    if (users.isNotEmpty() && (u == null || !Rules.can(u, Permission.SETTINGS)))
+    if (users.isNotEmpty() && u == null) throw ApiError(HttpStatusCode.Unauthorized, NEED_PIN)
+    if (users.isNotEmpty() && !Rules.can(u!!, Permission.SETTINGS))
         throw ApiError(HttpStatusCode.Forbidden, "Solo quien maneja la configuración puede conectar cobros")
     return ctx.claims.business to (u?.name ?: "Dueño")
 }
@@ -1101,7 +1108,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val kiosk = r.op is Op.KioskPunch
                 if (kiosk && (ctx.device.memberUserId != null || !com.vitrinapos.data.Ponchador.isStation(repo.currentSettings(), ctx.device.id)))
                     throw ApiError(HttpStatusCode.Forbidden, "Este equipo no está encendido como ponchador")
-                if (user == null && active.isNotEmpty() && !kiosk) throw ApiError(HttpStatusCode.Unauthorized, "Entra con tu PIN para continuar")
+                if (user == null && active.isNotEmpty() && !kiosk) throw ApiError(HttpStatusCode.Unauthorized, NEED_PIN)
                 Rules.moduleFor(r.op)?.let { m -> if (m !in ent.modules) throw ApiError(HttpStatusCode.Forbidden, "Tu plan no incluye el módulo de ${Billing.MODULE_NAMES[m] ?: m}") }
                 // Encender en Configuración un módulo que el plan no trae no tiene efecto (esa parte del pedido se ignora).
                 val op = r.op.let { o ->

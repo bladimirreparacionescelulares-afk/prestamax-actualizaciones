@@ -375,6 +375,10 @@ class CloudClient(
                 deviceToken = null
                 return send(method, path, body, auth, timeoutMs, retry = false, watch = watch, holder = holder, asUser = asUser)
             }
+            // La sesión del usuario venció (la nube pide el PIN): se renueva con el PIN recordado y se intenta una vez más.
+            // Antes, ver los equipos o Mi plan decía "Solo el administrador maneja los equipos" aunque fuera el administrador.
+            if (e.code == 401 && auth && retry && asUser == null && e.message?.contains("PIN") == true && renewUser())
+                return send(method, path, body, auth, timeoutMs, retry = false, watch = watch, holder = holder)
             throw e
         }
     }

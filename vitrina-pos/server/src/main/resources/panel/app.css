@@ -227,7 +227,7 @@ button.lk { background: none; border: 0; padding: 0; color: var(--g); font-weigh
 .sheet .btn2 + .btn2 { margin-top: 8px; }
 
 /* errores y copias */
-.stack { font: 12px/1.45 ui-monospace, Menlo, monospace; background: #0a1110; color: #d5e2dd; border-radius: 12px; padding: 12px 14px; white-space: pre; overflow: auto; max-height: 420px; margin-top: 10px; }
+.stack { font: 12px/1.45 ui-monospace, Menlo, monospace; background: #0a1110; color: #d5e2dd; border-radius: 12px; padding: 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; max-height: 420px; margin-top: 10px; }
 .code { font: 12px/1.3 ui-monospace, Menlo, monospace; color: var(--mu); }
 .bar { height: 6px; border-radius: 99px; background: var(--ms); overflow: hidden; margin-top: 4px; }
 .bar span { display: block; height: 100%; background: var(--g); border-radius: 99px; }

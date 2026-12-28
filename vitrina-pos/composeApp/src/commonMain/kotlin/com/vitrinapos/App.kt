@@ -104,13 +104,35 @@ import com.vitrinapos.ui.components.touchVerticalScroll
 
 private data class NavItem(val screen: Screen, val label: String, val icon: ImageVector)
 
-private val bottomItems = listOf(
-    NavItem(Screen.Home, "Inicio", Icons.Rounded.Home),
-    NavItem(Screen.Catalog, "Catálogo", Icons.Rounded.GridView),
-    NavItem(Screen.Pos, "Vender", Icons.Rounded.ShoppingCart),
-    NavItem(Screen.Taller, "Taller", Icons.Rounded.Build),
-    NavItem(Screen.More, "Más", Icons.Rounded.MoreHoriz),
-)
+/**
+ * La barra de abajo del celular y la tableta: siempre 5, con "Vender" justo al centro (maqueta maq-cuenta, B). A la izquierda
+ * Inicio y Catálogo; a la derecha el cuarto lugar y Más. El cuarto lugar, en orden: "Por cobrar" (el celular que cobra los
+ * pedidos), "Taller" (si el negocio lo tiene) y si no, "Ventas". Si a un usuario le falta permiso para alguno, entra el
+ * siguiente que sí pueda ver (Clientes, Reportes…) para que Vender no se corra. Lo que no cabe sigue en Más.
+ */
+private fun bottomNav(charges: Boolean, taller: Boolean, allowed: (Screen) -> Boolean): List<NavItem> {
+    val sell = NavItem(Screen.Pos, "Vender", Icons.Rounded.ShoppingCart)
+    val more = NavItem(Screen.More, "Más", Icons.Rounded.MoreHoriz)
+    val left = listOf(NavItem(Screen.Home, "Inicio", Icons.Rounded.Home), NavItem(Screen.Catalog, "Catálogo", Icons.Rounded.GridView))
+    val fourth = listOfNotNull(
+        NavItem(Screen.OrdersToCharge, "Por cobrar", Icons.Rounded.ReceiptLong).takeIf { charges },
+        NavItem(Screen.Taller, "Taller", Icons.Rounded.Build).takeIf { taller },
+        NavItem(Screen.SalesHistory, "Ventas", Icons.AutoMirrored.Rounded.ReceiptLong),
+    )
+    // Los que entran si a un usuario le falta permiso para uno de arriba.
+    val spare = listOf(NavItem(Screen.Clients, "Clientes", Icons.Rounded.People), NavItem(Screen.Reports, "Reportes", Icons.Rounded.BarChart))
+    if (!allowed(sell.screen)) return (left + fourth + spare + more).filter { allowed(it.screen) }.distinctBy { it.screen }.take(5)
+    val pool = (left + fourth + spare).filter { allowed(it.screen) }.distinctBy { it.screen }.toMutableList()
+    fun take(prefer: List<NavItem>): NavItem? = (prefer.firstOrNull { it in pool } ?: pool.firstOrNull())?.also { pool.remove(it) }
+    val l1 = take(left.take(1)); val l2 = take(left.drop(1))
+    val r1 = take(fourth)
+    val r2 = if (allowed(more.screen)) more else take(emptyList())
+    return listOfNotNull(l1, l2, sell, r1, r2)
+}
+
+/** Lo que sale abajo (pantalla y nombre), para las pruebas. */
+internal fun bottomNavLabels(charges: Boolean, taller: Boolean, allowed: (Screen) -> Boolean = { true }): List<String> =
+    bottomNav(charges, taller, allowed).map { it.label }
 
 private val sideItems = listOf(
     NavItem(Screen.Home, "Inicio", Icons.Rounded.Home),
@@ -675,10 +697,7 @@ private fun BottomBar(app: AppState) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val mods = app.settings // se vuelve a dibujar al cambiar los módulos
-            // Vender y cobrar en caja: en el celular que cobra, "Por cobrar" a la vista (después de Vender).
-            val items = if (!app.chargesOrders(mods)) bottomItems
-                else bottomItems.flatMap { if (it.screen == Screen.Pos) listOf(it, NavItem(Screen.OrdersToCharge, "Por cobrar", Icons.Rounded.ReceiptLong)) else listOf(it) }
-            items.filter { (mods.modTaller || it.screen != Screen.Taller) && app.allows(it.screen) }.forEach { item ->
+            bottomNav(app.chargesOrders(mods), mods.modTaller, app::allows).forEach { item ->
                 val selected = app.tab == item.screen && app.stack.isEmpty()
                 val isSell = item.screen == Screen.Pos
                 Column(
@@ -729,11 +748,16 @@ private fun SideBar(app: AppState) {
         Column(Modifier.fillMaxHeight()) {
         Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).then(Modifier.testTag("menu-lateral")).padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(Modifier.padding(8.dp, 8.dp, 8.dp, 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(s.businessName, 38.dp, square = true)
+                // Con logo (maqueta maq-cuenta, A1): el logo en su cuadro blanco y el nombre del negocio como lo principal.
+                val logo = com.vitrinapos.ui.components.rememberBusinessLogo()
+                if (logo != null) com.vitrinapos.ui.components.BusinessLogoTile(logo, 46.dp, outlined = true) else Avatar(s.businessName, 38.dp, square = true)
                 Spacer(Modifier.width(10.dp))
                 Column {
-                    Text("Vitrina POS", style = MaterialTheme.typography.titleMedium)
-                    Text(s.businessName, style = MaterialTheme.typography.bodySmall, color = ex.muted, maxLines = 1)
+                    if (logo != null) Text(s.businessName, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    else {
+                        Text("Vitrina POS", style = MaterialTheme.typography.titleMedium)
+                        Text(s.businessName, style = MaterialTheme.typography.bodySmall, color = ex.muted, maxLines = 1)
+                    }
                     app.graph.cloud?.let { c ->
                         val st by c.status.collectAsState()
                         val online = st.state == com.vitrinapos.net.LinkState.ONLINE

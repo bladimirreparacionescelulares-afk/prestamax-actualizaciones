@@ -232,12 +232,16 @@ fun ModuleSideBar(app: AppState, ws: Workspace, phone: Boolean = false) {
     val closed = app.closedWorkspace(s) == ws
     Column(Modifier.width(232.dp).fillMaxHeight().background(ws.dark).padding(horizontal = 12.dp, vertical = 14.dp)) {
         Row(Modifier.padding(start = 6.dp, end = 6.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(ws.accent.copy(alpha = 0.85f), ws.accent))),
+            // Con logo (maqueta maq-cuenta, A1): el logo en su cuadro blanco, el nombre del negocio arriba y el módulo debajo.
+            val logo = com.vitrinapos.ui.components.rememberBusinessLogo()
+            if (logo != null) com.vitrinapos.ui.components.BusinessLogoTile(logo, 46.dp)
+            else Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(ws.accent.copy(alpha = 0.85f), ws.accent))),
                 contentAlignment = Alignment.Center) { Icon(ws.icon, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
             Spacer(Modifier.width(10.dp))
             Column {
-                Text(ws.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text(s.businessName, color = Color.White.copy(alpha = 0.65f), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (logo != null) s.businessName else ws.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                    maxLines = if (logo != null) 2 else 1, overflow = TextOverflow.Ellipsis)
+                Text(if (logo != null) ws.title else s.businessName, color = Color.White.copy(alpha = 0.65f), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.1f)))

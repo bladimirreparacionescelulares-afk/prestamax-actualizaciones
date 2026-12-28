@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.BakeryDining
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CardGiftcard
@@ -149,6 +150,13 @@ fun MoreScreen() {
     val users by app.repo.users.collectAsState()
     val hasBatch = rememberHasBatchRecipes()
     val envOn = app.extraShown(com.vitrinapos.data.ExtraModule.ENVASES)
+    // Todo lo que se lee "en vivo" va aquí arriba, siempre en el mismo orden: dentro de la lista, una lectura que solo pasa a
+    // veces (con "Cobrar en caja", con Fiados…) corría las demás y Compose devolvía una por otra. Así se caía "Más" en
+    // Windows (ClassCastException: Fiados$Conf no es una lista).
+    val openOrders by app.repo.openOrders.collectAsState()
+    app.repo.fiadoConf.collectAsState().value // la lista se vuelve a armar al encender o apagar Fiados de equipos
+    val branches by app.repo.branches.collectAsState()
+    val me by app.repo.currentUser.collectAsState()
     val items = buildList {
         add(MoreItem(Icons.Rounded.Description, "Cotizaciones", "${quotes.count { it.status != QuoteStatus.SOLD }} pendientes", Screen.Quotes))
         add(MoreItem(Icons.Rounded.People, "Clientes", "${clients.count { it.archived == 0L }} registrados", Screen.Clients))
@@ -169,10 +177,11 @@ fun MoreScreen() {
         if (app.pharmaOn(s)) add(MoreItem(Icons.Rounded.PlaylistAdd, "Pedido sugerido", "Lo que hace falta pedir al proveedor", Screen.Reorder))
         if (app.insuranceOn(s)) add(MoreItem(Icons.Rounded.HealthAndSafety, "Seguros por cobrar", "Lo que te deben las ARS, reclamaciones y glosas", Screen.Insurance))
         if (s.modSpa) add(MoreItem(Icons.Rounded.Spa, "Masajes", "Agenda, paquetes, membresías y terapeutas", Screen.SpaHome))
-        if (app.chargesOrders(s)) add(MoreItem(Icons.Rounded.ReceiptLong, "Por cobrar", "${app.repo.openOrders.collectAsState().value.count { it.branchId == app.repo.branchId }} pedidos esperando en la caja", Screen.OrdersToCharge))
+        // El celular que cobra los pedidos lleva "Por cobrar" en la barra de abajo en lugar de "Taller": el taller queda aquí.
+        if (app.chargesOrders(s) && s.modTaller && app.allows(Screen.Taller)) add(MoreItem(Icons.Rounded.Build, "Taller", "Órdenes de reparación", Screen.Taller))
+        if (app.chargesOrders(s)) add(MoreItem(Icons.Rounded.ReceiptLong, "Por cobrar", "${openOrders.count { it.branchId == app.repo.branchId }} pedidos esperando en la caja", Screen.OrdersToCharge))
         if (app.deliversOrders(s)) add(MoreItem(Icons.Rounded.Inventory2, "Por entregar", "Pedidos pagados para despachar", Screen.OrdersToDeliver))
-        // Fiados de equipos (88): con el módulo encendido o si ya hay fiados.
-        app.repo.fiadoConf.collectAsState().value
+        // Fiados de equipos (88): con el módulo encendido o si ya hay fiados (su configuración se lee arriba).
         if (app.fiadosShown()) add(MoreItem(Icons.Rounded.PhoneAndroid, "Fiados de equipos", "Celulares en cuotas: cobrar, recordar y contratos", Screen.Fiados))
         add(MoreItem(Icons.Rounded.AccountBalanceWallet, "Cuentas por cobrar", "Ventas a crédito, deudas y préstamos", Screen.Receivables))
         add(MoreItem(Icons.Rounded.ReceiptLong, "Cuentas por pagar", "Compras a crédito, facturas de suplidores y gastos fijos", Screen.Payables))
@@ -191,12 +200,12 @@ fun MoreScreen() {
         if (app.graph.cloud != null && (s.modCarwash || s.modSpa || com.vitrinapos.data.Shop.config(s).on)) add(MoreItem(Icons.Rounded.CreditCard, "Cobros en línea",
             com.vitrinapos.data.Payments.parseAccounts(s.payAccounts).joinToString(" · ") { com.vitrinapos.data.Payments.providerName(it.provider) }
                 .ifBlank { if (s.payPractice) "Práctica encendida" else "Depósitos con tarjeta" }, if (app.allows(Screen.PayOnline)) Screen.PayOnline else Screen.PaymentsReceived))
-        val branchList = app.repo.branches.collectAsState().value.filter { it.active == 1L }
+        val branchList = branches.filter { it.active == 1L }
         add(MoreItem(Icons.Rounded.Store, "Sucursales", if (branchList.size > 1) "${branchList.size} sucursales · aquí: ${app.repo.thisBranch?.name ?: "Principal"}" else "Locales del negocio", Screen.Branches))
         add(MoreItem(Icons.Rounded.Groups, "Recursos Humanos", if (app.planHas(com.vitrinapos.data.PlanModules.HR)) "Empleados, asistencia, permisos, nómina y préstamos" else "Empleados y asistencia", Screen.Employees))
-        if (app.repo.currentUser.collectAsState().value != null && app.planHas(com.vitrinapos.data.PlanModules.HR)) add(MoreItem(Icons.Rounded.BeachAccess, "Mis vacaciones y permisos", "Pide días libres y mira los que te quedan", Screen.MyLeave))
+        if (me != null && app.planHas(com.vitrinapos.data.PlanModules.HR)) add(MoreItem(Icons.Rounded.BeachAccess, "Mis vacaciones y permisos", "Pide días libres y mira los que te quedan", Screen.MyLeave))
         // Carnet de permisos (87): Mi carnet, para quien autoriza con carnet.
-        app.repo.currentUser.collectAsState().value?.let { me -> app.repo.users.collectAsState().value.firstOrNull { it.id == me.id } }
+        me?.let { m -> users.firstOrNull { it.id == m.id } }
             ?.takeIf { s.staffCardOn && com.vitrinapos.data.StaffCards.allowed(it) }
             ?.let { add(MoreItem(Icons.Rounded.Badge, "Mi carnet", "Para autorizar en la caja: muéstralo al lector o a la cámara", Screen.MiCarnet)) }
         if (s.staffCardOn) add(MoreItem(Icons.Rounded.Badge, "Autorizaciones", "Quién autorizó qué, a quién y cómo", Screen.Authorizations))
@@ -354,7 +363,7 @@ fun SettingsScreen(section: String? = null) {
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Logo", fontWeight = FontWeight.SemiBold)
-                        Text("Sale en las cotizaciones en PDF", fontSize = 12.sp, color = AppTheme.extra.muted)
+                        Text("Sale arriba en el menú y en las cotizaciones en PDF", fontSize = 12.sp, color = AppTheme.extra.muted)
                         Row {
                             TextButton(onClick = { logoPicker.pickFromGallery() }, contentPadding = PaddingValues(horizontal = 0.dp)) {
                                 Icon(Icons.Rounded.PhotoLibrary, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Elegir imagen")

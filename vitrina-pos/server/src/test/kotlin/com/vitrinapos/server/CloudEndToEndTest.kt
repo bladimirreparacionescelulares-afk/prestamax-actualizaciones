@@ -487,9 +487,12 @@ class CloudEndToEndTest {
 
         // Un vendedor no puede subir el certificado; una contraseña equivocada tampoco pasa.
         val sellerId = a.saveUser(null, "Pedro", "5555", com.vitrinapos.data.Roles.SELLER, true)
+        // El vendedor es quien está trabajando en el equipo (la sesión en la nube es de quien está adentro).
+        a.currentUser.value = a.db.appUserQueries.selectById(sellerId).executeAsOne()
         assertTrue(ca.loginUser(sellerId, "5555"))
         val denied = runCatching { ca.uploadCertificate(p12, certPw) }.exceptionOrNull()
         assertTrue(denied is HttpStatusException && denied.code == 403, "$denied")
+        a.currentUser.value = admin
         assertTrue(ca.loginUser(admin.id, "1234"))
         val badPw = runCatching { ca.uploadCertificate(p12, "otra") }.exceptionOrNull()
         assertTrue(badPw is HttpStatusException && badPw.code in 400..499, "$badPw")
