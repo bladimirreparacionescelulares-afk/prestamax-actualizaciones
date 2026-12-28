@@ -13,6 +13,14 @@ sealed class Op {
     @Serializable @SerialName("settings")
     data class SaveSettings(val values: Map<String, String>) : Op()
 
+    /**
+     * Regla única de qué ve cada tipo de negocio: apaga [feature] (un [Feature], p. ej. "TALLER") en un negocio de tipo [type] que
+     * lo tenía encendido sin datos ni extra comprado ([extras]: los del plan; null = sin nube). Una sola vez y solo quien guarda
+     * los datos (la nube o el equipo principal): ningún equipo la manda ni la pone en la cola (ver [TypeFit]).
+     */
+    @Serializable @SerialName("typeFit")
+    data class FitModulesToType(val feature: String, val type: String, val extras: List<String>? = null) : Op()
+
     @Serializable @SerialName("category")
     data class SaveCategory(val id: Long?, val name: String, val color: Long) : Op()
 

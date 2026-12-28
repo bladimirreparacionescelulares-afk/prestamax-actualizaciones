@@ -96,14 +96,44 @@ object WhatsAppAuto {
         /** Las de Masajes (salen en la pantalla de WhatsApp automático solo con el módulo de masajes). */
         val spa: Boolean get() = this == APPT_REMINDER || this == APPT_BOOKED
 
+        /** El módulo de cada plantilla: cuotas, recibo y resumen son de Fiados de equipos; "Equipo listo", del taller; las citas, de masajes. */
+        val feature: Feature get() = when (this) {
+            REMINDER, LATE, RECEIPT, DAILY -> Feature.FIADOS
+            REPAIR_READY -> Feature.TALLER
+            APPT_REMINDER, APPT_BOOKED -> Feature.SPA
+        }
+
         companion object {
             fun of(key: String): Tpl? = entries.firstOrNull { it.key == key }
             fun byMeta(name: String): Tpl? = entries.firstOrNull { it.metaName == name }
         }
     }
 
-    /** ¿Se muestra esta plantilla? Las de Masajes, solo con el módulo encendido. */
-    fun shown(t: Tpl, modSpa: Boolean): Boolean = !t.spa || modSpa
+    /**
+     * ¿Le aplica esta plantilla al negocio? Cada una con su módulo, con la regla única ([BusinessFeatures.shown]): las de cuotas,
+     * recibo y resumen con Fiados de equipos; "Equipo listo" con el taller; las de citas con masajes. Un spa no ve (ni se le
+     * crean en Meta) las de fiados ni la del taller. La usan la pantalla de la app, el estado y "Crear las plantillas" de la nube.
+     */
+    fun applies(t: Tpl, ctx: FeatureCtx): Boolean = BusinessFeatures.shown(ctx, t.feature)
+
+    /** Las plantillas que le aplican (vacío = al negocio no le sirve WhatsApp automático: la fila no sale en Configuración). */
+    fun applying(ctx: FeatureCtx): List<Tpl> = Tpl.entries.filter { applies(it, ctx) }
+
+    /**
+     * "Acepta recibir avisos por WhatsApp": lo que recibe el cliente, según lo que le aplica al negocio (null = ninguna
+     * plantilla le aplica: la casilla no sale).
+     */
+    fun optInText(ctx: FeatureCtx): String? {
+        val parts = buildList {
+            if (BusinessFeatures.shown(ctx, Feature.SPA)) add("Recordatorios de sus citas")
+            if (BusinessFeatures.shown(ctx, Feature.TALLER)) add("Aviso cuando su equipo esté listo")
+            if (BusinessFeatures.shown(ctx, Feature.FIADOS)) add("Recordatorios de cuotas y recibos")
+        }
+        if (parts.isEmpty()) return null
+        val first = parts.first()
+        val rest = parts.drop(1).map { it.replaceFirstChar(Char::lowercase) }
+        return (listOf(first) + rest).let { l -> if (l.size == 1) l[0] else l.dropLast(1).joinToString(", ") + " y " + l.last() }
+    }
 
     /** Una plantilla: si se usa (el interruptor) y cómo está en Meta. */
     @Serializable

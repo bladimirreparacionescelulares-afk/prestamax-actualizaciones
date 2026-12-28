@@ -1,0 +1,17 @@
+-- Regla única de qué ve cada tipo de negocio (BusinessFeatures): de qué ya tiene datos el negocio. Lo que tiene datos no
+-- se esconde ni se apaga solo (un spa con fiados viejos los sigue viendo). Solo "si hay" (EXISTS): no cuenta filas.
+usedSummary:
+SELECT
+  EXISTS (SELECT 1 FROM repairOrder) AS repairs,
+  EXISTS (SELECT 1 FROM product WHERE active = 1 AND serialized = 1) AS serials,
+  EXISTS (SELECT 1 FROM product WHERE active = 1 AND variantGroup != '') AS variants,
+  EXISTS (SELECT 1 FROM fiado) AS fiados,
+  EXISTS (SELECT 1 FROM quote) AS quotes,
+  EXISTS (SELECT 1 FROM envaseType) AS envases,
+  EXISTS (SELECT 1 FROM promo WHERE status != 'BORRADA') AS promos,
+  EXISTS (SELECT 1 FROM recipe) AS recipes,
+  EXISTS (SELECT 1 FROM area WHERE active = 1) AS areas,
+  EXISTS (SELECT 1 FROM saleOrder) AS orders,
+  EXISTS (SELECT 1 FROM delivery) AS deliveries,
+  EXISTS (SELECT 1 FROM product WHERE active = 1 AND (wholesaleMode = 1 OR wholesaleMin > 0)) AS wholesale,
+  EXISTS (SELECT 1 FROM product WHERE active = 1 AND packs != '' AND packs != '[]') AS packs;

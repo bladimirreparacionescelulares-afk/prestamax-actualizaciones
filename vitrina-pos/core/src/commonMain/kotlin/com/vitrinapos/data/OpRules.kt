@@ -16,6 +16,8 @@ object OpRules {
             else if (op.values.isNotEmpty() && op.values.keys.all { it in AppSettings.YEAR_END_KEYS }) listOf(Permission.SETTINGS, Permission.REPORTS)
             else listOf(Permission.SETTINGS)
         is Op.SaveInsurer -> listOf(Permission.SETTINGS)
+        // Ajustar los módulos al tipo de negocio (TypeFit): la aplica solo quien guarda los datos; ningún equipo la manda.
+        is Op.FitModulesToType -> listOf(Permission.SETTINGS)
         is Op.SaveLot -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
         is Op.RemoveLot -> listOf(Permission.ADJUST_STOCK)
         is Op.SetInsuranceRx -> listOf(Permission.SELL, Permission.REPORTS)
@@ -190,7 +192,9 @@ object OpRules {
         // Mejoras (90): los mensajes que mandan los clientes por WhatsApp los anota la nube al recibirlos.
         op is Op.SaveClientMsg ||
         // Masajes (93): lo que respondió el cliente al recordatorio por WhatsApp lo anota la nube (un equipo solo quita el aviso).
-        (op is Op.SetAppointmentWa && op.kind != Op.SetAppointmentWa.CLEAR)
+        (op is Op.SetAppointmentWa && op.kind != Op.SetAppointmentWa.CLEAR) ||
+        // Ajustar los módulos al tipo de negocio lo hace solo quien guarda los datos (la nube o el principal; ver TypeFit).
+        op is Op.FitModulesToType
 
     fun can(user: AppUser, p: Permission) = p in Permissions.effective(user.role, user.permissions)
 

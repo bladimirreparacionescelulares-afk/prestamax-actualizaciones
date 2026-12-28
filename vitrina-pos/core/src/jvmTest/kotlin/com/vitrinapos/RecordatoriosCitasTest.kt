@@ -108,7 +108,12 @@ class RecordatoriosCitasTest {
         assertEquals("Cita agendada", b.title); assertTrue(b.buttons.isEmpty())
         assertEquals(b.example.size, Regex("\\{\\{\\d}}").findAll(b.body).count())
         assertTrue(t.spa && b.spa && !WhatsAppAuto.Tpl.REMINDER.spa)
-        assertFalse(WhatsAppAuto.shown(t, modSpa = false)); assertTrue(WhatsAppAuto.shown(t, modSpa = true)); assertTrue(WhatsAppAuto.shown(WhatsAppAuto.Tpl.RECEIPT, false))
+        // Cada plantilla con su módulo (la regla única): las de citas con masajes; el recibo, con Fiados de equipos.
+        val spa = com.vitrinapos.data.BusinessType.SPA.apply(com.vitrinapos.data.AppSettings())
+        assertFalse(WhatsAppAuto.applies(t, com.vitrinapos.data.FeatureCtx(spa.copy(modSpa = false)))); assertTrue(WhatsAppAuto.applies(t, com.vitrinapos.data.FeatureCtx(spa)))
+        val phones = com.vitrinapos.data.BusinessType.PHONES.apply(com.vitrinapos.data.AppSettings())
+        assertTrue(WhatsAppAuto.applies(WhatsAppAuto.Tpl.RECEIPT, com.vitrinapos.data.FeatureCtx(phones, fiadosOn = true)))
+        assertFalse(WhatsAppAuto.applies(WhatsAppAuto.Tpl.RECEIPT, com.vitrinapos.data.FeatureCtx(spa, fiadosOn = true)), "un spa no tiene fiados")
         // Lo que va en cada {{n}}: "Hola Laura 👋 … mañana viernes 11 de diciembre, 9:00 a. m. · Relajante 60 min con Ana · Cómo llegar".
         val r = repo("rc-plantillas")
         val id = r.saveAppointment(Op.SaveAppointment(null, null, "Laura Méndez", "809-555-0142", null, "Relajante 60 min", null, "Ana", "Cabina 2", at(1, 9), 60))

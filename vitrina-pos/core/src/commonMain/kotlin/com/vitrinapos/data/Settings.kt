@@ -1770,29 +1770,42 @@ internal data class OperationSettings(
 )
 
 /**
- * Tipos de negocio y los módulos que traen encendidos. [weighs]: vende productos por peso (colmado, supermercado,
- * ferretería, otro); en los demás la báscula no se ofrece en la app salvo que ya la usen (ver [scaleShown]).
+ * Tipos de negocio. Lo que trae cada uno (encendido, para encender o que no ve nunca) está en una sola tabla:
+ * [BusinessFeatures] (la que aprobó el dueño); estas banderas la leen. [weighs]: vende productos por peso (colmado,
+ * supermercado, ferretería, otro); en los demás la báscula no se ofrece en la app salvo que ya la usen (ver [scaleShown]).
  */
-enum class BusinessType(val title: String, val detail: String, val taller: Boolean, val imei: Boolean, val variants: Boolean, val quotes: Boolean, val labels: Boolean, val spa: Boolean = false, val carwash: Boolean = false, val insurance: Boolean = false, val pharma: Boolean = insurance, val weighs: Boolean = false,
-    /** Pedidos a domicilio (77): de entrada en el colmado y el supermercado. */
-    val delivery: Boolean = false,
-    /** Envases retornables, promociones y recetas: lo que traen encendido (ver [ExtraModules] y la tabla de la guía 1.1). */
-    val envases: Boolean = false, val promos: Boolean = false, val recipes: Boolean = false,
-    /** Puntos para clientes encendidos al crear el negocio (solo un negocio nuevo: ver [applyNew]). */
-    val loyalty: Boolean = false) {
-    PHONES("Celulares y accesorios", "Con taller de reparación", true, true, true, true, true),
-    REPAIR("Taller de reparación", "Equipos, órdenes y garantía", true, true, false, true, true),
-    COLMADO("Colmado o minimarket", "Venta rápida del día a día", false, false, false, false, true, weighs = true, delivery = true, envases = true, promos = true),
-    SUPER("Supermercado", "Muchos productos y varias cajas", false, false, false, false, true, weighs = true, delivery = true, envases = true, promos = true, recipes = true, loyalty = true),
-    HARDWARE("Ferretería", "Cotizaciones y unidades", false, false, true, true, true, weighs = true, promos = true),
-    CLOTHES("Ropa y calzado", "Tallas y colores", false, false, true, false, true),
-    PHARMACY("Farmacia", "Seguros (ARS), lotes y controlados", false, false, false, false, true, insurance = true),
-    SPA("Centro de masajes o spa", "Sesiones, terapeutas y cabinas", false, false, false, false, false, spa = true),
-    CARWASH("Lavadero de vehículos", "Turnos, bahías y reservas", false, false, false, false, false, carwash = true),
-    OTHER("Otro", "Tú eliges los módulos", false, false, false, true, true, weighs = true);
+enum class BusinessType(val title: String, val detail: String) {
+    PHONES("Celulares y accesorios", "Con taller de reparación"),
+    REPAIR("Taller de reparación", "Equipos, órdenes y garantía"),
+    COLMADO("Colmado o minimarket", "Venta rápida del día a día"),
+    SUPER("Supermercado", "Muchos productos y varias cajas"),
+    HARDWARE("Ferretería", "Cotizaciones y unidades"),
+    CLOTHES("Ropa y calzado", "Tallas y colores"),
+    PHARMACY("Farmacia", "Seguros (ARS), lotes y controlados"),
+    SPA("Centro de masajes o spa", "Sesiones, terapeutas y cabinas"),
+    CARWASH("Lavadero de vehículos", "Turnos, bahías y reservas"),
+    OTHER("Otro", "Tú eliges los módulos");
 
-    fun apply(s: AppSettings) = s.copy(businessType = name, modTaller = taller, modImei = imei, modVariants = variants, modQuotes = quotes, modLabels = labels, modSpa = spa, modCarwash = carwash, modInsurance = insurance, modPharma = pharma, modDelivery = delivery,
-        modEnvases = envases, modPromos = promos, modRecipes = recipes, extraModsSet = true)
+    val taller: Boolean get() = BusinessFeatures.typeOn(this, Feature.TALLER)
+    val imei: Boolean get() = BusinessFeatures.typeOn(this, Feature.IMEI)
+    val variants: Boolean get() = BusinessFeatures.typeOn(this, Feature.VARIANTS)
+    val quotes: Boolean get() = BusinessFeatures.typeOn(this, Feature.QUOTES)
+    val labels: Boolean get() = BusinessFeatures.typeOn(this, Feature.LABELS)
+    val spa: Boolean get() = BusinessFeatures.typeOn(this, Feature.SPA)
+    val carwash: Boolean get() = BusinessFeatures.typeOn(this, Feature.CARWASH)
+    val insurance: Boolean get() = BusinessFeatures.typeOn(this, Feature.INSURANCE)
+    val pharma: Boolean get() = BusinessFeatures.typeOn(this, Feature.PHARMA)
+    val weighs: Boolean get() = BusinessFeatures.typeOn(this, Feature.SCALE)
+    /** Pedidos a domicilio (77): de entrada en el colmado y el supermercado. */
+    val delivery: Boolean get() = BusinessFeatures.typeOn(this, Feature.DELIVERY)
+    /** Envases retornables, promociones y recetas: lo que traen encendido (ver [ExtraModules]). */
+    val envases: Boolean get() = BusinessFeatures.typeOn(this, Feature.ENVASES)
+    val promos: Boolean get() = BusinessFeatures.typeOn(this, Feature.PROMOS)
+    val recipes: Boolean get() = BusinessFeatures.typeOn(this, Feature.RECIPES)
+    /** Puntos para clientes encendidos al crear el negocio (solo un negocio nuevo: ver [applyNew]). */
+    val loyalty: Boolean get() = BusinessFeatures.typeOn(this, Feature.LOYALTY)
+
+    fun apply(s: AppSettings) = BusinessFeatures.applyType(this, s)
 
     /**
      * El tipo de un negocio NUEVO (la primera vez que se configura): lo de [apply] y, en el supermercado, los puntos para
@@ -1811,7 +1824,7 @@ enum class BusinessType(val title: String, val detail: String, val taller: Boole
          * tienen productos por peso o una báscula configurada. Lo que se usa nunca se esconde.
          */
         fun scaleShown(s: AppSettings, weighedProducts: Boolean): Boolean =
-            (of(s.businessType)?.weighs ?: true) || weighedProducts || s.liveScaleOn || s.scaleOn || s.scaleIp.isNotBlank()
+            BusinessFeatures.offered(FeatureCtx(s, used = if (weighedProducts || s.liveScaleOn || s.scaleOn || s.scaleIp.isNotBlank()) setOf(Feature.SCALE) else emptySet()), Feature.SCALE)
     }
 }
 

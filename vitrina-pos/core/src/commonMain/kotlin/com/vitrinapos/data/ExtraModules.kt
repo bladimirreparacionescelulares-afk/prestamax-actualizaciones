@@ -5,20 +5,12 @@ package com.vitrinapos.data
  * pedidos a domicilio, envases retornables, promociones, puntos para clientes y recetas. Recibir mercancía con el escáner
  * y los reportes nuevos no se apagan: están en todos los negocios que compran y venden.
  */
-enum class ExtraModule { DELIVERY, ENVASES, PROMOS, LOYALTY, RECIPES }
+enum class ExtraModule(val feature: Feature) { DELIVERY(Feature.DELIVERY), ENVASES(Feature.ENVASES), PROMOS(Feature.PROMOS), LOYALTY(Feature.LOYALTY), RECIPES(Feature.RECIPES) }
 
 /**
- * Qué trae cada tipo de negocio, qué se puede encender y qué se ve (la tabla de la guía 1.1):
- *
- * | Módulo              | Colmado | Súper | Ferretería | Los demás                          |
- * |---------------------|---------|-------|------------|------------------------------------|
- * | Pedidos a domicilio | sí      | sí    | apagado    | apagado (farmacia, lavadero y masajes no) |
- * | Envases retornables | sí      | sí    | no aplica  | Otro: apagado; los demás: no aplica |
- * | Promociones         | sí (3)  | sí (6)| sí (3)     | apagado                            |
- * | Puntos              | apagado | sí*   | apagado    | apagado                            |
- * | Recetas             | apagado | sí    | no aplica  | apagado                            |
- *
- * (3): los 3 tipos sencillos a la vista y los otros en "Más tipos". *: solo en un supermercado nuevo ([BusinessType.applyNew]).
+ * Qué trae cada tipo de negocio, qué se puede encender y qué se ve: sale de la regla única ([BusinessFeatures], la tabla
+ * aprobada). Por ejemplo, las recetas solo en colmado (para encender), supermercado (encendidas) y Otro; las promociones en
+ * todos menos masajes y lavadero; los puntos en todos.
  *
  * Lo que se usa nunca se esconde: con envases creados, promociones o recetas, se ven aunque el módulo esté apagado
  * (y la fila sale en Módulos aunque el tipo no lo traiga).
@@ -46,25 +38,10 @@ object ExtraModules {
     }
 
     /** Si el tipo de negocio lo trae encendido (al crear el negocio o al elegir el tipo). */
-    fun typeHas(t: BusinessType, m: ExtraModule): Boolean = when (m) {
-        ExtraModule.DELIVERY -> t.delivery
-        ExtraModule.ENVASES -> t.envases
-        ExtraModule.PROMOS -> t.promos
-        ExtraModule.LOYALTY -> t.loyalty
-        ExtraModule.RECIPES -> t.recipes
-    }
+    fun typeHas(t: BusinessType, m: ExtraModule): Boolean = BusinessFeatures.typeOn(t, m.feature)
 
-    /**
-     * Si al tipo de negocio le aplica (si no, la fila no sale en Módulos salvo que ya se use). Sin tipo, todo.
-     * Envases: colmado, súper y Otro. Recetas: todos menos la ferretería. Pedidos a domicilio: todos menos farmacia,
-     * lavadero y masajes (que trabajan en su propio módulo).
-     */
-    fun applies(t: BusinessType?, m: ExtraModule): Boolean = when (m) {
-        ExtraModule.ENVASES -> t == null || t == BusinessType.COLMADO || t == BusinessType.SUPER || t == BusinessType.OTHER
-        ExtraModule.RECIPES -> t != BusinessType.HARDWARE
-        ExtraModule.DELIVERY -> t != BusinessType.PHARMACY && t != BusinessType.CARWASH && t != BusinessType.SPA
-        ExtraModule.PROMOS, ExtraModule.LOYALTY -> true
-    }
+    /** Si al tipo de negocio le aplica (si no, la fila no sale en Módulos salvo que ya se use). Sin tipo, todo. */
+    fun applies(t: BusinessType?, m: ExtraModule): Boolean = BusinessFeatures.typeOffers(t, m.feature)
 
     /** Si está encendido en Configuración → Módulos (los puntos, en su propia pantalla). */
     fun isOn(s: AppSettings, m: ExtraModule): Boolean = when (m) {
@@ -75,12 +52,16 @@ object ExtraModules {
         ExtraModule.RECIPES -> s.modRecipes
     }
 
-    /** Si se ven sus botones y menús: encendido, o ya se usa ([used]: hay envases, promociones o recetas). */
-    fun shown(s: AppSettings, m: ExtraModule, used: Boolean = false): Boolean = isOn(s, m) || used
+    /**
+     * Si se ven sus botones y menús ([BusinessFeatures.shown]): le corresponde al tipo y está encendido, o ya se usa ([used]:
+     * hay envases, promociones o recetas). Un interruptor que quedó encendido de otro tipo no lo saca.
+     */
+    fun shown(s: AppSettings, m: ExtraModule, used: Boolean = false): Boolean =
+        BusinessFeatures.shown(FeatureCtx(s, used = if (used) setOf(m.feature) else emptySet()), m.feature)
 
-    /** Si la fila sale en Configuración → Módulos: le aplica al tipo, está encendido o ya se usa. */
+    /** Si la fila sale en Configuración → Módulos: le aplica al tipo o ya se usa ([BusinessFeatures.offered]). */
     fun rowShown(s: AppSettings, m: ExtraModule, used: Boolean = false): Boolean =
-        applies(BusinessType.of(s.businessType), m) || isOn(s, m) || used
+        BusinessFeatures.offered(FeatureCtx(s, used = if (used) setOf(m.feature) else emptySet()), m.feature)
 
     /** Los 6 tipos de promoción a la vista: en el supermercado y sin tipo elegido. En los demás, 3 y "Más tipos". */
     fun allPromoKinds(s: AppSettings): Boolean {

@@ -1176,6 +1176,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             db.settingQueries.upsert(k, keep)
                         }; JsonNull
                     }
+                    is Op.FitModulesToType -> { TypeFit.apply(this@Repository, op); JsonNull }
                     is Op.SaveCategory -> JsonPrimitive(saveCategoryLocal(op))
                     is Op.DeleteCategory -> { deleteCategoryLocal(op); JsonNull }
                     is Op.SaveProduct -> JsonPrimitive(saveProductLocal(op, now))
@@ -3601,6 +3602,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     fun waConfNow(): WhatsAppAuto.Public = WhatsAppAuto.parse(db.settingQueries.selectAll().executeAsList().firstOrNull { it.key == WhatsAppAuto.SETTING }?.content)
 
+    /** Regla única de qué ve cada tipo de negocio: de qué ya tiene datos (lo que tiene datos no se esconde; ver [TypeFit]). */
+    val usedFeatures: StateFlow<Set<Feature>> = if (!keepLists) MutableStateFlow(TypeFit.used(this)) else
+        db.usedQueries.usedSummary().asFlow().mapToOne(io).map(TypeFit::of).distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, TypeFit.used(this))
+
     /** Fiados de equipos (88): cambia con cada fiado, cobro o comprobante (las pantallas se vuelven a leer). */
     val fiadosVersion: StateFlow<Long> = db.fiadoQueries.version().asFlow().mapToOne(io).stateIn(scope, SharingStarted.Eagerly, db.fiadoQueries.version().executeAsOne())
 
@@ -4666,6 +4671,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.SaveSpaBlock -> "Bloqueó horas en la agenda" to join(op.therapist.trim(), "${Time.dateTime(op.startAt)} a ${Time.time(op.endAt)}", op.reason.trim())
             is Op.RemoveSpaBlock -> db.spaBlockQueries.byId(op.id).executeAsOneOrNull()?.let { "Quitó horas bloqueadas" to join(it.therapist, Time.dateTime(it.startAt)) }
             is Op.ForgiveNoShows -> SpaNoShows.describe(this, op)
+            is Op.FitModulesToType -> TypeFit.describe(this, op)
             is Op.SaveSpaNote -> SpaNotes.describe(this, op)
             is Op.SaveAppointment -> (if (op.id == null) "Agendó una cita" else "Cambió una cita") to "${op.clientName.trim()} · ${op.service} · ${Time.dateTime(op.startAt)}"
             is Op.SetAppointmentStatus -> db.agendaQueries.byId(op.id).executeAsOneOrNull()?.let { "Cita: ${AppointmentStatus.label(op.status)}" to "${it.clientName} · ${it.service}" }

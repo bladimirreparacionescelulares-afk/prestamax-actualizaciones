@@ -3,44 +3,34 @@ package com.vitrinapos.data
 /**
  * Las filas de Configuración → Módulos, con la clave del módulo en el plan ([PlanModules]).
  */
-enum class ModuleRow(val planKey: String) {
-    TALLER(PlanModules.WORKSHOP),
-    SPA(PlanModules.SPA),
-    CARWASH(PlanModules.CARWASH),
-    PHARMA(PlanModules.PHARMA),
-    INSURANCE(PlanModules.INSURANCE),
-    IMEI(PlanModules.IMEI),
-    VARIANTS(PlanModules.VARIANTS),
-    QUOTES(PlanModules.QUOTES),
-    LABELS(PlanModules.LABELS),
+enum class ModuleRow(val planKey: String, val feature: Feature) {
+    TALLER(PlanModules.WORKSHOP, Feature.TALLER),
+    SPA(PlanModules.SPA, Feature.SPA),
+    CARWASH(PlanModules.CARWASH, Feature.CARWASH),
+    PHARMA(PlanModules.PHARMA, Feature.PHARMA),
+    INSURANCE(PlanModules.INSURANCE, Feature.INSURANCE),
+    IMEI(PlanModules.IMEI, Feature.IMEI),
+    VARIANTS(PlanModules.VARIANTS, Feature.VARIANTS),
+    QUOTES(PlanModules.QUOTES, Feature.QUOTES),
+    LABELS(PlanModules.LABELS, Feature.LABELS),
 }
 
 /**
  * Qué módulos ve el dueño en Configuración → Módulos (1.90): solo lo de su negocio. Un colmado no ve el taller, el
  * lavadero, los masajes, la farmacia, los seguros, el IMEI, las variantes ni las cotizaciones.
  *
- * Una fila sale si:
- *  - el tipo de negocio la trae;
- *  - está encendida (lo que se usa nunca se esconde);
+ * Una fila sale si se le ofrece ([BusinessFeatures.offered], la regla única):
+ *  - el tipo de negocio la trae o la puede encender (la tabla aprobada; sin tipo elegido, todas);
  *  - se la activaron desde el panel como módulo extra ([extras]: lo que la nube suma al plan del negocio);
- *  - el tipo es Otro o no se ha elegido (entonces salen todas, el dueño escoge).
+ *  - ya tiene datos de eso ([used]: un spa con órdenes de taller viejas la ve y la puede apagar).
+ * Un interruptor que quedó encendido de otro tipo (cambió de tipo, configuración vieja) ya no la saca.
  *
  * Los módulos que trae el plan general (Esencial, Negocio, Pro) no cuentan: esos planes traen cotizaciones, variantes,
  * taller, IMEI y báscula para cualquier tipo de negocio, y con ellos el colmado volvería a ver lo de una tienda de celulares.
  */
 object ModuleVisibility {
-    /** Si el tipo de negocio trae ese módulo. */
-    fun typeHas(type: BusinessType, m: ModuleRow): Boolean = when (m) {
-        ModuleRow.TALLER -> type.taller
-        ModuleRow.SPA -> type.spa
-        ModuleRow.CARWASH -> type.carwash
-        ModuleRow.PHARMA -> type.pharma
-        ModuleRow.INSURANCE -> type.insurance
-        ModuleRow.IMEI -> type.imei
-        ModuleRow.VARIANTS -> type.variants
-        ModuleRow.QUOTES -> type.quotes
-        ModuleRow.LABELS -> type.labels
-    }
+    /** Si el tipo de negocio trae ese módulo encendido. */
+    fun typeHas(type: BusinessType, m: ModuleRow): Boolean = BusinessFeatures.typeOn(type, m.feature)
 
     /** Si está encendido en Configuración → Módulos. */
     fun isOn(s: AppSettings, m: ModuleRow): Boolean = when (m) {
@@ -56,11 +46,8 @@ object ModuleVisibility {
     }
 
     /** Si la fila sale en Configuración → Módulos. [extras]: los módulos extra que puso el panel (null = sin nube). */
-    fun shown(s: AppSettings, m: ModuleRow, extras: Collection<String>? = null): Boolean {
-        val type = BusinessType.of(s.businessType)
-        if (type == null || type == BusinessType.OTHER) return true
-        return typeHas(type, m) || isOn(s, m) || (extras != null && m.planKey in extras)
-    }
+    fun shown(s: AppSettings, m: ModuleRow, extras: Collection<String>? = null, used: Set<Feature> = emptySet()): Boolean =
+        BusinessFeatures.offered(FeatureCtx(s, extras = extras, used = used), m.feature)
 
     /**
      * La báscula (Configuración → Báscula de esta caja y Etiquetas de báscula, la tarjeta Báscula de Inventario): en los

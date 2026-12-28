@@ -37,15 +37,18 @@ class ModulosYCategoriasTest {
         assertEquals(setOf(ModuleRow.LABELS), shown(colmado, emptyList()))
         // ...pero lo que el panel activó como extra sí sale, aunque no sea de su tipo.
         assertEquals(setOf(ModuleRow.LABELS, ModuleRow.TALLER, ModuleRow.PHARMA), shown(colmado, listOf(PlanModules.WORKSHOP, PlanModules.PHARMA)))
-        // Lo que está encendido nunca se esconde (un colmado que ya usaba cotizaciones las sigue viendo para apagarlas).
-        assertEquals(setOf(ModuleRow.LABELS, ModuleRow.QUOTES), shown(colmado.copy(modQuotes = true)))
+        // Lo que tiene datos nunca se esconde (un colmado que ya tiene cotizaciones las sigue viendo para apagarlas); encendido
+        // sin datos (lo dejó otro tipo) ya no sale: la regla única ve el tipo, no el interruptor.
+        assertEquals(setOf(ModuleRow.LABELS, ModuleRow.QUOTES), ModuleRow.entries.filter { ModuleVisibility.shown(colmado.copy(modQuotes = true), it, null, setOf(com.vitrinapos.data.Feature.QUOTES)) }.toSet())
+        assertEquals(setOf(ModuleRow.LABELS), shown(colmado.copy(modQuotes = true)))
     }
 
     @Test
     fun cadaTipoConLoSuyoYOtroConTodo() {
         assertEquals(setOf(ModuleRow.TALLER, ModuleRow.IMEI, ModuleRow.VARIANTS, ModuleRow.QUOTES, ModuleRow.LABELS), shown(settings(BusinessType.PHONES)))
         assertEquals(setOf(ModuleRow.VARIANTS, ModuleRow.QUOTES, ModuleRow.LABELS), shown(settings(BusinessType.HARDWARE)))
-        assertEquals(setOf(ModuleRow.PHARMA, ModuleRow.INSURANCE, ModuleRow.LABELS), shown(settings(BusinessType.PHARMACY)))
+        // La farmacia puede encender las cotizaciones (la tabla aprobada: "◯").
+        assertEquals(setOf(ModuleRow.PHARMA, ModuleRow.INSURANCE, ModuleRow.LABELS, ModuleRow.QUOTES), shown(settings(BusinessType.PHARMACY)))
         assertEquals(setOf(ModuleRow.CARWASH), shown(settings(BusinessType.CARWASH)))
         // Otro o sin elegir: el dueño escoge, salen todos (aunque estén apagados).
         assertEquals(ModuleRow.entries.toSet(), shown(settings(BusinessType.OTHER).copy(modQuotes = false, modLabels = false)))

@@ -184,13 +184,13 @@ object Fiados {
     fun conf(values: Map<String, String>): Conf = Conf(values[MOD_KEY] == "true", parse(values[CFG_KEY].orEmpty()))
 
     /**
-     * Si la fila sale en Configuración → Módulos: en las tiendas de celulares, los talleres, "Otro" y sin tipo elegido; si está
-     * encendido o ya hay fiados (lo que se usa nunca se esconde); o si el panel lo activó como módulo extra.
+     * Si la fila sale en Configuración → Módulos ([BusinessFeatures.offered]): en las tiendas de celulares, los talleres, "Otro"
+     * y sin tipo elegido; si ya hay fiados (lo que se usa nunca se esconde, y así se puede apagar en cualquier tipo); o si el
+     * panel lo activó como módulo extra. Encendido de otro tipo (un celulares que pasó a spa) sin fiados ya no la saca.
      */
-    fun rowShown(businessType: String, on: Boolean, used: Boolean, extras: Collection<String>? = null): Boolean {
-        val t = BusinessType.of(businessType)
-        return t == null || t == BusinessType.OTHER || t == BusinessType.PHONES || t == BusinessType.REPAIR || on || used || (extras != null && PlanModules.FIADOS in extras)
-    }
+    fun rowShown(businessType: String, on: Boolean, used: Boolean, extras: Collection<String>? = null): Boolean =
+        BusinessFeatures.offered(FeatureCtx(AppSettings().copy(businessType = businessType), fiadosOn = on, extras = extras,
+            used = if (used) setOf(Feature.FIADOS) else emptySet()), Feature.FIADOS)
     fun parse(text: String): Config = if (text.isBlank()) Config() else runCatching { json.decodeFromString(Config.serializer(), text) }.getOrDefault(Config()).let(::clean)
     fun encode(c: Config): String = json.encodeToString(Config.serializer(), clean(c))
 

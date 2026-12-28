@@ -74,7 +74,7 @@ class ModulosPorTipoTest {
         assertFalse(ExtraModules.rowShown(hw, ExtraModule.RECIPES), "ni recetas")
         assertTrue(ExtraModules.rowShown(hw, ExtraModule.ENVASES, used = true), "salvo que ya tenga envases")
         assertTrue(ExtraModules.rowShown(hw, ExtraModule.RECIPES, used = true))
-        assertTrue(ExtraModules.rowShown(hw.copy(modRecipes = true), ExtraModule.RECIPES), "o que esté encendido (para poder apagarlo)")
+        assertFalse(ExtraModules.rowShown(hw.copy(modRecipes = true), ExtraModule.RECIPES), "encendido sin recetas (lo dejó otro tipo) ya no sale: se apaga solo una vez")
         assertTrue(ExtraModules.rowShown(hw, ExtraModule.DELIVERY)); assertTrue(ExtraModules.rowShown(hw, ExtraModule.PROMOS)); assertTrue(ExtraModules.rowShown(hw, ExtraModule.LOYALTY))
         assertFalse(ExtraModules.shown(hw, ExtraModule.ENVASES))
         assertTrue(ExtraModules.shown(hw, ExtraModule.ENVASES, used = true))
