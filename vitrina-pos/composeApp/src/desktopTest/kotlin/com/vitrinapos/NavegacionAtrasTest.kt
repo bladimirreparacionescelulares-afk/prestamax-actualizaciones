@@ -73,6 +73,11 @@ class NavegacionAtrasTest {
     }
 
     private fun ComposeUiTest.settle() { repeat(6) { mainClock.advanceTimeBy(100); waitForIdle() } }
+    /** A la vista una sola vez: al cambiar de pantalla, la de antes se desvanece un momento (en una máquina lenta, más). */
+    private fun ComposeUiTest.shownOnce(text: String) {
+        esperar("$text a la vista una vez") { onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
+        onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+    }
 
     /** Lo que se pone al día en otro hilo (la lista de productos, la búsqueda): se espera de verdad hasta que se cumpla. */
     private fun ComposeUiTest.waitFor(what: String, cond: () -> Boolean) {
@@ -201,11 +206,11 @@ class NavegacionAtrasTest {
         val app = start(sample("nav-chips")) { it.selectTab(Screen.Catalog) }
         onNodeWithTag("catalogo-categorias").performScrollToIndex(17); settle()
         onNodeWithText("Categoría 14", useUnmergedTree = true).performClick(); settle()
-        onNodeWithText("Categoría 14", useUnmergedTree = true).assertIsDisplayed()
+        shownOnce("Categoría 14")
         notShown("Todos")
         onNodeWithText("Producto 14", useUnmergedTree = true).performClick(); settle()
         app.backKey(); settle()
-        onNodeWithText("Categoría 14", useUnmergedTree = true).assertIsDisplayed()
+        shownOnce("Categoría 14")
         notShown("Todos")
         onNodeWithText("Producto 29", useUnmergedTree = true).assertExists()
         onNodeWithText("Producto 13", useUnmergedTree = true).assertDoesNotExist()
@@ -213,11 +218,11 @@ class NavegacionAtrasTest {
         app.selectTab(Screen.Pos); settle()
         onNodeWithTag("vender-categorias").performScrollToIndex(15); settle()
         onNodeWithText("Categoría 15", useUnmergedTree = true).performClick(); settle()
-        onNodeWithText("Categoría 15", useUnmergedTree = true).assertIsDisplayed()
+        shownOnce("Categoría 15")
         notShown("Todos")
         app.open(Screen.ProductForm(app.product("Producto 15").id)); settle()
         app.backKey(); settle()
-        onNodeWithText("Categoría 15", useUnmergedTree = true).assertIsDisplayed()
+        shownOnce("Categoría 15")
         onNodeWithText("Producto 30", useUnmergedTree = true).assertExists()
         onNodeWithText("Producto 01", useUnmergedTree = true).assertDoesNotExist()
     }

@@ -134,6 +134,8 @@ class VentaRapidaColmadoTest {
         settle()
         onNodeWithTag("categoria-crear").performClick()
         settle()
+        // Se guarda aparte (en otro hilo): en una máquina lenta tarda un poco; se espera con reloj de verdad.
+        esperar("se creó la categoría") { app.repo.categories.value.any { it.name == "Pan y repostería" } }
         val pan = app.repo.categories.value.firstOrNull { it.name == "Pan y repostería" }
         assertNotNull(pan, "se creó la categoría")
         onNodeWithTag("ventana-categoria").assertDoesNotExist()
