@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import com.vitrinapos.ui.components.touchVerticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -94,7 +94,7 @@ internal fun RemoveDeviceDialog(devices: List<LoginDevice>?, busyId: String?, er
         onDismissRequest = { if (busyId == null) onDismiss() },
         title = { Text("¿Cuál equipo quitas?") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("El que quites deja de entrar (sus ventas ya están en la nube). Después, este equipo entra solo.", color = AppTheme.extra.muted, fontSize = 14.sp)
                 when {
                     devices == null && error == null -> Row(verticalAlignment = Alignment.CenterVertically) {
