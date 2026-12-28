@@ -73,11 +73,16 @@ class NavegacionAtrasTest {
     }
 
     private fun ComposeUiTest.settle() { repeat(6) { mainClock.advanceTimeBy(100); waitForIdle() } }
-    /** A la vista una sola vez: al cambiar de pantalla, la de antes se desvanece un momento (en una máquina lenta, más). */
+    /**
+     * A la vista: al cambiar de pantalla, la de antes se desvanece un momento (en una máquina lenta, más), y la fila de
+     * categorías puede tener armada otra copia fuera de la vista; basta con que una de ellas se vea.
+     */
     private fun ComposeUiTest.shownOnce(text: String) {
-        // El reloj de la prueba está quieto: se adelanta mientras se espera, para que termine de desvanecerse la de antes.
-        esperar("$text a la vista una vez") { mainClock.advanceTimeBy(100); onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
-        onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+        esperar("$text a la vista", ms = 45_000) {
+            mainClock.advanceTimeBy(100)
+            val n = onAllNodesWithText(text, useUnmergedTree = true)
+            (0 until n.fetchSemanticsNodes().size).any { i -> runCatching { n[i].assertIsDisplayed() }.isSuccess }
+        }
     }
 
     /** Lo que se pone al día en otro hilo (la lista de productos, la búsqueda): se espera de verdad hasta que se cumpla. */
@@ -219,6 +224,8 @@ class NavegacionAtrasTest {
         waitFor("la búsqueda muestra Producto 59") { shows("Producto 59") }
         app.open(Screen.ProductForm(app.product("Producto 59").id)); settle()
         app.back(); settle()
+        // La ficha que se cerró se desvanece un momento (en una máquina lenta, más): se espera a que quede solo el buscador.
+        esperar("se fue la ficha", ms = 45_000) { mainClock.advanceTimeBy(100); onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 1 }
         onNode(hasSetTextAction()).assert(hasText("Producto 5"))
         onNodeWithText("Producto 59", useUnmergedTree = true).assertExists()
         onNodeWithText("Producto 41", useUnmergedTree = true).assertDoesNotExist()

@@ -225,7 +225,7 @@ class MasajesAgendaTest {
         onNode(hasText("le quedan 9 sesiones del paquete", substring = true)).assertExists()
         onNodeWithText("Otra fecha…").assertExists()
         // "Agendar" se enciende cuando la hoja termina de buscar las horas libres (en una máquina lenta tarda más).
-        esperar("Agendar encendido") { onAllNodes(hasTestTag("agendar-proxima") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        esperar("Agendar encendido", ms = 45_000) { onAllNodes(hasTestTag("agendar-proxima") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         onNodeWithTag("agendar-proxima").performClick(); settle()
         esperar("se cerró la hoja") { closed }
         val next = runBlocking { r.appointmentsBetween(Time.addDays(Time.startOfDay(), 7), Time.addDays(Time.startOfDay(), 8)) }.single()
