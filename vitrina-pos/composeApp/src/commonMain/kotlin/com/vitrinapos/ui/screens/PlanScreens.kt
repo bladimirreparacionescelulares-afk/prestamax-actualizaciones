@@ -172,7 +172,9 @@ internal fun MyPlanBody(
         }
         AppCard {
             Text("Incluye", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(bottom = 6.dp))
-            plan.modules.map { moduleName(it) }.chunked(2).forEach { pair ->
+            // Solo lo que le corresponde a su tipo de negocio (y lo que compró como extra): a un spa no se le nombra el taller.
+            com.vitrinapos.data.BusinessFeatures.planIncludes(com.vitrinapos.data.BusinessType.of(app.settings.businessType), plan.modules, plan.extras)
+                .map { moduleName(it) }.chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                     pair.forEach { name ->
                         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {

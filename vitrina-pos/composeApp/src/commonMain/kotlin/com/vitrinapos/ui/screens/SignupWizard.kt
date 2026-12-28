@@ -287,7 +287,9 @@ private val FEATURE_ORDER = listOf("ventas", "seguros", "farmacia", "spa", "carw
 fun planIncludes(p: PublicPlan, plans: List<PublicPlan>): Pair<PublicPlan?, List<String>> {
     val before = plans.takeWhile { it.id != p.id }
     val base = before.filter { b -> b.modules.isNotEmpty() && p.modules.containsAll(b.modules) && b.modules.size < p.modules.size }.maxByOrNull { it.modules.size }
-    val added = p.modules.filter { base == null || it !in base.modules }.sortedBy { FEATURE_ORDER.indexOf(it).let { i -> if (i < 0) 99 else i } }
+    // Solo lo que le corresponde al tipo de negocio del plan (los planes de masajes no nombran la báscula ni el taller).
+    val fits = com.vitrinapos.data.BusinessFeatures.planIncludes(com.vitrinapos.data.BusinessType.of(p.kind), p.modules)
+    val added = fits.filter { base == null || it !in base.modules }.sortedBy { FEATURE_ORDER.indexOf(it).let { i -> if (i < 0) 99 else i } }
     val names = added.mapNotNull { FEATURES[it] ?: it }.toMutableList()
     if (base == null && "ventas" in added) names.add(1.coerceAtMost(names.size), "Clientes y crédito")
     return base to names

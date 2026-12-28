@@ -421,7 +421,9 @@ class VitrinaServer(
 
     /** Planes que se ofrecen al crear la cuenta. */
     fun publicPlans() = PublicPlans(config.trialDays, control.plans().filter { it.public }.map {
-        PublicPlan(it.id, it.name, it.description, it.monthly, it.yearly, it.maxDevices, it.maxUsers, it.maxBranches, it.modules - Modules.retired, it.kind, it.recommended)
+        // Lo que se nombra de cada plan (página, registro): solo lo que le corresponde a su tipo de negocio (la regla única).
+        PublicPlan(it.id, it.name, it.description, it.monthly, it.yearly, it.maxDevices, it.maxUsers, it.maxBranches,
+            com.vitrinapos.data.BusinessFeatures.planIncludes(com.vitrinapos.data.BusinessType.of(it.kind), it.modules - Modules.retired), it.kind, it.recommended)
     })
 
     private fun periodOf(p: String) = if (p == "anual") "anual" else "mensual"
