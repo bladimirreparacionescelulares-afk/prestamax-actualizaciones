@@ -10,6 +10,7 @@ import com.vitrinapos.data.RepairReturns
 import com.vitrinapos.data.Repository
 import com.vitrinapos.data.WhatsAppAuto
 import com.vitrinapos.data.WhatsAppAuto.Tpl
+import com.vitrinapos.data.fiadoConfNow
 import com.vitrinapos.data.fiadoRowSync
 import com.vitrinapos.data.whatsappNumber
 import com.vitrinapos.net.WaAccountReq
@@ -205,20 +206,29 @@ class WhatsAppCloud(private val s: VitrinaServer) {
     private fun monthStart(now: Long = System.currentTimeMillis()): java.sql.Timestamp =
         java.sql.Timestamp.from(java.time.Instant.ofEpochMilli(now).atZone(Tenants.ZONE).toLocalDate().withDayOfMonth(1).atStartOfDay(Tenants.ZONE).toInstant())
 
+    /**
+     * Lo que le aplica al negocio (la regla única de qué ve cada tipo, [com.vitrinapos.data.BusinessFeatures]): su configuración,
+     * Fiados encendido, los módulos de su plan y sus extras, y de qué tiene datos. Un spa: solo las plantillas de citas.
+     */
+    fun featureCtx(biz: Long, repo: Repository): com.vitrinapos.data.FeatureCtx {
+        val ent = runCatching { s.entitlements(biz) }.getOrNull()
+        return com.vitrinapos.data.FeatureCtx(repo.currentSettings(), fiadosOn = repo.fiadoConfNow().on, extras = ent?.extras, plan = ent?.modules,
+            used = com.vitrinapos.data.TypeFit.used(repo))
+    }
+
+    /** Las plantillas que le aplican al negocio (las demás ni se muestran, ni se crean en Meta, ni se encienden). */
+    fun applying(biz: Long, repo: Repository): List<Tpl> = WhatsAppAuto.applying(featureCtx(biz, repo))
+
     fun status(biz: Long, repo: Repository): WaStatus {
         val p = repo.waConfNow()
         val c = creds(repo)
         val month = runCatching { s.control.waCount(biz, monthStart()) }.getOrDefault(0)
-        val taller = repo.currentSettings().modTaller
-        val spa = repo.currentSettings().modSpa
+        val applying = applying(biz, repo)
         return WaStatus(
             p.on && c != null, p.number, p.name, p.check, c?.phoneNumberId.orEmpty(), c?.wabaId.orEmpty(), c?.token?.isNotBlank() == true,
             c?.appSecret?.isNotBlank() == true, webhookUrl(biz), c?.verifyToken.orEmpty(), month, WhatsAppAuto.cost(month, p.rate), p.rate,
-            // Las de Masajes (93), solo con el módulo encendido.
-            Tpl.entries.filter { WhatsAppAuto.shown(it, spa) }.map { t ->
-                WaTemplateInfo(t.key, t.title, t.preview, p.tpl(t).on, p.tpl(t).status,
-                    if (t == Tpl.REPAIR_READY && !taller) "Para el Taller (enciéndelo en Módulos)" else "")
-            },
+            // Cada plantilla con su módulo: cuotas, recibo y resumen con Fiados; "Equipo listo" con el taller; las citas con masajes.
+            applying.map { t -> WaTemplateInfo(t.key, t.title, t.preview, p.tpl(t).on, p.tpl(t).status, "") },
         )
     }
 
@@ -285,17 +295,16 @@ class WhatsAppCloud(private val s: VitrinaServer) {
 
     /**
      * "Crear las plantillas en Meta": cada plantilla (UTILIDAD, español) con su ejemplo. Las que ya existen se dejan. Después se
-     * revisa cómo quedó cada una. Las de los fiados quedan encendidas; la del taller, si el negocio tiene el Taller. Las de
-     * Masajes (93), solo si el negocio tiene el módulo (con sus botones de respuesta rápida).
+     * revisa cómo quedó cada una y quedan encendidas. Solo las que le aplican al negocio ([applying]): un spa no recibe en su
+     * Meta las de cuotas, recibo, resumen ni "Equipo listo"; las de Masajes (93) van con sus botones de respuesta rápida.
      */
     fun createTemplates(biz: Long, repo: Repository, who: String): WaStatus {
         val c = creds(repo) ?: throw ApiError(HttpStatusCode.Conflict, "Primero conecta tu número de WhatsApp Business")
-        val taller = repo.currentSettings().modTaller
-        val spa = repo.currentSettings().modSpa
+        val applying = applying(biz, repo).toSet()
         var p = repo.waConfNow()
         for (t in Tpl.entries) {
             if (p.tpl(t).status in setOf(WhatsAppAuto.APPROVED, WhatsAppAuto.PENDING)) continue
-            if (t.spa && !spa) continue
+            if (t !in applying) continue
             val body = buildJsonObject {
                 put("name", t.metaName); put("language", WhatsAppAuto.LANG); put("category", "UTILITY")
                 putJsonArray("components") {
@@ -315,7 +324,7 @@ class WhatsAppCloud(private val s: VitrinaServer) {
             if (e != null && classify(code, e.code) == Result.AUTH) { markCheck(repo, WhatsAppAuto.CHECK_TOKEN); throw ApiError(HttpStatusCode.UnprocessableEntity, "Meta dice que la clave de acceso no sirve") }
             val st = if (e == null) WhatsAppAuto.metaStatus(runCatching { json.parseToJsonElement(text).jsonObject["status"]?.jsonPrimitive?.contentOrNull }.getOrNull() ?: "PENDING")
                 else if (e.message.contains("already", true) || e.message.contains("existe", true)) WhatsAppAuto.PENDING else WhatsAppAuto.REJECTED
-            p = p.copy(templates = p.templates + (t.key to p.tpl(t).copy(status = st, on = p.tpl(t).on || (st != WhatsAppAuto.REJECTED && (t != Tpl.REPAIR_READY || taller)))))
+            p = p.copy(templates = p.templates + (t.key to p.tpl(t).copy(status = st, on = p.tpl(t).on || st != WhatsAppAuto.REJECTED)))
             if (e != null) log.info("WhatsApp: Meta no creó {} del negocio {}: {}", t.metaName, biz, e.message)
         }
         savePub(repo, p, who)
@@ -342,6 +351,8 @@ class WhatsAppCloud(private val s: VitrinaServer) {
 
     fun toggle(biz: Long, repo: Repository, r: WaTemplateReq, who: String): WaStatus {
         val t = Tpl.of(r.key) ?: throw ApiError(HttpStatusCode.BadRequest, "Esa plantilla no existe")
+        // Una que no le aplica al negocio no se enciende (apagarla sí se puede).
+        if (r.on && t !in applying(biz, repo)) throw ApiError(HttpStatusCode.BadRequest, "Esa plantilla no es de tu tipo de negocio")
         val p = repo.waConfNow()
         savePub(repo, p.copy(templates = p.templates + (t.key to p.tpl(t).copy(on = r.on))), who)
         return status(biz, repo)

@@ -49,6 +49,9 @@ fun main() {
     // 1.87: quien ya usa bancos, áreas, cobrar en caja, báscula, ponchador o Recursos Humanos y su plan no los trae los
     // conserva como extra (una sola vez, antes de atender a los equipos: así ninguno ve un candado por un momento).
     runCatching { ModulosNuevos.grandfather(server) }.onFailure { log.error("No se pudo revisar los módulos nuevos", it) }
+    // La regla única de qué ve cada tipo de negocio: una sola vez, se apaga en cada negocio lo que quedó encendido de otro tipo
+    // (sin datos ni extra; se anota en su Actividad). Lo hace la nube en la base de cada negocio, no sus equipos.
+    runCatching { TiposDeNegocio.fitBusinessTypes(server) }.onFailure { log.error("No se pudo ajustar los tipos de negocio", it) }
     // La fila de correos: arranca ya para mandar lo que quedó guardado de antes (al apagar o porque Resend no contestaba).
     server.mail.start()
     // Vigilancia (2.7g): revisa cada 5 minutos y avisa por correo.

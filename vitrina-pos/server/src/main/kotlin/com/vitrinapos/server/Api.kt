@@ -1116,10 +1116,12 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                     throw ApiError(HttpStatusCode.Forbidden, "Este equipo no está encendido como ponchador")
                 if (user == null && active.isNotEmpty() && !kiosk) throw ApiError(HttpStatusCode.Unauthorized, NEED_PIN)
                 Rules.moduleFor(r.op)?.let { m -> if (m !in ent.modules) throw ApiError(HttpStatusCode.Forbidden, "Tu plan no incluye el módulo de ${Billing.MODULE_NAMES[m] ?: m}") }
-                // Encender en Configuración un módulo que el plan no trae no tiene efecto (esa parte del pedido se ignora).
+                // La regla única de qué ve cada tipo: lo de un módulo que su tipo de negocio no ve (sin extra ni datos) no entra.
+                Rules.moduleFor(r.op)?.let { m -> TiposDeNegocio.foreignModule(repo, ent, m)?.let { f -> throw ApiError(HttpStatusCode.Forbidden, "${f.title} no es de tu tipo de negocio") } }
+                // Encender en Configuración un módulo que el plan no trae, o que su tipo no ve, no tiene efecto (esa parte del pedido se ignora).
                 val op = r.op.let { o ->
                     if (o !is Op.SaveSettings) o
-                    else o.copy(values = o.values.filterNot { (k, v) -> v == "true" && SETTING_MODULE[k]?.let { m -> m !in ent.modules } == true })
+                    else TiposDeNegocio.dropForeignModules(repo, ent, o.copy(values = o.values.filterNot { (k, v) -> v == "true" && SETTING_MODULE[k]?.let { m -> m !in ent.modules } == true }))
                 }
                 if (op is Op.SaveUser && op.id == null && op.active && ent.maxUsers > 0 && active.size >= ent.maxUsers)
                     throw ApiError(HttpStatusCode.Forbidden, "Tu plan permite ${ent.maxUsers} usuarios activos")
