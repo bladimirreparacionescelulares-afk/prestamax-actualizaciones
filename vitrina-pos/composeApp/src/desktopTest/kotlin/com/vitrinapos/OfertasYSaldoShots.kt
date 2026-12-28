@@ -203,7 +203,8 @@ class OfertasYSaldoShots {
         val sale = g.repo.db.saleQueries.selectRecent(5).executeAsList().first()
         assertEquals(0, sale.changeDue)
         assertEquals(ClientCredits.CHANGE, g.repo.db.clientCreditQueries.bySale(sale.id).executeAsOne().kind)
-        assertTrue(app.cart.isEmpty())
+        // La venta se guarda primero y la pantalla vacía la venta justo después: en una máquina lenta, un momento más tarde.
+        until("se vació la venta") { app.cart.isEmpty() }
         g.repo.close()
     }
 
