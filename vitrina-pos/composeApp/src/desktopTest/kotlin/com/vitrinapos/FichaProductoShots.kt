@@ -185,18 +185,29 @@ class FichaProductoShots {
         tap("vende-unidad")
         assertFalse(hasTag("bloque-peso"))
         waitText("Lo cuentas por")
-        // Por funda o caja: las presentaciones. Por medida: "Precio por galón".
+        // Por funda o caja: las presentaciones. "Por medida" (metro, galón) no es de un súper (tabla de qué ve cada tipo):
+        // no sale aquí; sale en una ferretería (ver FichaProductoShots.porMedidaEnFerreteria).
         tap("vende-funda")
         waitTag("bloque-funda")
         waitText("Sale solo con \"Por funda o caja\"")
-        tap("vende-medida")
-        assertFalse(hasTag("bloque-funda"))
-        waitText("Precio por galón")
-        waitText("Lo mides por")
+        assertFalse(hasTag("vende-medida"), "un súper no vende por medida")
         // Servicio: sin tarjetas, sin existencias; sale "Precio y costo al vender".
         onAllNodes(hasText("Servicio") and hasClickAction()).onFirst().performClick(); settle()
         waitTag("precio-al-vender-switch")
         assertFalse(hasTag("vende-unidad")); assertFalse(hasTag("bloque-existencias")); assertFalse(has(hasText("Existencias")))
+        d.g.repo.close()
+    }
+
+    /** "Por medida" (metro, galón) es de la ferretería (tabla de qué ve cada tipo): ahí sí sale, con "Precio por galón". */
+    @Test
+    fun porMedidaEnFerreteria() = runDesktopComposeUiTest(1280, 1400) {
+        val d = graph("ficha-medida")
+        runBlocking { d.g.repo.updateSettings { it.copy(businessType = BusinessType.HARDWARE.name) } }
+        start(d.g) { it.open(Screen.ProductForm()) }
+        waitTag("vende-medida")
+        tap("vende-medida")
+        waitText("Precio por galón")
+        waitText("Lo mides por")
         d.g.repo.close()
     }
 

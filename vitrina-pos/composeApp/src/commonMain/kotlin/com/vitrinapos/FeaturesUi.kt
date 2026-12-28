@@ -89,14 +89,3 @@ fun AppState.permissionDetail(p: com.vitrinapos.data.Permission, s: AppSettings 
     else -> p.detail
 }
 
-/**
- * Los negocios que ya existen (ver [com.vitrinapos.data.TypeFit]): una sola vez se apaga lo que quedó encendido de otro tipo
- * sin datos ni extra, y se anota en la Actividad. En un negocio sin nube lo hace solo el equipo que guarda los datos (el que
- * trabaja solo o el principal de la red del local); uno conectado al principal o a la nube nunca (en la nube lo hace la nube).
- */
-suspend fun AppState.fitTypeOnce() {
-    if (graph.client != null || graph.cloud != null) return
-    val role = repo.role
-    if (role == com.vitrinapos.data.NetRole.CLIENT || role == com.vitrinapos.data.NetRole.CLOUD) return
-    runCatching { kotlinx.coroutines.withContext(platform.io) { com.vitrinapos.data.TypeFit.run(repo, null) } }
-}

@@ -61,6 +61,18 @@ class AppGraph(val platform: Platform) {
             NetRole.CLIENT -> startClient()
             NetRole.CLOUD -> startCloud()
         }
+        fitTypeIfHolder()
+    }
+
+    /**
+     * Los negocios que ya existen (ver [TypeFit]): una sola vez se apaga lo que quedó encendido de otro tipo sin datos ni
+     * extra, y se anota en la Actividad. Lo hace solo el equipo que guarda los datos (el que trabaja solo o el principal de
+     * la red del local; en la nube lo hace la nube), al abrir el negocio y antes de dibujar nada: así no cambia una
+     * pantalla que alguien ya está llenando. Es rápido (solo la configuración) y no se repite (queda marcado).
+     */
+    private fun fitTypeIfHolder() {
+        if (repo.role == NetRole.CLIENT || repo.role == NetRole.CLOUD) return
+        runCatching { TypeFit.run(repo, null) }
     }
 
     private fun startServer() {

@@ -321,8 +321,7 @@ private fun MainShell(app: AppState) {
     }
     // Categorías repetidas sin productos (dos "20"): se quitan solas, una vez, cuando entra alguien que puede borrar registros.
     LaunchedEffect(app.user?.id) { kotlinx.coroutines.delay(3_000); app.cleanDuplicateCategories() }
-    // Lo que quedó encendido de otro tipo de negocio (sin datos ni extra) se apaga una sola vez (ver fitTypeOnce).
-    LaunchedEffect(Unit) { kotlinx.coroutines.delay(2_000); app.fitTypeOnce() }
+    // Lo que quedó encendido de otro tipo de negocio se apaga una sola vez al abrir el negocio (ver AppGraph.fitTypeIfHolder).
     // Taller en la nube: la llave de los enlaces de las órdenes (WhatsApp y QR del recibo) se pide una vez si falta.
     LaunchedEffect(app.graph.cloud, mods.modTaller, mods.repairOnline) { app.ensureRepairKey() }
     // Fiados de equipos: la página del cliente usa la misma llave de los enlaces.
