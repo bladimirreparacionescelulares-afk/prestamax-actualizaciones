@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.sees
 import com.vitrinapos.data.fullName
 import com.vitrinapos.Screen
 import com.vitrinapos.data.CartLine
@@ -218,7 +219,7 @@ fun PosScreen(wide: Boolean) {
             scope.launch { app.useVoucherCode(code) }
         } else if (GiftCards.looksLikeCode(code) && products.none { it.code.equals(code.trim(), true) }) {
             app.open(Screen.GiftRedeem(GiftCards.normalize(code)))
-        } else if (app.settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(code) != null && products.none { it.code.equals(code, true) }) {
+        } else if (app.sees(com.vitrinapos.data.Feature.TALLER) && com.vitrinapos.data.parseRepairCode(code) != null && products.none { it.code.equals(code, true) }) {
             // El recibo del taller (REP-0042 o el QR con el enlace): la tarjeta rápida de la orden; el carrito no se toca.
             scope.launch { app.showRepairByCode(code) }
         } else if (Ticket.parseSaleCode(code) != null && products.none { it.code.equals(code.trim(), true) }) {
@@ -374,7 +375,7 @@ fun PosScreen(wide: Boolean) {
                         } else if (GiftCards.looksLikeCode(query) && products.none { it.code.equals(query.trim(), true) }) {
                             val q = query; query = ""
                             app.open(Screen.GiftRedeem(GiftCards.normalize(q)))
-                        } else if (app.settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(query) != null && products.none { it.code.equals(query.trim(), true) }) {
+                        } else if (app.sees(com.vitrinapos.data.Feature.TALLER) && com.vitrinapos.data.parseRepairCode(query) != null && products.none { it.code.equals(query.trim(), true) }) {
                             val q = query; query = ""
                             scope.launch { app.showRepairByCode(q) }
                         } else if (Ticket.parseSaleCode(query) != null && products.none { it.code.equals(query.trim(), true) }) {
@@ -1224,7 +1225,7 @@ fun CheckoutScreen() {
     val creditOk = !credit || (creditClient != null && creditClient.creditLimit > 0 && down < totals.total + envNet && !overLimit && giftTotal == 0L && prepaidTotal == 0L && points.pay == 0L)
     // Centro de masajes: un paquete queda en la ficha del cliente, o de quien lo recibe si es un regalo.
     val allProducts by app.repo.products.collectAsState()
-    val hasPackage = s.modSpa && app.cart.any { l -> (allProducts.firstOrNull { it.id == l.productId }?.sessions ?: 0L) > 0L }
+    val hasPackage = app.sees(com.vitrinapos.data.Feature.SPA, s) && app.cart.any { l -> (allProducts.firstOrNull { it.id == l.productId }?.sessions ?: 0L) > 0L }
     var gift by remember { mutableStateOf(false) }
     var giftTo by remember { mutableStateOf<com.vitrinapos.db.Client?>(null) }
     var giftFrom by remember(app.cartClient) { mutableStateOf(app.cartClient?.name ?: "") }

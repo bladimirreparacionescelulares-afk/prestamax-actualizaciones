@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -84,6 +85,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.sees
 import com.vitrinapos.Screen
 import com.vitrinapos.data.GiftCards
 import com.vitrinapos.data.GiftItem
@@ -137,7 +139,7 @@ fun GiftBatchFormScreen(id: Long?, from: Long? = null) {
     val editing = id != null
 
     var name by remember { mutableStateOf("") }
-    var kind by remember { mutableStateOf(if (s.modSpa) "service" else "product") }
+    var kind by remember { mutableStateOf(if (app.sees(com.vitrinapos.data.Feature.SPA, s)) "service" else "product") }
     var amount by remember { mutableStateOf<Long?>(200_000) }
     var picked by remember { mutableStateOf<Long?>(null) }
     val items = remember { mutableStateListOf<GiftItem>() }
@@ -146,7 +148,7 @@ fun GiftBatchFormScreen(id: Long?, from: Long? = null) {
     var sold by remember { mutableStateOf(true) }
     var price by remember { mutableStateOf<Long?>(null) }
     var priceTouched by remember { mutableStateOf(false) }
-    var template by remember { mutableStateOf(if (Time.local(Time.now()).monthNumber >= 11) "nav" else if (s.modSpa) "zen" else "eleg") }
+    var template by remember { mutableStateOf(if (Time.local(Time.now()).monthNumber >= 11) "nav" else if (app.sees(com.vitrinapos.data.Feature.SPA, s)) "zen" else "eleg") }
     var title by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var background by remember { mutableStateOf<String?>(null) }
@@ -249,7 +251,18 @@ fun GiftBatchFormScreen(id: Long?, from: Long? = null) {
         GiftSection(1, "¿Qué regala la tarjeta?") {
             nameField()
             Spacer(Modifier.height(12.dp))
-            val rows = if (wide) listOf(kinds) else kinds.chunked(2)
+            // Solo lo que el negocio puede regalar (la regla única): "Un paquete" con masajes; "Un servicio" si tiene servicios, con
+            // el ejemplo de su negocio (un spa: masaje; un taller: cambio de pantalla).
+            val spaOn = app.sees(com.vitrinapos.data.Feature.SPA, s)
+            val hasServices = products.any { it.active == 1L && it.isService == 1L && it.sessions == 0L }
+            val shownKinds = kinds.filter { k ->
+                k.key == kind || when (k.key) {
+                    "package" -> spaOn
+                    "service" -> spaOn || hasServices
+                    else -> true
+                }
+            }.map { k -> if (k.key == "service") k.copy(hint = com.vitrinapos.data.BusinessCopy.giftServiceExample(s), icon = if (spaOn) Icons.Rounded.Spa else Icons.Rounded.Sell) else k }
+            val rows = if (wide) listOf(shownKinds) else shownKinds.chunked(2)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 rows.forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

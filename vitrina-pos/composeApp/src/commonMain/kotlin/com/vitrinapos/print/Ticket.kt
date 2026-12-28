@@ -901,16 +901,14 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                 id = id, saleId = 0, productId = null, name = name, code = "", qty = qty, price = price, cost = 0, taxable = 1, serials = "",
                 packQty = 1.0, taxRate = null, areaId = null, listPrice = list, detail = "", listPct = 0L, promo = "", wholesale = 0, retailPrice = 0,
             )
-            val items = listOf(
-                item(1, "Copia a Color", 1.0, 1_500),
-                item(2, "Funda Samsung A15", 1.0, 35_000, list = 40_000),
-                item(3, "Cargador tipo C", 2.0, 27_500),
-            )
+            // Lo que vende su tipo de negocio (un spa ve un masaje, no una funda de celular): ver BusinessCopy.
+            val items = com.vitrinapos.data.BusinessCopy.ticketLines(s).mapIndexed { i, l -> item(i + 1L, l.name, l.qty, l.price, list = l.list) }
             val total = items.sumOf { Math.round(it.qty * it.price) }
+            val received = (total / 100_000 + 1) * 100_000
             val tax = Math.round(total - total / (1 + rate / 100))
             val sale = Sale(
                 id = 0, number = 9, clientId = null, clientName = com.vitrinapos.data.Orders.WALK_IN, gross = total, discount = 0, tax = tax, total = total,
-                costTotal = 0, taxIncluded = 1, paymentMethod = PaymentMethods.CASH, received = 100_000, changeDue = 100_000 - total, status = "OK",
+                costTotal = 0, taxIncluded = 1, paymentMethod = PaymentMethods.CASH, received = received, changeDue = received - total, status = "OK",
                 quoteId = null, createdAt = now, deviceId = "", userId = null, userName = s.sellerName, branchId = com.vitrinapos.data.MAIN_BRANCH,
                 balance = 0, dueAt = null, giftPaid = 0, insured = 0, sellerId = null, sellerName = "", orderId = null, areaId = null, creditPaid = 0, wholesale = 0,
             )

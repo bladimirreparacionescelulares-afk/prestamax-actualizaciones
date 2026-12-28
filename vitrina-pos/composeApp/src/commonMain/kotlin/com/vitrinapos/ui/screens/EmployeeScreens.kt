@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.sees
 import com.vitrinapos.Screen
 import com.vitrinapos.data.Attendance
 import com.vitrinapos.data.Clock
@@ -166,7 +167,7 @@ fun PunchList(users: List<AppUser>, onPick: (AppUser, String) -> Unit) {
             }
         }
     }
-    Text("Toca tu nombre y pon tu PIN. Sirve también para quien no usa la app (lavadores, ayudantes).", fontSize = 12.sp, color = AppTheme.extra.muted, textAlign = TextAlign.Center)
+    Text("Toca tu nombre y pon tu PIN. Sirve también para quien no usa la app (${com.vitrinapos.data.BusinessCopy.punchHelpers(LocalAppState.current.settings)}).", fontSize = 12.sp, color = AppTheme.extra.muted, textAlign = TextAlign.Center)
     choose?.let { u ->
         val kinds = Attendance.nextKinds(app.repo.lastClock(u.id), Time.now())
         com.vitrinapos.ui.components.AppAlertDialog(
@@ -288,8 +289,8 @@ fun WorkSection(u: AppUser) {
     var pct by remember(u.id) { mutableStateOf(if (u.salesPct > 0) u.salesPct.toString().removeSuffix(".0") else "") }
     var salary by remember(u.id) { mutableStateOf<Long?>(u.salary.takeIf { it > 0 }) }
     var freq by remember(u.id) { mutableStateOf(u.payFreq) }
-    val washer = if (s.modCarwash) app.repo.crewName(u, Therapists.parse(s.washers).map { it.name }) else null
-    val therapist = if (s.modSpa) app.repo.crewName(u, Therapists.parse(s.spaTherapists).map { it.name }) else null
+    val washer = if (app.sees(com.vitrinapos.data.Feature.CARWASH, s)) app.repo.crewName(u, Therapists.parse(s.washers).map { it.name }) else null
+    val therapist = if (app.sees(com.vitrinapos.data.Feature.SPA, s)) app.repo.crewName(u, Therapists.parse(s.spaTherapists).map { it.name }) else null
     val crewPct = (washer?.let { n -> Therapists.parse(s.washers).first { it.name == n } } ?: therapist?.let { n -> Therapists.parse(s.spaTherapists).first { it.name == n } })?.pct
     var service by remember(u.id, crewPct) { mutableStateOf(crewPct?.toString() ?: "") }
     var saving by remember { mutableStateOf(false) }
@@ -586,6 +587,11 @@ private fun CommissionsTab(wide: Boolean, range: Int, onRange: (Int) -> Unit) {
     var open by remember { mutableStateOf<CommissionRow?>(null) }
     val files = rememberFileExchange()
     fun m(x: Long) = if (x == 0L) "—" else Money.format(x, sym)
+    // Los servicios con comisión según el negocio: lavados en el lavadero, sesiones en masajes (un colmado no ve ninguno de los dos).
+    val wash = app.sees(com.vitrinapos.data.Feature.CARWASH, app.settings)
+    val spa = app.sees(com.vitrinapos.data.Feature.SPA, app.settings)
+    val svcCol = when { wash && spa -> "Lavados / sesiones"; wash -> "Lavados"; spa -> "Sesiones"; else -> "Servicios" }
+    val crew = when { wash && spa -> ", o el % de lavadores y terapeutas"; wash -> ", o el % de los lavadores"; spa -> ", o el % de los terapeutas"; else -> "" }
 
     val body: @Composable () -> Unit = {
         AppCard {
@@ -598,10 +604,10 @@ private fun CommissionsTab(wide: Boolean, range: Int, onRange: (Int) -> Unit) {
             val list = rows
             when {
                 list == null -> Text("Calculando…", color = AppTheme.extra.muted)
-                list.isEmpty() -> Text("No hay comisiones en esta quincena. Pon la comisión por ventas en la ficha de cada empleado, o el % de lavadores y terapeutas.",
+                list.isEmpty() -> Text("No hay comisiones en esta quincena. Pon la comisión por ventas en la ficha de cada empleado$crew.",
                     fontSize = 13.sp, color = AppTheme.extra.muted)
                 wide -> {
-                    val cols = listOf("Empleado" to 2f, "Vendió" to 1.2f, "Comisión ventas" to 1.2f, "Lavados / sesiones" to 1.8f, "Comisión servicios" to 1.2f, "Propinas" to 1f, "Total a pagar" to 1.2f, "" to 1.1f)
+                    val cols = listOf("Empleado" to 2f, "Vendió" to 1.2f, "Comisión ventas" to 1.2f, svcCol to 1.8f, "Comisión servicios" to 1.2f, "Propinas" to 1f, "Total a pagar" to 1.2f, "" to 1.1f)
                     Row(Modifier.padding(vertical = 6.dp)) { cols.forEachIndexed { i, (h, w) -> Text(h, Modifier.weight(w), fontSize = 12.sp, color = AppTheme.extra.muted, fontWeight = FontWeight.Bold, textAlign = if (i == 0) TextAlign.Start else TextAlign.End) } }
                     Divider()
                     list.forEachIndexed { i, c ->
@@ -653,7 +659,7 @@ private fun CommissionsTab(wide: Boolean, range: Int, onRange: (Int) -> Unit) {
             Spacer(Modifier.height(8.dp))
             Button(onClick = {
                 val list = rows.orEmpty()
-                val head = listOf("Empleado", "Puesto", "Vendió", "% ventas", "Comisión ventas", "Lavados / sesiones", "Valor servicios", "% servicios", "Comisión servicios", "Propinas", "Total a pagar", "Pagado")
+                val head = listOf("Empleado", "Puesto", "Vendió", "% ventas", "Comisión ventas", svcCol, "Valor servicios", "% servicios", "Comisión servicios", "Propinas", "Total a pagar", "Pagado")
                 val data = list.map { c ->
                     listOf(c.name, c.job, Money.plain(c.sold), c.salesPct.toString(), Money.plain(c.salesCommission), c.serviceLabel, Money.plain(c.serviceValue), "${c.servicePct}",
                         Money.plain(c.serviceCommission), Money.plain(c.tips), Money.plain(c.total), c.paidAt?.let { Time.date(it) } ?: "")

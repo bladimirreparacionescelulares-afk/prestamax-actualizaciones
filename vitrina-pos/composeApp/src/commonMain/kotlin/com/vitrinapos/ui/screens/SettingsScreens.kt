@@ -100,6 +100,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.offers
+import com.vitrinapos.sees
 import com.vitrinapos.Screen
 import com.vitrinapos.data.AppSettings
 import com.vitrinapos.data.QuoteStatus
@@ -157,6 +159,7 @@ fun MoreScreen() {
     app.repo.fiadoConf.collectAsState().value // la lista se vuelve a armar al encender o apagar Fiados de equipos
     val branches by app.repo.branches.collectAsState()
     val me by app.repo.currentUser.collectAsState()
+    val imeiOn = app.sees(com.vitrinapos.data.Feature.IMEI, s)
     val items = buildList {
         add(MoreItem(Icons.Rounded.Description, "Cotizaciones", "${quotes.count { it.status != QuoteStatus.SOLD }} pendientes", Screen.Quotes))
         add(MoreItem(Icons.Rounded.People, "Clientes", "${clients.count { it.archived == 0L }} registrados", Screen.Clients))
@@ -177,8 +180,9 @@ fun MoreScreen() {
         if (app.pharmaOn(s)) add(MoreItem(Icons.Rounded.PlaylistAdd, "Pedido sugerido", "Lo que hace falta pedir al proveedor", Screen.Reorder))
         if (app.insuranceOn(s)) add(MoreItem(Icons.Rounded.HealthAndSafety, "Seguros por cobrar", "Lo que te deben las ARS, reclamaciones y glosas", Screen.Insurance))
         if (s.modSpa) add(MoreItem(Icons.Rounded.Spa, "Masajes", "Agenda, paquetes, membresías y terapeutas", Screen.SpaHome))
-        // El celular que cobra los pedidos lleva "Por cobrar" en la barra de abajo en lugar de "Taller": el taller queda aquí.
-        if (app.chargesOrders(s) && s.modTaller && app.allows(Screen.Taller)) add(MoreItem(Icons.Rounded.Build, "Taller", "Órdenes de reparación", Screen.Taller))
+        // El celular que cobra los pedidos lleva "Por cobrar" en la barra de abajo en lugar de "Taller": el taller queda aquí. En
+        // farmacia, lavadero y masajes (su menú no lo trae), aquí entra el taller comprado como extra o con órdenes viejas.
+        if ((app.chargesOrders(s) || app.closedWorkspace(s) != null) && app.allows(Screen.Taller)) add(MoreItem(Icons.Rounded.Build, "Taller", "Órdenes de reparación", Screen.Taller))
         if (app.chargesOrders(s)) add(MoreItem(Icons.Rounded.ReceiptLong, "Por cobrar", "${openOrders.count { it.branchId == app.repo.branchId }} pedidos esperando en la caja", Screen.OrdersToCharge))
         if (app.deliversOrders(s)) add(MoreItem(Icons.Rounded.Inventory2, "Por entregar", "Pedidos pagados para despachar", Screen.OrdersToDeliver))
         // Fiados de equipos (88): con el módulo encendido o si ya hay fiados (su configuración se lee arriba).
@@ -193,11 +197,11 @@ fun MoreScreen() {
         add(MoreItem(Icons.Rounded.QrCode2, "Etiquetas", "QR y precio para tus productos", Screen.Labels))
         add(MoreItem(Icons.Rounded.Tv, "Pantalla para clientes", "Ofertas, precios y tu compra en la TV", Screen.PharmaTv))
         add(MoreItem(Icons.Rounded.Category, "Categorías", "${categories.size} categorías", Screen.Categories))
-        add(MoreItem(Icons.Rounded.Inventory2, "Inventario", "Compras, conteo, mermas, IMEI y kardex", Screen.Inventory))
+        add(MoreItem(Icons.Rounded.Inventory2, "Inventario", if (imeiOn) "Compras, conteo, mermas, IMEI y kardex" else "Compras, conteo, mermas y kardex", Screen.Inventory))
         add(MoreItem(Icons.Rounded.History, "Actividad", "Quién hizo qué y cuándo", Screen.Activity))
         val fiscalScreen = if (app.allows(Screen.Fiscal)) Screen.Fiscal else Screen.FiscalDocs
         if (fiscalScreen == Screen.Fiscal || s.fiscalEnabled) add(MoreItem(Icons.Rounded.Receipt, "Facturación electrónica", if (s.fiscalEnabled) "Activa · ${com.vitrinapos.fiscal.DgiiEnv.of(s.fiscalEnv).title}" else "e-CF de la DGII", fiscalScreen))
-        if (app.graph.cloud != null && (s.modCarwash || s.modSpa || com.vitrinapos.data.Shop.config(s).on)) add(MoreItem(Icons.Rounded.CreditCard, "Cobros en línea",
+        if (app.graph.cloud != null && (app.sees(com.vitrinapos.data.Feature.CARWASH, s) || app.sees(com.vitrinapos.data.Feature.SPA, s) || com.vitrinapos.data.Shop.config(s).on)) add(MoreItem(Icons.Rounded.CreditCard, "Cobros en línea",
             com.vitrinapos.data.Payments.parseAccounts(s.payAccounts).joinToString(" · ") { com.vitrinapos.data.Payments.providerName(it.provider) }
                 .ifBlank { if (s.payPractice) "Práctica encendida" else "Depósitos con tarjeta" }, if (app.allows(Screen.PayOnline)) Screen.PayOnline else Screen.PaymentsReceived))
         val branchList = branches.filter { it.active == 1L }
@@ -348,7 +352,10 @@ fun SettingsScreen(section: String? = null) {
     // ---------- Configuración en lista (1.70): cada parte en su pantalla; en la computadora, menú a la izquierda ----------
     // Sin el módulo de cotizaciones, "Ventas y cotizaciones" es solo "Ventas" (y no muestra la validez ni las condiciones).
     val quotesOn = app.moduleOn(Screen.Quotes)
-    val entries = settingsEntries(quotesOn)
+    // La parte del taller (en Módulos): con el taller encendido y si le corresponde al negocio (un spa con el interruptor
+    // encendido de antes no la ve; uno que lo compró como extra o tiene órdenes viejas, sí, y lo puede apagar).
+    val tallerShown = d.modTaller && app.offers(com.vitrinapos.data.Feature.TALLER, d)
+    val entries = settingsEntries(quotesOn, app)
 
     /** Lo de cada parte (con el borrador [d] y "Guardar"). */
     @Composable
@@ -363,7 +370,7 @@ fun SettingsScreen(section: String? = null) {
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Logo", fontWeight = FontWeight.SemiBold)
-                        Text("Sale arriba en el menú y en las cotizaciones en PDF", fontSize = 12.sp, color = AppTheme.extra.muted)
+                        Text(if (quotesOn) "Sale arriba en el menú y en las cotizaciones en PDF" else "Sale arriba en el menú y en el ticket", fontSize = 12.sp, color = AppTheme.extra.muted)
                         Row {
                             TextButton(onClick = { logoPicker.pickFromGallery() }, contentPadding = PaddingValues(horizontal = 0.dp)) {
                                 Icon(Icons.Rounded.PhotoLibrary, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Elegir imagen")
@@ -380,6 +387,8 @@ fun SettingsScreen(section: String? = null) {
                     TextInput(d.taxId, { d = d.copy(taxId = it) }, "RNC", Modifier.weight(1f))
                 }
                 TextInput(d.sellerName, { d = d.copy(sellerName = it) }, "Nombre del vendedor (sale en el ticket)")
+                // El código de país lo usan "Recordar", las citas y los fiados: sin el taller (donde estaba), va aquí.
+                if (!tallerShown) TextInput(d.whatsappCountry, { d = d.copy(whatsappCountry = it.filter(Char::isDigit).take(4)) }, "Código de país para WhatsApp (1 = Rep. Dominicana)", keyboard = KeyboardType.Number)
             }
             "impuestos" -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -505,14 +514,13 @@ fun SettingsScreen(section: String? = null) {
                     }
                 } else com.vitrinapos.ui.components.DropdownField("Tipo de negocio", com.vitrinapos.data.BusinessType.of(d.businessType), com.vitrinapos.data.BusinessType.entries.filter { (it != com.vitrinapos.data.BusinessType.SPA || com.vitrinapos.Features.SPA) && (it != com.vitrinapos.data.BusinessType.CARWASH || com.vitrinapos.Features.CARWASH) }, { it.title },
                     { t -> d = if (t != null) t.apply(d) else d.copy(businessType = "") }, noneLabel = "Sin elegir")
-                // Solo lo de este negocio (1.90): un colmado no ve el taller, el lavadero, la farmacia ni el IMEI. Sale lo que trae
-                // su tipo, lo que está encendido (lo guardado o el borrador, para que no desaparezca al apagarlo) y lo que el panel
-                // activó como módulo extra. Con tipo Otro o sin elegir, todo.
+                // Solo lo de este negocio (la regla única, la tabla aprobada): sale lo que su tipo trae o puede encender, lo que el panel
+                // activó como módulo extra y lo que ya tiene datos (para poder apagarlo, también en farmacia, lavadero y masajes). Un
+                // interruptor que quedó encendido de otro tipo no saca la fila. Con tipo Otro o sin elegir, todo.
                 val extras = app.graph.cloud?.plan?.collectAsState()?.value?.extras
-                fun show(m: com.vitrinapos.data.ModuleRow) =
-                    com.vitrinapos.data.ModuleVisibility.shown(d, m, extras) || com.vitrinapos.data.ModuleVisibility.isOn(saved, m)
+                fun show(m: com.vitrinapos.data.ModuleRow) = app.offers(m.feature, d)
                 val openRepairs = app.repo.repairs.collectAsState().value.count { !com.vitrinapos.data.RepairStatus.isClosed(it.status) }
-                if (!closedType && show(com.vitrinapos.data.ModuleRow.TALLER)) SwitchRow("Taller de reparación", if (!d.modTaller && openRepairs > 0) "Hay $openRepairs órdenes abiertas: se esconden, no se borran" else "Recibir equipos, órdenes, entregas y garantía", d.modTaller) { d = d.copy(modTaller = it) }
+                if (show(com.vitrinapos.data.ModuleRow.TALLER)) SwitchRow("Taller de reparación", if (!d.modTaller && openRepairs > 0) "Hay $openRepairs órdenes abiertas: se esconden, no se borran" else "Recibir equipos, órdenes, entregas y garantía", d.modTaller) { d = d.copy(modTaller = it) }
                 if ((com.vitrinapos.Features.SPA || d.modSpa) && !closedType && show(com.vitrinapos.data.ModuleRow.SPA)) SwitchRow("Centro de masajes", "Paquetes de sesiones, uso con ticket y notas de salud", d.modSpa) { d = d.copy(modSpa = it) }
                 if (d.modSpa) com.vitrinapos.ui.components.TextInput(d.spaRooms, { d = d.copy(spaRooms = it) }, "Cabinas o salas (separadas por coma)")
                 // Lavadero: en la nube, además, lo tiene que incluir el plan (o venderse como módulo extra desde el panel).
@@ -531,21 +539,20 @@ fun SettingsScreen(section: String? = null) {
                 else if (planModules != null && "seguros" !in planModules) LockedSwitchRow("Seguros (ARS)", "Cobrar con seguro, reclamaciones y glosas", "Plan Farmacia") { pharmaAsk = true }
                 else SwitchRow("Seguros (ARS)", "Farmacia: cobrar con seguro, reclamaciones a las ARS, pagos y glosas", d.modInsurance) { d = d.copy(modInsurance = it) }
                 if (pharmaAsk) PharmaPlanDialog { pharmaAsk = false }
-                if (!closedType) {
-                    if (show(com.vitrinapos.data.ModuleRow.IMEI)) SwitchRow("IMEI y número de serie", "Celulares y equipos que se venden por unidad", d.modImei) { d = d.copy(modImei = it) }
-                    if (show(com.vitrinapos.data.ModuleRow.VARIANTS)) SwitchRow("Variantes", "Color, capacidad o talla del mismo producto", d.modVariants) { d = d.copy(modVariants = it) }
-                    if (show(com.vitrinapos.data.ModuleRow.QUOTES)) SwitchRow("Cotizaciones", "Presupuestos en PDF para clientes", d.modQuotes) { d = d.copy(modQuotes = it) }
-                }
+                if (show(com.vitrinapos.data.ModuleRow.IMEI)) SwitchRow("IMEI y número de serie", "Celulares y equipos que se venden por unidad", d.modImei) { d = d.copy(modImei = it) }
+                if (show(com.vitrinapos.data.ModuleRow.VARIANTS)) SwitchRow("Variantes", "Color, capacidad o talla del mismo producto", d.modVariants) { d = d.copy(modVariants = it) }
+                if (show(com.vitrinapos.data.ModuleRow.QUOTES)) SwitchRow("Cotizaciones", "Presupuestos en PDF para clientes", d.modQuotes) { d = d.copy(modQuotes = it) }
                 if (show(com.vitrinapos.data.ModuleRow.LABELS)) SwitchRow("Etiquetas", "QR y precio para los productos", d.modLabels) { d = d.copy(modLabels = it) }
-                // Fiados de equipos (88): en las tiendas de celulares y los talleres (se guarda al tocarlo).
-                if (!closedType) FiadoModuleRow(d.businessType, extras, planModules)
+                // Fiados de equipos (88): en las tiendas de celulares y los talleres (se guarda al tocarlo); en los demás, si ya hay
+                // fiados o se compró como extra (así se puede apagar también en un spa).
+                FiadoModuleRow(d.businessType, extras, planModules)
                 // Pedidos a domicilio, envases, promociones, puntos y recetas: según el tipo de negocio (ver ExtraModules).
                 ExtraModuleRows(d, saved, closedType) { d = it }
                 if (bt != null && bt != com.vitrinapos.data.BusinessType.OTHER && !closedType) Text(
                     "Solo salen los módulos de tu tipo de negocio. ¿Necesitas otro? Pide que te lo activen o cambia el tipo a Otro.",
                     fontSize = 12.sp, color = AppTheme.extra.muted,
                 )
-                if (d.modTaller) {
+                if (tallerShown) {
                 SectionTitle("Taller de reparación")
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     com.vitrinapos.ui.components.MoneyInput(d.repairDiagnosisFee, { d = d.copy(repairDiagnosisFee = it ?: 0) }, "Costo de diagnóstico", Modifier.weight(1f))

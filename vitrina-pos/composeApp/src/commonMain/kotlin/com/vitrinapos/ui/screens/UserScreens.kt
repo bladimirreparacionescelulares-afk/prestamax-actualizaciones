@@ -57,6 +57,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.permissionDetail
+import com.vitrinapos.permissionShown
+import com.vitrinapos.roleDescription
+import com.vitrinapos.rolesFor
 import com.vitrinapos.Screen
 import com.vitrinapos.data.Op
 import com.vitrinapos.data.Permission
@@ -174,11 +178,14 @@ fun UsersScreen() {
 
 @Composable
 private fun RolesHelp() {
+    val app = LocalAppState.current
+    val s = app.settings
     SectionTitle("Qué puede hacer cada rol")
-    Roles.all.forEach { r ->
+    // Solo los roles de su negocio: Técnico con el taller, Mensajero con pedidos a domicilio.
+    app.rolesFor(s).forEach { r ->
         Column(Modifier.padding(vertical = 2.dp)) {
             Text(Roles.label(r), fontWeight = FontWeight.SemiBold)
-            Text(Roles.description(r), color = AppTheme.extra.muted, fontSize = 13.sp)
+            Text(app.roleDescription(r, s), color = AppTheme.extra.muted, fontSize = 13.sp)
         }
     }
 }
@@ -383,7 +390,7 @@ private fun ProfileCard(app: AppState, u: AppUser, wide: Boolean) {
             )
             Label("Como empleado")
             TwoFields(
-                { m -> TextInput(job, { job = it.take(40) }, "Puesto", m, placeholder = "Cajera, lavador…") },
+                { m -> TextInput(job, { job = it.take(40) }, "Puesto", m, placeholder = com.vitrinapos.data.BusinessCopy.jobPlaceholder(app.settings)) },
                 { m -> com.vitrinapos.ui.components.DatePickerField(hired, { hired = it }, "Entró el", m, title = "¿Cuándo entró a trabajar?") },
             )
             TextInput(address, { address = it.take(120) }, "Dirección")
@@ -502,7 +509,8 @@ private fun ColumnScope.AccessSection(app: AppState, u: AppUser, users: List<App
     if (admin) {
         AppCard(color = MaterialTheme.colorScheme.primaryContainer) {
             Text("Los administradores tienen acceso a todo.", fontWeight = FontWeight.SemiBold)
-            Text("Para limitar a esta persona, cámbiale el rol a Vendedor o Técnico y luego apaga lo que no deba usar.", fontSize = 13.sp)
+            Text(if (Roles.TECH in app.rolesFor(app.settings)) "Para limitar a esta persona, cámbiale el rol a Vendedor o Técnico y luego apaga lo que no deba usar."
+                else "Para limitar a esta persona, cámbiale el rol a Vendedor y luego apaga lo que no deba usar.", fontSize = 13.sp)
         }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -516,23 +524,13 @@ private fun ColumnScope.AccessSection(app: AppState, u: AppUser, users: List<App
         }
         AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
             val ms = app.settings
-            Permission.entries.filter { p ->
-                when (p) {
-                    Permission.WORKSHOP, Permission.WORKSHOP_DELIVER -> ms.modTaller
-                    Permission.QUOTES -> ms.modQuotes
-                    Permission.LABELS -> ms.modLabels
-                    // Venta al por mayor (85): solo si el negocio la encendió.
-                    Permission.WHOLESALE -> ms.wholesaleOn
-                    // Masajes (96): "Solo mi agenda", solo con masajes.
-                    Permission.SPA_OWN -> ms.modSpa
-                    else -> true
-                }
-            }.forEachIndexed { i, p ->
+            // Solo los permisos de lo que el negocio ve (la regla única): un spa no ve taller, fiados, pedidos ni mensajero.
+            Permission.entries.filter { p -> app.permissionShown(p, ms) }.forEachIndexed { i, p ->
                 if (i > 0) Divider()
                 Row(Modifier.fillMaxWidth().clickable { set(p, p !in granted) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(p.title, fontWeight = FontWeight.SemiBold)
-                        Text(p.detail, fontSize = 12.sp, color = AppTheme.extra.muted)
+                        Text(app.permissionDetail(p, ms), fontSize = 12.sp, color = AppTheme.extra.muted)
                     }
                     Switch(p in granted, { on -> set(p, on) })
                 }

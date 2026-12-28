@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.sees
 import com.vitrinapos.Screen
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.sellPrice
@@ -91,7 +92,7 @@ fun ScannerScreen(mode: String) {
         val p = app.repo.productForCode(code, products)
         // La etiqueta de báscula va antes que el código guardado de un producto por peso (cambia con cada peso).
         if (mode == ScanMode.SALE && app.addScaleCode(code, products, p)) { unknown = null; last = null; return }
-        if (p == null && app.settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(code) != null) {
+        if (p == null && app.sees(com.vitrinapos.data.Feature.TALLER) && com.vitrinapos.data.parseRepairCode(code) != null) {
             app.platform.scanFeedback(true)
             // Escaneando para vender: se vuelve a Vender con la tarjeta rápida de la orden (el carrito no se toca).
             scope.launch {

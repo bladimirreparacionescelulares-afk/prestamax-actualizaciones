@@ -95,6 +95,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.offers
+import com.vitrinapos.sees
 import com.vitrinapos.Screen
 import com.vitrinapos.data.EntryLine
 import com.vitrinapos.data.Money
@@ -693,7 +695,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     val recipeCost = if (recipeOn) recipeForm.cost(recipeIngs) else null
     val snapshot = listOf(name, code, categoryId, areaId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh, offerPrice, offerUntil, askPrice, askDetail, buyUnit, carcass, cutMode, discountText, discountUntil, recipeForm.dirty(), wholesale, bookSpa)
     val asks = isService && askPrice && (sessions ?: 0.0) <= 0
-    val bookSpaShown = s.modSpa && isService && (sessions ?: 0.0) <= 0 && !membership
+    val bookSpaShown = app.sees(com.vitrinapos.data.Feature.SPA, s) && isService && (sessions ?: 0.0) <= 0 && !membership
     val bookSpaNow = if (bookSpaTouched) bookSpa else com.vitrinapos.data.Bookings.looksSpa(name, "", "", 0, 0)
     val sellsByPack = !isService && !serialized
     val packProblem = if (sellsByPack) com.vitrinapos.data.Packs.problem(packs, price ?: 0) else null
@@ -972,7 +974,17 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
         val howSold: @Composable () -> Unit = {
             FormStep(3, if (isService) "¿Cómo lo cobras?" else "¿Cómo lo vendes?", first = wide) {
                 if (!isService) {
-                    SaleModeCards(mode) { pickMode(it) }
+                    // Solo las formas de vender de su negocio (la regla única): "Por peso" donde se pesa, "Por funda o caja" y "Por
+                    // medida" donde se usan. La que ya tiene el producto sale siempre.
+                    val modes = SaleMode.entries.filter { m ->
+                        m == mode || when (m) {
+                            SaleMode.UNIT -> true
+                            SaleMode.WEIGHT -> app.scaleShown(s)
+                            SaleMode.PACK -> app.offers(com.vitrinapos.data.Feature.PACKS, s) || packs.isNotEmpty()
+                            SaleMode.MEASURE -> app.offers(com.vitrinapos.data.Feature.MEASURE, s)
+                        }
+                    }
+                    SaleModeCards(mode, modes) { pickMode(it) }
                     // La unidad exacta (Unidad, Funda, Botella… o Metro, Galón…): todas las de "¿Cómo lo vendes?".
                     when (mode) {
                         SaleMode.UNIT -> UnitPickRow("Lo cuentas por", unit) { setUnit(it) }
@@ -991,7 +1003,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                         }
                         if (carcass || app.meatShown(s)) MeatCarcassSwitch(unit, buyUnit, carcass) { carcass = it; if (it) { trackStock = true; buyUnit = "" } }
                     }
-                    if (mode == SaleMode.PACK && !sellsByPack) Text("Lo que lleva IMEI o número de serie se vende de uno en uno: no lleva fundas ni cajas.", fontSize = 12.5.sp, color = AppTheme.extra.muted)
+                    if (mode == SaleMode.PACK && !sellsByPack) Text(if (app.sees(com.vitrinapos.data.Feature.IMEI, s)) "Lo que lleva IMEI o número de serie se vende de uno en uno: no lleva fundas ni cajas." else "Lo que lleva número de serie se vende de uno en uno: no lleva fundas ni cajas.", fontSize = 12.5.sp, color = AppTheme.extra.muted)
                     if (showPacks) Box(Modifier.bringIntoViewRequester(packsView)) {
                         RevealBlock(if (mode == SaleMode.PACK) "Sale solo con \"Por funda o caja\"" else "Presentaciones y ofertas", "bloque-funda") {
                             PacksEditor(packs, price, unit, original?.stock, s.currencySymbol, if (showErrors) packProblem else null, unitCost = cost, title = null)
@@ -1000,7 +1012,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                     if (!com.vitrinapos.data.Scale.isWeight(unit)) ProductEnvaseSection(envForm, if (sellsByPack) packs.toList() else emptyList())
                 } else {
                     // Centro de masajes: un servicio puede ser un paquete de varias sesiones que el cliente va usando.
-                    if (s.modSpa) AppCard {
+                    if (app.sees(com.vitrinapos.data.Feature.SPA, s)) AppCard {
                         Text("Paquete de sesiones", fontWeight = FontWeight.Bold)
                         Text("Si lo llenas, al venderlo las sesiones quedan en la ficha del cliente y se van usando con ticket.", fontSize = 12.sp, color = AppTheme.extra.muted)
                         Spacer(Modifier.height(8.dp))
@@ -1022,11 +1034,11 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                     if (bookSpaShown) ToggleRow("Se reserva en Masajes", "Sale en tu página de reservas de masajes.",
                         bookSpaNow, { bookSpa = it; bookSpaTouched = true }, Modifier.padding(top = 8.dp))
                     // Masajes (95): los extras de este servicio (suman precio y, si llevan tiempo, alargan la cita).
-                    if (s.modSpa && id != null) SpaServiceExtrasCard(id, Modifier.padding(top = 8.dp))
+                    if (app.sees(com.vitrinapos.data.Feature.SPA, s) && id != null) SpaServiceExtrasCard(id, Modifier.padding(top = 8.dp))
                     if (asks) {
-                        TextInput(askDetail, { askDetail = it.take(com.vitrinapos.data.AskPrices.MAX_LABEL) }, "Pedir un detalle (opcional)", placeholder = "Ej.: Modelo / IMEI")
+                        TextInput(askDetail, { askDetail = it.take(com.vitrinapos.data.AskPrices.MAX_LABEL) }, "Pedir un detalle (opcional)", placeholder = com.vitrinapos.data.BusinessCopy.askDetailPlaceholder(s, app.sees(com.vitrinapos.data.Feature.IMEI, s)))
                         Text(
-                            "Ideal para liberaciones, servicios de páginas o trabajos que cambian según el modelo.",
+                            com.vitrinapos.data.BusinessCopy.askPriceHint(s),
                             color = AppTheme.extra.ok, fontWeight = FontWeight.Bold, fontSize = 14.sp,
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.okSoft).padding(horizontal = 14.dp, vertical = 10.dp),
                         )
@@ -1158,7 +1170,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                         }
                         QtyInput(minStock, { minStock = it }, "Avisar cuando queden", Modifier.weight(1f))
                     }
-                    if (s.modImei || serialized) ToggleRow("Con IMEI o número de serie", "Celulares y equipos: cada unidad se registra y se vende por su IMEI",
+                    if (app.sees(com.vitrinapos.data.Feature.IMEI, s) || serialized) ToggleRow("Con IMEI o número de serie", "Celulares y equipos: cada unidad se registra y se vende por su IMEI",
                         serialized, { serialized = it; if (it) trackStock = true }, tag = "con-imei")
                     if (serialized && id != null) {
                         val stockNow = (original?.stock ?: 0.0)
@@ -1192,9 +1204,9 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                     trailing = if (!descOpen && description.isNotBlank()) (description.lines().first().take(28) + (if (description.length > 28) "…" else "")) else null) {
                     TextInput(description, { description = it }, "Descripción (opcional)", singleLine = false, minLines = 2)
                 }
-                if (showCodes && id != null) FoldRow(if (s.modVariants && !isService) "Otros códigos y variantes" else "Otros códigos y repetidos", codesOpen, { codesOpen = !codesOpen }, "mas-codigos") {
+                if (showCodes && id != null) FoldRow(if (app.sees(com.vitrinapos.data.Feature.VARIANTS, s) && !isService) "Otros códigos y variantes" else "Otros códigos y repetidos", codesOpen, { codesOpen = !codesOpen }, "mas-codigos") {
                     if ((original?.altCodes ?: "").isNotBlank()) Text("También responde a: ${original?.altCodes?.replace(",", ", ")}", fontSize = 12.sp, color = AppTheme.extra.muted)
-                    if (!isService && s.modVariants && app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) {
+                    if (!isService && app.sees(com.vitrinapos.data.Feature.VARIANTS, s) && app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) {
                         OutlinedButton(onClick = { app.open(Screen.ProductForm(copyOf = id)) }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
                             Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("Crear otra variante")
                         }
@@ -1560,9 +1572,9 @@ private fun FormStep(
 
 /** Las cuatro tarjetas de "¿Cómo lo vendes?" en 2 × 2; la elegida, en verde. */
 @Composable
-private fun SaleModeCards(selected: SaleMode?, onPick: (SaleMode) -> Unit) {
+private fun SaleModeCards(selected: SaleMode?, modes: List<SaleMode> = SaleMode.entries, onPick: (SaleMode) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SaleMode.entries.chunked(2).forEach { pair ->
+        modes.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEach { m ->
                     val on = m == selected

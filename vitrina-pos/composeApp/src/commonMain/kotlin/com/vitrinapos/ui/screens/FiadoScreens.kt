@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.sees
 import com.vitrinapos.Screen
 import com.vitrinapos.data.DatePick
 import com.vitrinapos.data.Debts
@@ -118,8 +119,11 @@ object FiadoPreview {
     fun reset() { collectFor = null; payoffFor = null; remindQueue = false; filter = null }
 }
 
-/** Si el módulo se ve: encendido en Configuración, o ya hay fiados (lo que se usa nunca se esconde). */
-fun AppState.fiadosShown(): Boolean = repo.fiadoConf.value.on || repo.fiadosVersion.value > 0
+/**
+ * Si el módulo se ve (la regla única): encendido en Configuración donde le corresponde al negocio, o ya hay fiados (lo que se
+ * usa nunca se esconde). Un spa con el interruptor encendido de antes y sin fiados no lo ve.
+ */
+fun AppState.fiadosShown(): Boolean = sees(com.vitrinapos.data.Feature.FIADOS) || repo.fiadosVersion.value > 0
 
 /** La página del cliente (null sin nube o si todavía no llegó la llave de los enlaces). */
 fun AppState.fiadoLink(number: Long): String? {

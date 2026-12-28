@@ -54,6 +54,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.sees
 import com.vitrinapos.data.DatePick
 import com.vitrinapos.data.RepairNews
 import com.vitrinapos.data.RepairReturns
@@ -111,7 +112,7 @@ fun RepairNewsSheet(r: RepairOrder, onDismiss: () -> Unit, startEta: Boolean = f
     LaunchedEffect(Unit) { app.ensureRepairKey() }
     val quick = remember(s.repairNewsQuick) { RepairNews.quick(s.repairNewsQuick) }
     // Sin la consulta en línea el cliente no tiene página: la novedad solo le llega por WhatsApp.
-    val online = (app.graph.inCloud || RepairNewsPreview.online) && s.modTaller && s.repairOnline
+    val online = (app.graph.inCloud || RepairNewsPreview.online) && app.sees(com.vitrinapos.data.Feature.TALLER, s) && s.repairOnline
     var text by remember(r.id) { mutableStateOf(RepairNewsPreview.text ?: quick.firstOrNull().orEmpty()) }
     var etaOn by remember { mutableStateOf(startEta || RepairNewsPreview.eta) }
     var etaDays by remember { mutableStateOf(1) }

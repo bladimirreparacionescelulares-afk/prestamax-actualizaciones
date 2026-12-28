@@ -102,12 +102,13 @@ fun ExtraModuleRows(d: AppSettings, saved: AppSettings, closedType: Boolean, onC
     val use = rememberExtraUse()
     val fresh = remember { ExtraModulesPreview.fresh ?: (app.repo.meta.value[SEEN_KEY] == null) }
     LaunchedEffect(Unit) { runCatching { withContext(app.platform.io) { app.repo.metaPut(SEEN_KEY, "1") } } }
-    fun show(m: ExtraModule) = ExtraModules.rowShown(d, m, use.of(m)) || ExtraModules.isOn(saved, m)
+    // La regla única: le aplica a su tipo o ya se usa (un interruptor que quedó encendido de otro tipo no saca la fila).
+    fun show(m: ExtraModule) = ExtraModules.rowShown(d, m, use.of(m) || m.feature in app.usedNow)
     fun sub(m: ExtraModule, text: String, what: String) =
         if (!ExtraModules.isOn(d, m) && use.of(m)) "Ya tienes $what: se siguen viendo aunque lo apagues" else text
 
     // Pedidos a domicilio (77): en todos los planes (son ventas); de entrada en el colmado y el supermercado.
-    if (!closedType && show(ExtraModule.DELIVERY)) ExtraSwitchRow("Pedidos a domicilio", "Pedidos por WhatsApp o llamada, mensajeros, cobro en la puerta y su cuadre",
+    if (show(ExtraModule.DELIVERY)) ExtraSwitchRow("Pedidos a domicilio", "Pedidos por WhatsApp o llamada, mensajeros, cobro en la puerta y su cuadre",
         d.modDelivery, fresh, "mod-delivery") { onChange(d.copy(modDelivery = it)) }
     if (show(ExtraModule.ENVASES)) ExtraSwitchRow("Envases retornables",
         sub(ExtraModule.ENVASES, "Cascos, botellas y huacales con depósito: se cobran aparte y se devuelven", "envases"),

@@ -125,6 +125,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.featureCtx
 import com.vitrinapos.data.ImportPolicy
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.Permission
@@ -306,7 +307,7 @@ fun LoadTemplateScreen(preset: String? = null) {
     val products by app.repo.products.collectAsState()
     val costEdit = app.can(Permission.COST_EDIT)
     val costSee = costEdit || app.can(Permission.REPORTS)
-    val picks = remember { ProductTemplates.forSettings(settings) }
+    val picks = remember { ProductTemplates.forSettings(settings, app.featureCtx(settings)) }
     val extra = remember { mutableStateListOf<String>().apply { preset?.takeIf { p -> ProductTemplates.kind(p) != null && picks.none { it.id == p } }?.let(::add) } }
     var summaries by remember { mutableStateOf<TemplateList?>(null) }
     var listTried by remember { mutableStateOf(false) }

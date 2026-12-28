@@ -578,7 +578,7 @@ fun ReportsScreen() {
             // Fiados de equipos (88): cartera, cobrado, atrasos y ganancia por interés.
             FiadoReportCard()
             // Taller (65): piezas usadas por mes y la ganancia del taller.
-            if (s.modTaller && app.allows(Screen.WorkshopReport)) AppCard(onClick = { app.open(Screen.WorkshopReport) }, padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+            if (app.allows(Screen.WorkshopReport)) AppCard(onClick = { app.open(Screen.WorkshopReport) }, padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Taller: piezas usadas y ganancia", fontWeight = FontWeight.Bold)

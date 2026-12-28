@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.sees
 import com.vitrinapos.Screen
 import com.vitrinapos.data.GiftCardInfo
 import com.vitrinapos.data.GiftCards
@@ -414,7 +415,7 @@ fun GiftRedeemScreen(initial: String) {
                         Button(enabled = ok, onClick = { redeem(null, "") }, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp)) {
                             Text("Entregar el producto")
                         }
-                    g.card.status == GiftCards.ACTIVE && app.settings.modSpa -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    g.card.status == GiftCards.ACTIVE && app.sees(com.vitrinapos.data.Feature.SPA, app.settings) -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(enabled = ok, onClick = { pick = "agenda" }, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp)) { Text("Agendar la cita") }
                         OutlinedButton(enabled = ok, onClick = { pick = "ficha" }, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp)) { Text("Usarla ahora") }
                         Text("Queda como paquete en la ficha del cliente.", fontSize = 12.sp, color = AppTheme.extra.muted)

@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.sees
 import com.vitrinapos.Screen
 import com.vitrinapos.data.CartLine
 import com.vitrinapos.data.Money
@@ -180,7 +181,7 @@ fun SpaScreen(initialTab: Int = 0) {
 @Composable
 fun ClientSpaSection(client: Client) {
     val app = LocalAppState.current
-    if (!app.settings.modSpa) return
+    if (!app.sees(com.vitrinapos.data.Feature.SPA, app.settings)) return
     val sym = app.settings.currencySymbol
     val uses by app.repo.recentSessionUses.collectAsState()
     val active by app.repo.activePackages.collectAsState()
@@ -606,7 +607,7 @@ fun GiftCardScreen(packageId: Long) {
 @Composable
 fun SaleGiftCards(saleId: Long) {
     val app = LocalAppState.current
-    if (!app.settings.modSpa) return
+    if (!app.sees(com.vitrinapos.data.Feature.SPA, app.settings)) return
     val packs by produceState(emptyList<ClientPackage>(), saleId) { value = app.repo.packagesOfSale(saleId).filter { it.giftFrom.isNotBlank() } }
     val clients by app.repo.clients.collectAsState()
     packs.forEach { p ->

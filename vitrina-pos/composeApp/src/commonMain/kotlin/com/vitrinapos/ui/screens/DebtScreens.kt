@@ -737,7 +737,7 @@ fun DebtFormScreen(kind: String, clientId: Long? = null) {
                     }
                 }
                 if (reason == Debts.OTHER) TextInput(otherText, { otherText = it.take(Debts.OTHER_MAX) }, "Escribe el porqué *", Modifier.fillMaxWidth().testTag("razon-otro-texto"),
-                    placeholder = "Ej.: le arreglé la pantalla y quedó en pagar", accent = MaterialTheme.colorScheme.primary,
+                    placeholder = com.vitrinapos.data.BusinessCopy.debtReasonPlaceholder(LocalAppState.current.settings), accent = MaterialTheme.colorScheme.primary,
                     error = if (otherText.isBlank()) "Escribe por qué te debe" else null, hint = "${otherText.length}/${Debts.OTHER_MAX}",
                     capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences)
             }

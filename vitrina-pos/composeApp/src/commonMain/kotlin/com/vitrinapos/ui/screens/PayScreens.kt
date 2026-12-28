@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.sees
 import com.vitrinapos.Screen
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.Payments
@@ -224,9 +225,9 @@ private fun WhatToCharge() {
         Text("Qué se cobra en línea", fontWeight = FontWeight.Bold, fontSize = 17.sp)
         Spacer(Modifier.height(6.dp))
         // Depósito de reservas.
-        val where = listOfNotNull("lavadero".takeIf { s.modCarwash }, "masajes".takeIf { s.modSpa }).joinToString(" y ").replaceFirstChar { it.uppercase() }.ifBlank { "Reservas" }
+        val where = listOfNotNull("lavadero".takeIf { app.sees(com.vitrinapos.data.Feature.CARWASH, s) }, "masajes".takeIf { app.sees(com.vitrinapos.data.Feature.SPA, s) }).joinToString(" y ").replaceFirstChar { it.uppercase() }.ifBlank { "Reservas" }
         // Con lavadero y masajes, cada página tiene su depósito (sus filas salen debajo, cada una con su "Cambiar").
-        val two = s.modCarwash && s.modSpa
+        val two = app.sees(com.vitrinapos.data.Feature.CARWASH, s) && app.sees(com.vitrinapos.data.Feature.SPA, s)
         ChargeRow("Depósito de reservas",
             if (two) "$where · lo que se pide para apartar la cita"
             else "$where · ${s.payDepositPct} % del total, mínimo ${Money.format(s.payDepositMin, s.currencySymbol)} · se devuelve si cancela con ${s.payCancelHours} h",
@@ -242,7 +243,7 @@ private fun WhatToCharge() {
         if (s.payDeposit && com.vitrinapos.data.BookingKind.all.none { com.vitrinapos.data.Bookings.moduleOn(s, it) && com.vitrinapos.data.Bookings.conf(s, it).on })
             Text("Tu página de reservas está apagada: el depósito se pide cuando la enciendas en Reservas en línea.", fontSize = 12.sp, color = ex.warn)
         HorizontalDivider(color = ex.line, modifier = Modifier.padding(vertical = 4.dp))
-        if (s.modCarwash || s.modSpa) AutoMembersRow()
+        if (app.sees(com.vitrinapos.data.Feature.CARWASH, s) || app.sees(com.vitrinapos.data.Feature.SPA, s)) AutoMembersRow()
         HorizontalDivider(color = ex.line, modifier = Modifier.padding(vertical = 4.dp))
         ChargeRow("Enlace de pago por WhatsApp", "Para cobrar una cuenta pendiente, el adelanto de una cotización o una venta a distancia",
             s.payLink, ready, s.payLinkProvider, enabled = ready.isNotEmpty() || paypal, hint = null,

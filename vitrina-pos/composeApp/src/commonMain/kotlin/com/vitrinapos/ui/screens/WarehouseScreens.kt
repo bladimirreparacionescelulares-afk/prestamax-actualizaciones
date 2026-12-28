@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.sees
 import com.vitrinapos.Screen
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.Permission
@@ -292,7 +293,7 @@ fun MoveStockScreen(fromId: Long?, toId: Long?, productId: Long?, qty: Double?) 
                 }
             }
             OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("+ Agregar producto") }
-            Text("Los productos con IMEI se pasan con Transferencias (eligiendo cada unidad).", fontSize = 12.sp, color = AppTheme.extra.muted)
+            if (LocalAppState.current.sees(com.vitrinapos.data.Feature.IMEI)) Text("Los productos con IMEI se pasan con Transferencias (eligiendo cada unidad).", fontSize = 12.sp, color = AppTheme.extra.muted)
             TextInput(note, { note = it }, "Nota (opcional)")
             Button(enabled = ok, onClick = ::save, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
                 Text(if (busy) "Moviendo…" else "Mover ${lines.sumOf { it.qty ?: 0.0 }.fmtQty()} unidades", fontWeight = FontWeight.Bold)

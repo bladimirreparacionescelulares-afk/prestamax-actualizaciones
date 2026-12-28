@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.sees
 import com.vitrinapos.Screen
 import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.collectAsState
@@ -115,7 +116,7 @@ fun BookingsScreen(kindArg: String = "") {
     var tab by rememberSaveable(kind) { mutableStateOf(BookingPreview.tab ?: 0) }
     // Borrador de los ajustes de la página (lo comparten la tarjeta de ajustes y la lista de servicios del lavadero).
     val draft = remember(s, kind) { mutableStateOf(Bookings.conf(s, kind)) }
-    val both = s.modCarwash && s.modSpa
+    val both = app.sees(com.vitrinapos.data.Feature.CARWASH, s) && app.sees(com.vitrinapos.data.Feature.SPA, s)
     val other = if (kind == BookingKind.WASH) "las de masajes están en Masajes → Reservas en línea" else "las del lavadero están en Lavadero → Reservas en línea"
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -475,7 +476,7 @@ private fun BookingSettings(app: AppState, s: AppSettings, kind: String, state: 
         }
         HorizontalDivider(Modifier.padding(vertical = 10.dp), color = ex.line)
         TextInput(c.mapsUrl ?: s.bookingMapsUrl, { c = c.copy(mapsUrl = it.trim().take(300)) }, "Enlace de Google Maps para “Cómo llegar” en esta página (opcional)",
-            hint = if (s.modCarwash && s.modSpa) "Sirve si los masajes están en otro local o en otra entrada. Si lo dejas vacío, esta página no muestra “Cómo llegar”." else null)
+            hint = if (app.sees(com.vitrinapos.data.Feature.CARWASH, s) && app.sees(com.vitrinapos.data.Feature.SPA, s)) "Sirve si los masajes están en otro local o en otra entrada. Si lo dejas vacío, esta página no muestra “Cómo llegar”." else null)
         if (canEdit) Button(onClick = { save() }, enabled = dirty && !busy && Clock.parse(c.open) != null && Clock.parse(c.close) != null && Bookings.slug(c.slug).length >= 3,
             shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(if (busy) "Guardando…" else "Guardar") }
         else Text("Solo quien tiene permiso de Configuración cambia estos ajustes.", fontSize = 13.sp, color = ex.muted, modifier = Modifier.padding(top = 8.dp))
@@ -615,7 +616,7 @@ fun BookingFormScreen(kindArg: String) {
     val sym = s.currencySymbol
     val scope = rememberSafeScope()
     // Desde las reservas de un módulo, la reserva es de ese módulo (sin escoger el otro).
-    val kinds = listOfNotNull(BookingKind.WASH.takeIf { s.modCarwash }, BookingKind.SPA.takeIf { s.modSpa }).let { all -> if (kindArg in all) listOf(kindArg) else all }
+    val kinds = listOfNotNull(BookingKind.WASH.takeIf { app.sees(com.vitrinapos.data.Feature.CARWASH, s) }, BookingKind.SPA.takeIf { app.sees(com.vitrinapos.data.Feature.SPA, s) }).let { all -> if (kindArg in all) listOf(kindArg) else all }
     var kind by remember { mutableStateOf(kindArg.takeIf { it in kinds } ?: kinds.firstOrNull() ?: BookingKind.WASH) }
     val conf = Bookings.conf(s, kind)
     var services by remember { mutableStateOf<List<Product>>(emptyList()) }

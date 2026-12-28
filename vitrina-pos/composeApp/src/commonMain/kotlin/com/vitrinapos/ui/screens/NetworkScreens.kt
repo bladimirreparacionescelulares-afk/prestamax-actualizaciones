@@ -61,6 +61,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.roleDescription
+import com.vitrinapos.rolesFor
 import com.vitrinapos.Screen
 import com.vitrinapos.data.NetRole
 import com.vitrinapos.data.Roles
@@ -550,12 +552,13 @@ internal fun UserDialog(existing: AppUser?, firstUser: Boolean, users: List<AppU
                     // Cinco roles (con el Mensajero, 77): en chips que bajan de línea si no caben.
                     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                     androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Roles.all.forEach { r ->
+                        // Solo los roles de su negocio (Técnico con el taller, Mensajero con pedidos a domicilio); el que ya tiene, siempre.
+                        LocalAppState.current.let { a -> a.rolesFor(a.settings, existing?.role) }.forEach { r ->
                             com.vitrinapos.ui.components.FlatFilterChip(selected = role == r, onClick = { role = r }, label = { Text(Roles.short(r), fontSize = 13.sp, maxLines = 1) },
                                 modifier = Modifier.testTag("rol-$r"))
                         }
                     }
-                    Text(Roles.description(role), fontSize = 12.sp, color = AppTheme.extra.muted)
+                    Text(LocalAppState.current.let { a -> a.roleDescription(role, a.settings) }, fontSize = 12.sp, color = AppTheme.extra.muted)
                 } else if (lastAdmin) {
                     Text("Es el único administrador: no se puede cambiar su rol ni desactivarlo.", fontSize = 12.sp, color = AppTheme.extra.muted)
                 }

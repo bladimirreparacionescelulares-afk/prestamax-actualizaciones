@@ -315,12 +315,14 @@ private fun MainShell(app: AppState) {
     val mods = app.settings
     // El plan de la nube también decide qué se ve: si cambia (o llega después de abrir), se revisa la pantalla abierta.
     val planNow = app.graph.cloud?.plan?.collectAsState()?.value
-    LaunchedEffect(mods.modTaller, mods.modQuotes, mods.modLabels, mods.modImei, mods.modCarwash, mods.modSpa, mods.modPharma, mods.modInsurance, planNow) {
+    LaunchedEffect(mods.modTaller, mods.modQuotes, mods.modLabels, mods.modImei, mods.modCarwash, mods.modSpa, mods.modPharma, mods.modInsurance, planNow, app.usedNow, app.fiadosOnNow) {
         if (!app.moduleOn(app.tab)) app.selectTab(Screen.Home)
         if (app.stack.any { !app.moduleOn(it) }) app.selectTab(Screen.Home)
     }
     // Categorías repetidas sin productos (dos "20"): se quitan solas, una vez, cuando entra alguien que puede borrar registros.
     LaunchedEffect(app.user?.id) { kotlinx.coroutines.delay(3_000); app.cleanDuplicateCategories() }
+    // Lo que quedó encendido de otro tipo de negocio (sin datos ni extra) se apaga una sola vez (ver fitTypeOnce).
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(2_000); app.fitTypeOnce() }
     // Taller en la nube: la llave de los enlaces de las órdenes (WhatsApp y QR del recibo) se pide una vez si falta.
     LaunchedEffect(app.graph.cloud, mods.modTaller, mods.repairOnline) { app.ensureRepairKey() }
     // Fiados de equipos: la página del cliente usa la misma llave de los enlaces.
@@ -698,7 +700,7 @@ private fun BottomBar(app: AppState) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val mods = app.settings // se vuelve a dibujar al cambiar los módulos
-            bottomNav(app.chargesOrders(mods), mods.modTaller, app::allows).forEach { item ->
+            bottomNav(app.chargesOrders(mods), app.sees(com.vitrinapos.data.Feature.TALLER, mods), app::allows).forEach { item ->
                 val selected = app.tab == item.screen && app.stack.isEmpty()
                 val isSell = item.screen == Screen.Pos
                 Column(
@@ -783,9 +785,9 @@ private fun SideBar(app: AppState) {
                 Spacer(Modifier.height(6.dp))
             }
             app.repo.fiadoConf.collectAsState().value // el menú se vuelve a dibujar al encender o apagar Fiados de equipos
-            sideItems.filter { (s.modTaller || it.screen != Screen.Taller) && (s.modQuotes || it.screen != Screen.Quotes) && (s.modLabels || it.screen != Screen.Labels) &&
+            sideItems.filter { (app.sees(com.vitrinapos.data.Feature.TALLER, s) || it.screen != Screen.Taller) && (app.sees(com.vitrinapos.data.Feature.QUOTES, s) || it.screen != Screen.Quotes) && (app.sees(com.vitrinapos.data.Feature.LABELS, s) || it.screen != Screen.Labels) &&
                 (it.screen != Screen.OrdersToCharge || app.chargesOrders(s)) && (it.screen != Screen.OrdersToDeliver || app.deliversOrders(s)) &&
-                (it.screen != Screen.Deliveries || s.modDelivery) && !hiddenFor(s.businessType, it.screen) && app.allows(it.screen) }
+                (it.screen != Screen.Deliveries || app.sees(com.vitrinapos.data.Feature.DELIVERY, s)) && !hiddenFor(s.businessType, it.screen) && app.allows(it.screen) }
                 // Con "Cobrar en caja", "Por cobrar" son los pedidos: las ventas a crédito pasan a llamarse "Ventas a crédito".
                 .map { if (it.screen == Screen.Receivables && app.chargesOrders(s)) it.copy(label = "Ventas a crédito") else it }
                 .forEach { item ->

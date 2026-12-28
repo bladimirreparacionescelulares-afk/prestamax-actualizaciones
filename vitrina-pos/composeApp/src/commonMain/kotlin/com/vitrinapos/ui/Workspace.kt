@@ -91,6 +91,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.AppState
+import com.vitrinapos.offers
+import com.vitrinapos.sees
 import com.vitrinapos.Screen
 import com.vitrinapos.ui.components.touchVerticalScroll
 
@@ -424,15 +426,18 @@ fun lockedFeatures(app: AppState): List<LockedFeature> {
     val type = s.businessType
     // Los módulos que no usa un negocio de un módulo (lavadero, masajes): a los demás se les ve el menú de siempre.
     val single = type == com.vitrinapos.data.BusinessType.CARWASH.name || type == com.vitrinapos.data.BusinessType.SPA.name
+    // La regla única: con candado solo lo que su tipo trae o puede encender (o se compró como extra) y todavía no ve. A un spa
+    // o un lavadero nunca se le ofrece el taller ni las cotizaciones, ni los masajes a un lavadero.
+    fun locked(f: com.vitrinapos.data.Feature) = app.offers(f, s) && !app.sees(f, s)
     return buildList {
         if (single) {
-            if (!s.modCarwash && type != com.vitrinapos.data.BusinessType.SPA.name) add(LockedFeature("Lavadero", Icons.Rounded.DirectionsCar, "carwash"))
-            if (!s.modSpa) add(LockedFeature("Masajes", Icons.Rounded.Spa, "spa"))
-            if (!s.modTaller) add(LockedFeature("Taller", Icons.Rounded.Build, "taller"))
-            if (!s.modQuotes) add(LockedFeature("Cotizaciones", Icons.Rounded.Description, "cotizaciones"))
+            if (locked(com.vitrinapos.data.Feature.CARWASH)) add(LockedFeature("Lavadero", Icons.Rounded.DirectionsCar, "carwash"))
+            if (locked(com.vitrinapos.data.Feature.SPA)) add(LockedFeature("Masajes", Icons.Rounded.Spa, "spa"))
+            if (locked(com.vitrinapos.data.Feature.TALLER)) add(LockedFeature("Taller", Icons.Rounded.Build, "taller"))
+            if (locked(com.vitrinapos.data.Feature.QUOTES)) add(LockedFeature("Cotizaciones", Icons.Rounded.Description, "cotizaciones"))
         }
         // 1.87: lo que separa los planes y tiene su lugar en el menú (lo demás sale con candado en Configuración y en su pantalla).
-        if (!app.planHas(com.vitrinapos.data.PlanModules.ORDERS)) add(LockedFeature("Vender y cobrar en caja", Icons.Rounded.ReceiptLong, com.vitrinapos.data.PlanModules.ORDERS))
+        if (!app.planHas(com.vitrinapos.data.PlanModules.ORDERS) && app.offers(com.vitrinapos.data.Feature.ORDERS, s)) add(LockedFeature("Vender y cobrar en caja", Icons.Rounded.ReceiptLong, com.vitrinapos.data.PlanModules.ORDERS))
         if (!app.planHas(com.vitrinapos.data.PlanModules.HR)) add(LockedFeature("Nómina y préstamos", Icons.Rounded.Payments, com.vitrinapos.data.PlanModules.HR))
     }
 }

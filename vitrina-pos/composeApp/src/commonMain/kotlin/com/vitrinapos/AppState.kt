@@ -625,12 +625,28 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     }
 
     /** Farmacia (lotes, vencimientos, controlados, equivalentes): encendida y, en la nube, incluida en el plan. */
-    fun pharmaOn(s: AppSettings = settingsNow): Boolean = s.modPharma && planHas("farmacia")
+    fun pharmaOn(s: AppSettings = settingsNow): Boolean = sees(com.vitrinapos.data.Feature.PHARMA, s)
 
     /** Seguros (ARS): encendido y, en la nube, incluido en el plan. */
-    fun insuranceOn(s: AppSettings = settingsNow): Boolean = s.modInsurance && planHas("seguros")
+    fun insuranceOn(s: AppSettings = settingsNow): Boolean = sees(com.vitrinapos.data.Feature.INSURANCE, s)
 
-    /** Si el módulo de la pantalla está encendido en Configuración → Módulos. */
+    /**
+     * Regla única de qué ve cada tipo de negocio (ver FeaturesUi.kt): de qué tiene datos el negocio y si Fiados de equipos está
+     * encendido, como estado (las pantallas que preguntan con [sees] se vuelven a dibujar cuando cambian).
+     */
+    var usedNow by mutableStateOf(repo.usedFeatures.value)
+        private set
+    var fiadosOnNow by mutableStateOf(repo.fiadoConf.value.on)
+        private set
+    init {
+        scope.launch { repo.usedFeatures.collect { usedNow = it } }
+        scope.launch { repo.fiadoConf.collect { fiadosOnNow = it.on } }
+    }
+
+    /**
+     * Si el módulo de la pantalla está encendido en Configuración → Módulos y le corresponde al negocio (la regla única: un spa
+     * no abre el taller aunque el interruptor haya quedado encendido; así tampoco por un atajo o un enlace directo).
+     */
     fun moduleOn(screen: Screen): Boolean {
         // En la nube, además, el plan del negocio dice qué módulos tiene.
         graph.cloud?.plan?.value?.let { p ->
@@ -673,23 +689,32 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         }
         val s = repo.settings.value
         return when (screen) {
-            Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail, is Screen.RepairDeliver, is Screen.RepairDeliverMany, Screen.RepairStatuses, Screen.WorkshopReport -> s.modTaller
-            is Screen.FiadoNew -> repo.fiadoConf.value.on
-            Screen.Fiados, is Screen.FiadoDetail, Screen.FiadoReports, Screen.FiadoRoute -> repo.fiadoConf.value.on || repo.fiadosVersion.value > 0
-            Screen.FiadoSettings -> true
-            Screen.Quotes, is Screen.QuoteEditor -> s.modQuotes
-            Screen.Labels, Screen.LabelDesigner, Screen.LabelPrinter -> s.modLabels
-            is Screen.ProductUnits, Screen.ImeiSearch -> s.modImei
-            Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> s.modSpa
+            Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail, is Screen.RepairDeliver, is Screen.RepairDeliverMany, Screen.RepairStatuses, Screen.WorkshopReport -> sees(com.vitrinapos.data.Feature.TALLER, s)
+            is Screen.FiadoNew -> repo.fiadoConf.value.on && offers(com.vitrinapos.data.Feature.FIADOS, s)
+            Screen.Fiados, is Screen.FiadoDetail, Screen.FiadoReports, Screen.FiadoRoute -> sees(com.vitrinapos.data.Feature.FIADOS, s) || repo.fiadosVersion.value > 0
+            Screen.FiadoSettings -> offers(com.vitrinapos.data.Feature.FIADOS, s)
+            Screen.Quotes, is Screen.QuoteEditor -> sees(com.vitrinapos.data.Feature.QUOTES, s)
+            Screen.Labels, Screen.LabelDesigner, Screen.LabelPrinter -> sees(com.vitrinapos.data.Feature.LABELS, s)
+            is Screen.ProductUnits, Screen.ImeiSearch -> sees(com.vitrinapos.data.Feature.IMEI, s)
+            Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> sees(com.vitrinapos.data.Feature.SPA, s)
             Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup, Screen.WashTv, Screen.WashWashers,
-            Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans, Screen.WashMembersReport -> s.modCarwash
-            is Screen.Bookings -> com.vitrinapos.data.Bookings.moduleOn(s, bookingKindOf(screen.kind))
-            is Screen.BookingForm -> com.vitrinapos.data.Bookings.moduleOn(s, bookingKindOf(screen.kind))
-            Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> s.modInsurance
-            Screen.Expiry, Screen.ControlledBook, Screen.PharmaHome -> s.modPharma
-            Screen.PharmaTv -> com.vitrinapos.data.CustomerTv.sellsProducts(s)
-            Screen.Deliveries, is Screen.DeliveryForm, is Screen.DeliveryDetail -> s.modDelivery
-            Screen.ShopSettings -> s.modDelivery
+            Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans, Screen.WashMembersReport -> sees(com.vitrinapos.data.Feature.CARWASH, s)
+            is Screen.Bookings -> com.vitrinapos.data.Bookings.moduleOn(s, bookingKindOf(screen.kind)) && sees(if (bookingKindOf(screen.kind) == com.vitrinapos.data.BookingKind.WASH) com.vitrinapos.data.Feature.CARWASH else com.vitrinapos.data.Feature.SPA, s)
+            is Screen.BookingForm -> com.vitrinapos.data.Bookings.moduleOn(s, bookingKindOf(screen.kind)) && sees(if (bookingKindOf(screen.kind) == com.vitrinapos.data.BookingKind.WASH) com.vitrinapos.data.Feature.CARWASH else com.vitrinapos.data.Feature.SPA, s)
+            Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> sees(com.vitrinapos.data.Feature.INSURANCE, s)
+            Screen.Expiry, Screen.ControlledBook, Screen.PharmaHome -> sees(com.vitrinapos.data.Feature.PHARMA, s)
+            Screen.PharmaTv -> com.vitrinapos.data.CustomerTv.sellsProducts(s) && offers(com.vitrinapos.data.Feature.CUSTOMER_TV, s)
+            Screen.Deliveries, is Screen.DeliveryForm, is Screen.DeliveryDetail -> sees(com.vitrinapos.data.Feature.DELIVERY, s)
+            Screen.ShopSettings -> sees(com.vitrinapos.data.Feature.DELIVERY, s)
+            // Lo que se enciende en su propia pantalla: se abre donde se le ofrece (un spa no ve Cobrar en caja ni las áreas).
+            Screen.OrderSettings, Screen.OrderNew, is Screen.OrderSent, Screen.OrdersToCharge, Screen.OrdersToDeliver, is Screen.OrderDetail -> offers(com.vitrinapos.data.Feature.ORDERS, s)
+            Screen.AreaSettings -> offers(com.vitrinapos.data.Feature.AREAS, s)
+            Screen.WholesaleSettings -> offers(com.vitrinapos.data.Feature.WHOLESALE, s)
+            Screen.LoyaltySettings -> offers(com.vitrinapos.data.Feature.LOYALTY, s)
+            Screen.Envases -> sees(com.vitrinapos.data.Feature.ENVASES, s)
+            Screen.Promotions, Screen.PromoReport -> sees(com.vitrinapos.data.Feature.PROMOS, s)
+            Screen.ScaleLabels, Screen.ScaleDevice, Screen.ScaleSend -> scaleShown(s)
+            Screen.WhatsAppSettings -> waTemplates(s).isNotEmpty()
             else -> true
         }
     }
@@ -865,8 +890,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
      */
     fun closedWorkspace(s: AppSettings = settingsNow): com.vitrinapos.ui.Workspace? = when (s.businessType) {
         com.vitrinapos.data.BusinessType.PHARMACY.name -> com.vitrinapos.ui.Workspace.PHARMACY.takeIf { pharmaOn(s) }
-        com.vitrinapos.data.BusinessType.CARWASH.name -> com.vitrinapos.ui.Workspace.CARWASH.takeIf { s.modCarwash && planHas("carwash") }
-        com.vitrinapos.data.BusinessType.SPA.name -> com.vitrinapos.ui.Workspace.SPA.takeIf { s.modSpa && planHas("spa") }
+        com.vitrinapos.data.BusinessType.CARWASH.name -> com.vitrinapos.ui.Workspace.CARWASH.takeIf { sees(com.vitrinapos.data.Feature.CARWASH, s) }
+        com.vitrinapos.data.BusinessType.SPA.name -> com.vitrinapos.ui.Workspace.SPA.takeIf { sees(com.vitrinapos.data.Feature.SPA, s) }
         else -> null
     }
 
@@ -976,7 +1001,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         if (!com.vitrinapos.data.CodeLink.valid(c)) return false
         if (com.vitrinapos.data.GiftCards.looksLikeCode(c) || com.vitrinapos.data.Washes.looksLikeCode(c) || com.vitrinapos.data.Bookings.looksLikeCode(c) ||
             com.vitrinapos.data.WashMembers.codeIn(c) != null || com.vitrinapos.data.Orders.looksLikeCode(c) || com.vitrinapos.print.Ticket.parseSaleCode(c) != null) return false
-        if (settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(c) != null) return false
+        if (sees(com.vitrinapos.data.Feature.TALLER) && com.vitrinapos.data.parseRepairCode(c) != null) return false
         return true
     }
 
@@ -1031,8 +1056,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
      * configurada) o si el panel la activó como módulo extra. Una farmacia o una tienda de celulares no ve sus opciones
      * (se registre así o cambie de tipo después), salvo que se la activen desde el panel.
      */
-    fun scaleShown(s: com.vitrinapos.data.AppSettings = settingsNow): Boolean =
-        com.vitrinapos.data.ModuleVisibility.scaleShown(s, repo.products.value.any { it.active == 1L && com.vitrinapos.data.Scale.isWeight(it.unit) }, planExtras())
+    fun scaleShown(s: com.vitrinapos.data.AppSettings = settingsNow): Boolean = offers(com.vitrinapos.data.Feature.SCALE, s)
 
     private var categoriesCleaned = false
 
@@ -1051,8 +1075,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     fun planExtras(): List<String>? = graph.cloud?.plan?.value?.extras
 
     /** Si la fila del módulo sale en Configuración → Módulos (solo lo del negocio; ver [com.vitrinapos.data.ModuleVisibility]). */
-    fun moduleShown(m: com.vitrinapos.data.ModuleRow, s: com.vitrinapos.data.AppSettings = settingsNow): Boolean =
-        com.vitrinapos.data.ModuleVisibility.shown(s, m, planExtras())
+    fun moduleShown(m: com.vitrinapos.data.ModuleRow, s: com.vitrinapos.data.AppSettings = settingsNow): Boolean = offers(m.feature, s)
 
     /** Unidad de los productos que se venden por peso (para el ticket: "1.250 lb x 320.00/lb"). */
     fun weightUnits(): Map<Long, String> =

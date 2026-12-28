@@ -31,6 +31,8 @@ import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.roleDescription
+import com.vitrinapos.rolesFor
 import com.vitrinapos.Screen
 import com.vitrinapos.data.*
 import com.vitrinapos.db.Advance
@@ -530,9 +532,11 @@ fun EmployeeFormScreen(id: Long?) {
                 }
                 if (usesApp) {
                     Spacer(Modifier.height(8.dp))
-                    Two({ m -> SelectField("Rol en el programa", Roles.label(role), Roles.all.map(Roles::label), m) { l -> role = Roles.all.first { Roles.label(it) == l } } },
+                    // Solo los roles de su negocio (Técnico con el taller, Mensajero con pedidos a domicilio); el que ya tiene, siempre.
+                    val roles = app.rolesFor(app.settings, old?.role)
+                    Two({ m -> SelectField("Rol en el programa", Roles.label(role), roles.map(Roles::label), m) { l -> role = roles.first { Roles.label(it) == l } } },
                         { m -> Field(if (needsPin) "PIN (4 a 6 números)" else "PIN nuevo (opcional)", pin, { pin = it.filter(Char::isDigit).take(6) }, m, "••••", KeyboardType.NumberPassword, visual = PasswordVisualTransformation()) })
-                    Text(Roles.description(role), fontSize = 12.sp, color = AppTheme.extra.muted)
+                    Text(app.roleDescription(role, app.settings), fontSize = 12.sp, color = AppTheme.extra.muted)
                 }
                 Text("Sin entrada al programa igual tiene asistencia, nómina, vacaciones y todo lo demás.", fontSize = 12.5.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 10.dp))
                 if (old != null) {

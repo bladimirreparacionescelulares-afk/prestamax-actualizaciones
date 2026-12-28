@@ -57,6 +57,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.sees
+import com.vitrinapos.waOptInText
 import com.vitrinapos.Screen
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.SaleStatus
@@ -191,7 +193,7 @@ fun ClientFormScreen(id: Long?) {
     fun save() {
         showErrors = true
         if (name.isBlank()) return
-        val spa = app.settingsNow.modSpa
+        val spa = app.sees(com.vitrinapos.data.Feature.SPA)
         if (spa && com.vitrinapos.data.Birthday.normalize(birthday) == null) return
         scope.launch {
             val newId = app.repo.saveClient(id, name, phone, email, docId, address, notes, healthNotes = if (spa) health else null, birthday = if (spa) birthday else null,
@@ -207,7 +209,9 @@ fun ClientFormScreen(id: Long?) {
     }) else null) {
         TextInput(name, { name = it }, "Nombre *", error = if (showErrors && name.isBlank()) "Escribe el nombre" else null)
         TextInput(phone, { phone = it }, "Teléfono", keyboard = KeyboardType.Phone)
-        if (phone.count { it.isDigit() } >= 7 || waOptIn) WaOptInBox(waOptIn) { waOptIn = it }
+        // Solo si al negocio le aplica alguna plantilla de WhatsApp automático, con lo que recibe en su negocio (un spa: sus citas).
+        val waWhat = app.waOptInText(app.settings)
+        if ((phone.count { it.isDigit() } >= 7 || waOptIn) && waWhat != null) WaOptInBox(waOptIn, what = waWhat) { waOptIn = it }
         val taxCheck = com.vitrinapos.fiscal.TaxId.check(docId)
         TextInput(
             docId, { docId = it }, "Cédula o RNC", keyboard = KeyboardType.Number,
@@ -219,7 +223,7 @@ fun ClientFormScreen(id: Long?) {
         TextInput(notes, { notes = it }, "Notas", singleLine = false, minLines = 2)
         // Venta al por mayor (85): al escogerlo en Vender, toda la venta va a precio por mayor.
         if (app.settings.wholesaleOn) WholesaleClientSwitch(wholesale) { wholesale = it }
-        if (app.settings.modSpa) {
+        if (app.sees(com.vitrinapos.data.Feature.SPA, app.settings)) {
             com.vitrinapos.ui.components.DatePickerField(birthday, { birthday = it }, "Cumpleaños (día/mes)", placeholder = "4/12", format = com.vitrinapos.data.DatePick.Format.DAY_MONTH,
                 error = if (com.vitrinapos.data.Birthday.normalize(birthday) == null) "Escríbelo como día/mes: 4/12" else null, title = "Cumpleaños", noneLabel = "Sin cumpleaños")
             TextInput(health, { health = it }, "Notas de salud y preferencias", singleLine = false, minLines = 2,
@@ -426,7 +430,7 @@ fun ClientDetailScreen(id: Long) {
                     if (client.address.isNotBlank()) KeyValue("Dirección", client.address)
                     KeyValue("Cliente desde", Time.date(client.createdAt))
                     // WhatsApp automático: si aceptó recibir avisos (o si se dio de baja respondiendo BAJA).
-                    if (client.phone.isNotBlank() || client.waOptAt != null) KeyValue("Avisos por WhatsApp", when {
+                    if ((client.phone.isNotBlank() && app.waOptInText(s) != null) || client.waOptAt != null) KeyValue("Avisos por WhatsApp", when {
                         client.waOptIn == 1L -> "Acepta" + (client.waOptAt?.let { " (desde el ${Time.date(it)})" } ?: "")
                         client.waOptAt != null -> "No (desde el ${Time.date(client.waOptAt!!)})"
                         else -> "No ha aceptado"
@@ -439,7 +443,8 @@ fun ClientDetailScreen(id: Long) {
                     Button(onClick = { app.cartClient = client; app.selectTab(Screen.Pos) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
                         Icon(Icons.Rounded.ShoppingCart, null); Spacer(Modifier.width(6.dp)); Text("Venderle")
                     }
-                    OutlinedButton(onClick = { app.open(Screen.QuoteEditor(clientId = id)) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                    // "Cotizar" solo con las cotizaciones (sin ellas el botón no llevaba a ningún lado).
+                    if (app.allows(Screen.QuoteEditor(clientId = id))) OutlinedButton(onClick = { app.open(Screen.QuoteEditor(clientId = id)) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
                         Text("Cotizar")
                     }
                 }

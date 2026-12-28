@@ -105,15 +105,17 @@ object ProductTemplates {
      * Las listas que le tocan a este negocio: la de su tipo y las de los módulos que tiene encendidos (el taller, la
      * farmacia, el lavadero, el spa), sin repetir. Sin tipo de negocio elegido, ninguna: se escoge a mano ("¿Qué vendes?").
      */
-    fun forSettings(s: AppSettings): List<Pick> {
+    fun forSettings(s: AppSettings, ctx: FeatureCtx = FeatureCtx(s)): List<Pick> {
         val type = BusinessType.of(s.businessType) ?: return emptyList()
         val out = LinkedHashMap<String, Pick>()
         byType[type]?.let { out[it] = Pick(it, "Tu tipo de negocio") }
         fun module(on: Boolean, id: String, why: String) { if (on && id !in out) out[id] = Pick(id, why) }
-        module(s.modTaller, "taller", "Tienes el taller")
-        module(s.modPharma || s.modInsurance, "farmacia", "Tienes la farmacia")
-        module(s.modCarwash, "lavadero", "Tienes el lavadero")
-        module(s.modSpa, "belleza", "Tienes el spa")
+        // Lo que ve (la regla única): un interruptor que quedó encendido de otro tipo no sugiere su lista.
+        fun sees(f: Feature) = BusinessFeatures.shown(ctx, f)
+        module(sees(Feature.TALLER), "taller", "Tienes el taller")
+        module(sees(Feature.PHARMA) || sees(Feature.INSURANCE), "farmacia", "Tienes la farmacia")
+        module(sees(Feature.CARWASH), "lavadero", "Tienes el lavadero")
+        module(sees(Feature.SPA), "belleza", "Tienes el spa")
         return out.values.toList()
     }
 

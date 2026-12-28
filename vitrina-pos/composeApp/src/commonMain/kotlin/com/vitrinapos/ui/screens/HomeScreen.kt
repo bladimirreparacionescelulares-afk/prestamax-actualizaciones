@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.sees
 import com.vitrinapos.Screen
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.SaleStatus
@@ -186,7 +187,7 @@ fun HomeScreen() {
 
             // Accesos rápidos
             // Accesos según los permisos del usuario.
-            val spaHome = s.modSpa && s.businessType == com.vitrinapos.data.BusinessType.SPA.name
+            val spaHome = app.sees(com.vitrinapos.data.Feature.SPA, s) && s.businessType == com.vitrinapos.data.BusinessType.SPA.name
             val quick = if (spaHome) listOf(
                 Triple(Icons.Rounded.CalendarMonth, "Nueva cita", Screen.AppointmentForm(day = today)),
                 Triple(Icons.Rounded.Spa, "Paquetes", Screen.Spa),
@@ -380,7 +381,7 @@ private fun OverdueCreditCard() {
 private fun TodayAppointmentsCard() {
     val app = LocalAppState.current
     val st = app.settings
-    if (!st.modSpa || !app.allows(Screen.Agenda)) return
+    if (!app.sees(com.vitrinapos.data.Feature.SPA, st) || !app.allows(Screen.Agenda)) return
     val products by app.repo.products.collectAsState()
     // Recién creada la cuenta como centro de masajes (sin servicios todavía): el asistente sale solo una vez.
     val canSetup = !st.spaSetupDone && app.can(com.vitrinapos.data.Permission.SETTINGS)

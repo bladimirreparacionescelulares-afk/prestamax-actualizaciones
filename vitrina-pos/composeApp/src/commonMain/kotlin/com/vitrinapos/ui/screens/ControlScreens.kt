@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.sees
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.Time
 import com.vitrinapos.data.fmtQty
@@ -167,7 +168,7 @@ fun MergeProductsScreen(productId: Long) {
                     KeyValue("Existencia", "${all.sumOf { it.stock }.fmtQty()} ${keep.unit}")
                     KeyValue("Costo promedio", Money.format(avg, sym))
                     KeyValue("Código", keep.code)
-                    Text("Los códigos de los otros también lo encuentran al escanear. Ventas, compras, IMEI y kardex pasan a este producto.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    Text("Los códigos de los otros también lo encuentran al escanear. " + (if (LocalAppState.current.sees(com.vitrinapos.data.Feature.IMEI)) "Ventas, compras, IMEI y kardex" else "Ventas, compras y kardex") + " pasan a este producto.", fontSize = 12.sp, color = AppTheme.extra.muted)
                 }
             }
         }

@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.sees
 import com.vitrinapos.Screen
 import com.vitrinapos.data.Clock
 import com.vitrinapos.data.CustomerTv
@@ -331,7 +332,12 @@ private fun Title(text: String) {
 private fun KindChips(selected: String, onPick: (String) -> Unit) {
     val ex = AppTheme.extra
     Row(Modifier.fillMaxWidth().touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CustomerTv.kinds.forEach { k ->
+        // Solo el tipo de su negocio y "Tienda" (y el que ya eligió); con tipo Otro o sin elegir, todos.
+        val app = LocalAppState.current
+        val st = app.settings
+        val bt = com.vitrinapos.data.BusinessType.of(st.businessType)
+        val mine = CustomerTv.kindFor(st.businessType, app.pharmaOn(st))
+        CustomerTv.kinds.filter { k -> bt == null || bt == com.vitrinapos.data.BusinessType.OTHER || k.key == selected || k.key == mine || k.key == CustomerTv.STORE }.forEach { k ->
             val on = k.key == selected
             Surface(
                 shape = RoundedCornerShape(14.dp), color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
@@ -376,8 +382,19 @@ private fun CardsEditor(d: TvDraft, onChange: (TvDraft) -> Unit, onPick: (Pick) 
     var open by remember { mutableStateOf(previewOpen) }
     var more by remember { mutableStateOf(false) }
     val suggested = CustomerTv.suggestedCards(d.kind).map { it.first }.toSet()
-    val main = d.cards.filter { it.first in suggested || it.second }
-    val rest = d.cards.filter { it !in main }
+    // Las tarjetas de otros negocios no salen (la regla única): las del taller con el taller, la báscula donde se pesa, las
+    // cotizaciones con cotizaciones y el crédito a maestros en la ferretería. Una que ya está puesta sale siempre.
+    val bt = com.vitrinapos.data.BusinessType.of(app.settings.businessType)
+    fun allowed(c: CustomerTv.Card) = when (c) {
+        CustomerTv.Card.REPAIRS, CustomerTv.Card.REPAIR_STATUS -> app.sees(com.vitrinapos.data.Feature.TALLER)
+        CustomerTv.Card.SCALE -> app.scaleShown()
+        CustomerTv.Card.QUOTE -> app.sees(com.vitrinapos.data.Feature.QUOTES)
+        CustomerTv.Card.CREDIT -> bt == null || bt == com.vitrinapos.data.BusinessType.HARDWARE || bt == com.vitrinapos.data.BusinessType.OTHER
+        else -> true
+    }
+    val cards = d.cards.filter { allowed(it.first) || it.second }
+    val main = cards.filter { it.first in suggested || it.second }
+    val rest = cards.filter { it !in main }
     fun set(c: CustomerTv.Card, v: Boolean) = onChange(d.copy(cards = d.cards.map { if (it.first == c) c to v else it }))
     /** Sube ([by] = -1) o baja (1) la tarjeta en la lista: la TV las muestra en ese orden. */
     fun move(c: CustomerTv.Card, by: Int) = onChange(d.copy(cards = CustomerTv.moveCard(d.cards, main.map { it.first }, c, by)))

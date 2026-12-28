@@ -53,6 +53,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.waTemplates
 import com.vitrinapos.Screen
 import com.vitrinapos.data.WhatsAppAuto
 import com.vitrinapos.net.WaAccountReq
@@ -85,10 +86,13 @@ object WhatsAppPreview {
     fun reset() { status = null; cloud = false }
 }
 
-/** Lo que se sabe sin la nube (lo público que bajó a este equipo). Las plantillas de Masajes, solo con el módulo. */
-private fun statusOf(p: WhatsAppAuto.Public, modSpa: Boolean) = WaStatus(
+/**
+ * Lo que se sabe sin la nube (lo público que bajó a este equipo). Solo las plantillas que le aplican al negocio ([applying]: la
+ * regla única; un spa ve las de citas, no las de cuotas ni la del taller).
+ */
+private fun statusOf(p: WhatsAppAuto.Public, applying: List<WhatsAppAuto.Tpl>) = WaStatus(
     on = p.on, number = p.number, name = p.name, check = p.check, rate = p.rate, cost = WhatsAppAuto.cost(0, p.rate),
-    templates = WhatsAppAuto.Tpl.entries.filter { WhatsAppAuto.shown(it, modSpa) }.map { t -> WaTemplateInfo(t.key, t.title, t.preview, p.tpl(t).on, p.tpl(t).status) },
+    templates = applying.map { t -> WaTemplateInfo(t.key, t.title, t.preview, p.tpl(t).on, p.tpl(t).status) },
 )
 
 private object WaColors {
@@ -117,8 +121,11 @@ fun WhatsAppSettingsScreen() {
     val cloud = app.graph.cloud
     val inCloud = cloud != null || WhatsAppPreview.cloud
     val pub by app.repo.waConf.collectAsState()
-    val modSpa = app.settings.modSpa
-    var st by remember { mutableStateOf(WhatsAppPreview.status ?: statusOf(pub, modSpa)) }
+    val applying = app.waTemplates(app.settings)
+    val keys = applying.map { it.key }.toSet()
+    // Lo que diga la nube (o una captura) también pasa por la regla: nunca sale una plantilla que no le aplica.
+    fun only(s: WaStatus) = s.copy(templates = s.templates.filter { it.key in keys })
+    var st by remember { mutableStateOf(only(WhatsAppPreview.status ?: statusOf(pub, applying))) }
     var phoneId by remember { mutableStateOf(st.phoneNumberId) }
     var wabaId by remember { mutableStateOf(st.wabaId) }
     var token by remember { mutableStateOf("") }
@@ -130,7 +137,7 @@ fun WhatsAppSettingsScreen() {
     var testing by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
     fun take(s: WaStatus) {
-        st = s; phoneId = s.phoneNumberId.ifBlank { phoneId }; wabaId = s.wabaId.ifBlank { wabaId }; rate = s.rate.toString()
+        st = only(s); phoneId = s.phoneNumberId.ifBlank { phoneId }; wabaId = s.wabaId.ifBlank { wabaId }; rate = s.rate.toString()
         token = ""; secret = ""; changeToken = false; changeSecret = false
     }
     LaunchedEffect(Unit) {
@@ -374,7 +381,7 @@ private fun TemplatesPanel(st: WaStatus, enabled: Boolean, modifier: Modifier, o
 private fun WebhookPanel(st: WaStatus, modifier: Modifier, onRemove: () -> Unit) {
     FiadoPanel(modifier.testTag("whatsapp-webhook")) {
         Text("Avisos de entregado y leído", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-        Text("En Meta (WhatsApp → Configuración → Webhook) pega esta dirección y la clave de verificación, y suscríbete a \"messages\". Así ves en cada fiado si el mensaje llegó o se leyó, y si un cliente responde BAJA deja de recibir avisos.",
+        Text("En Meta (WhatsApp → Configuración → Webhook) pega esta dirección y la clave de verificación, y suscríbete a \"messages\". Así ves si cada mensaje llegó o se leyó, y si un cliente responde BAJA deja de recibir avisos.",
             fontSize = 12.5.sp, color = AppTheme.extra.muted, lineHeight = 17.sp)
         Spacer(Modifier.height(8.dp))
         listOf("Dirección (Callback URL)" to st.webhookUrl, "Clave de verificación (Verify token)" to st.verifyToken).forEach { (label, value) ->
@@ -418,7 +425,7 @@ private fun WaTestDialog(phone: String, onDismiss: () -> Unit, onSend: (String) 
 
 /** "Acepta recibir avisos por WhatsApp" (en el nuevo fiado y en la ficha del cliente). */
 @Composable
-fun WaOptInBox(checked: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
+fun WaOptInBox(checked: Boolean, modifier: Modifier = Modifier, what: String = "Recordatorios de cuotas y recibos", onChange: (Boolean) -> Unit) {
     val g = FiadoColors.green
     val dark = AppTheme.extra.isDark
     Row(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (checked) (if (dark) g.copy(alpha = 0.16f) else Color(0xFFF1FAF7)) else MaterialTheme.colorScheme.surface)
@@ -431,7 +438,7 @@ fun WaOptInBox(checked: Boolean, modifier: Modifier = Modifier, onChange: (Boole
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text("Acepta recibir avisos por WhatsApp", fontWeight = FontWeight.ExtraBold, fontSize = 14.5.sp)
-            Text("Recordatorios de cuotas y recibos. Puede darse de baja cuando quiera.", fontSize = 12.5.sp, color = AppTheme.extra.muted, lineHeight = 16.sp)
+            Text("$what. Puede darse de baja cuando quiera.", fontSize = 12.5.sp, color = AppTheme.extra.muted, lineHeight = 16.sp)
         }
     }
 }

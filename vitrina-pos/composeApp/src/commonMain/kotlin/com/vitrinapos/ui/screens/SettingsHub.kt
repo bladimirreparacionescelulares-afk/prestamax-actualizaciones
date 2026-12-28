@@ -61,6 +61,10 @@ import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.Screen
 import com.vitrinapos.data.AppSettings
+import com.vitrinapos.data.Feature
+import com.vitrinapos.offers
+import com.vitrinapos.sees
+import com.vitrinapos.waTemplates
 import com.vitrinapos.data.Time
 import com.vitrinapos.ui.components.AppCard
 import com.vitrinapos.ui.components.Avatar
@@ -101,8 +105,33 @@ internal class SettingsEntry(
 
 private fun norm(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}"), "").trim()
 
-/** [quotes]: el módulo de cotizaciones está encendido (sin él, la parte se llama solo "Ventas"). */
-internal fun settingsEntries(quotes: Boolean = true): List<SettingsEntry> = listOf(
+/** Las palabras del buscador de cada módulo (solo las de lo que se le ofrece al negocio). */
+private val MODULE_WORDS: Map<Feature, String> = linkedMapOf(
+    Feature.TALLER to "taller garantia diagnostico", Feature.IMEI to "imei", Feature.VARIANTS to "variantes", Feature.CARWASH to "lavadero",
+    Feature.SPA to "masajes spa", Feature.DELIVERY to "domicilio delivery mensajero", Feature.ENVASES to "envases cascos",
+    Feature.PROMOS to "promociones 3x2 combo", Feature.RECIPES to "recetas produccion", Feature.LOYALTY to "puntos", Feature.FIADOS to "fiados cuotas",
+)
+
+/** WhatsApp automático: lo que sale solo en este negocio (las plantillas que le aplican). */
+private fun waHint(app: AppState?): String {
+    val t = app?.waTemplates() ?: return "Recordatorios y recibos que salen solos por tu WhatsApp Business"
+    val parts = listOfNotNull("recordatorios de citas".takeIf { t.any { it.feature == Feature.SPA } }, "aviso de equipo listo".takeIf { t.any { it.feature == Feature.TALLER } },
+        "recordatorios y recibos de cuotas".takeIf { t.any { it.feature == Feature.FIADOS } })
+    if (parts.isEmpty()) return "Avisos que salen solos por tu WhatsApp Business"
+    return (if (parts.size == 1) parts[0] else parts.dropLast(1).joinToString(", ") + " y " + parts.last()).replaceFirstChar { it.uppercase() } + " que salen solos por tu WhatsApp Business"
+}
+
+private fun waWords(app: AppState?): String {
+    val t = app?.waTemplates() ?: return "recibo cuota fiado taller listo"
+    return listOfNotNull("cita agendada".takeIf { t.any { it.feature == Feature.SPA } }, "taller listo".takeIf { t.any { it.feature == Feature.TALLER } },
+        "recibo cuota fiado".takeIf { t.any { it.feature == Feature.FIADOS } }).joinToString(" ")
+}
+
+/**
+ * [quotes]: el módulo de cotizaciones está encendido (sin él, la parte se llama solo "Ventas"). [app]: para que los ejemplos y las
+ * palabras del buscador sean las de su negocio (la regla única: un spa que busca "taller" no encuentra Módulos por esa palabra).
+ */
+internal fun settingsEntries(quotes: Boolean = true, app: AppState? = null): List<SettingsEntry> = listOf(
     SettingsEntry("negocio", Icons.Rounded.Store, Color(0xFFEF6C00), "Negocio", "Nombre, logo, RNC y dirección", SETTINGS_GROUPS[0],
         "logo nombre rnc direccion telefono eslogan vendedor") { a -> a.settingsNow.let { s -> s.taxId.takeIf { it.isNotBlank() }?.let { "RNC $it" } ?: s.businessName } },
     SettingsEntry("impuestos", Icons.Rounded.Percent, Color(0xFF2E7D32), "Impuestos y moneda", "El impuesto y la moneda de los precios", SETTINGS_GROUPS[0],
@@ -127,7 +156,7 @@ internal fun settingsEntries(quotes: Boolean = true): List<SettingsEntry> = list
         "por mayor mayorista al por mayor precio cantidad colmado distribuidor revendedor cliente por mayor lista de precios", target = Screen.WholesaleSettings) { app ->
         app.settingsNow.let { s -> if (s.wholesaleOn) "Encendido · precio normal menos ${s.wholesalePct} %" else "Apagado" }
     },
-    SettingsEntry("areas", Icons.Rounded.Storefront, Color(0xFFE0612F), "Áreas del negocio", "Un solo RNC dividido en partes: colmado, ferretería…", SETTINGS_GROUPS[0],
+    SettingsEntry("areas", Icons.Rounded.Storefront, Color(0xFFE0612F), "Áreas del negocio", "Un solo RNC dividido en partes: " + (app?.let { com.vitrinapos.data.BusinessCopy.areasExample(it.settingsNow) } ?: "colmado, ferretería…"), SETTINGS_GROUPS[0],
         "area areas colmado ferreteria seccion parte division departamento local", target = Screen.AreaSettings) { app ->
         app.settingsNow.let { s -> if (s.areasOn) app.activeAreas().joinToString(" · ") { it.name }.ifBlank { "Encendido" } else "Apagado: todo junto" }
     },
@@ -141,17 +170,16 @@ internal fun settingsEntries(quotes: Boolean = true): List<SettingsEntry> = list
         com.vitrinapos.data.OnlineCatalog.config(app.settingsNow).let { c -> if (c.on) "Encendido" + (app.settingsNow.bookingSlug.takeIf { it.isNotBlank() }?.let { " · …/c/$it" } ?: "") else "Apagado" }
     },
     SettingsEntry("modulos", Icons.Rounded.Extension, Color(0xFF6A1B9A), "Módulos", "Lo que se muestra según tu tipo de negocio", SETTINGS_GROUPS[0],
-        "taller imei variantes lavadero masajes spa etiquetas tipo de negocio garantia diagnostico domicilio delivery mensajero envases cascos promociones 3x2 combo recetas produccion puntos") { app ->
-        app.settingsNow.let { s ->
-            listOfNotNull("Taller".takeIf { s.modTaller }, "IMEI".takeIf { s.modImei }, "Variantes".takeIf { s.modVariants },
-                "Lavadero".takeIf { s.modCarwash }, "Masajes".takeIf { s.modSpa }, "Cotizaciones".takeIf { s.modQuotes },
-                "A domicilio".takeIf { s.modDelivery }, "Envases".takeIf { s.modEnvases }, "Promociones".takeIf { s.modPromos },
-                "Recetas".takeIf { s.modRecipes }).joinToString(", ").ifBlank { "Ninguno extra" }
-        }
+        "etiquetas tipo de negocio " + MODULE_WORDS.filter { (f, _) -> app?.offers(f) ?: true }.values.joinToString(" ")) { app ->
+        // Lo que ve (la regla única), no los interruptores: uno que quedó encendido de otro tipo no se nombra.
+        listOfNotNull("Taller".takeIf { app.sees(Feature.TALLER) }, "IMEI".takeIf { app.sees(Feature.IMEI) }, "Variantes".takeIf { app.sees(Feature.VARIANTS) },
+            "Lavadero".takeIf { app.sees(Feature.CARWASH) }, "Masajes".takeIf { app.sees(Feature.SPA) }, "Cotizaciones".takeIf { app.sees(Feature.QUOTES) },
+            "A domicilio".takeIf { app.sees(Feature.DELIVERY) }, "Envases".takeIf { app.sees(Feature.ENVASES) }, "Promociones".takeIf { app.sees(Feature.PROMOS) },
+            "Recetas".takeIf { app.sees(Feature.RECIPES) }).joinToString(", ").ifBlank { "Ninguno extra" }
     },
     // WhatsApp automático (Meta WhatsApp Cloud API): los avisos salen solos por el número de WhatsApp Business del negocio.
-    SettingsEntry("whatsapp", Icons.Rounded.Forum, Color(0xFF1FA45B), "WhatsApp automático", "Recordatorios y recibos que salen solos por tu WhatsApp Business", SETTINGS_GROUPS[3],
-        "whatsapp automatico meta business api mensajes recordatorio recibo plantilla aviso cuota fiado taller listo", target = Screen.WhatsAppSettings) { app ->
+    SettingsEntry("whatsapp", Icons.Rounded.Forum, Color(0xFF1FA45B), "WhatsApp automático", waHint(app), SETTINGS_GROUPS[3],
+        "whatsapp automatico meta business api mensajes recordatorio plantilla aviso " + waWords(app), target = Screen.WhatsAppSettings) { app ->
         app.repo.waConf.value.let { p ->
             when {
                 p.on && p.check.isNotBlank() -> "Revisar la conexión"

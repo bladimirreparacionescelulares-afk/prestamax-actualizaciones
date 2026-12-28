@@ -75,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.sees
 import com.vitrinapos.Screen
 import com.vitrinapos.data.CountLine
 import com.vitrinapos.data.LineInput
@@ -179,7 +180,7 @@ fun InventoryScreen() {
                 if (canStock) add(Triple(Icons.Rounded.Checklist, "Conteo físico", if (app.repo.countDraft().isNotEmpty()) "Hay un conteo en curso" else "Cuenta con el escáner") to { app.open(Screen.StockCount) })
                 if (canStock) add(Triple(Icons.Rounded.RemoveShoppingCart, "Merma", "Dañado, vencido, pérdida…") to { loss = true })
                 if (canStock && hasBatch && app.allows(Screen.Production())) add(Triple(Icons.Rounded.BakeryDining, "Producción", "Producir por tandas: pan, bizcochos…") to { app.open(Screen.Production()) })
-                if (app.settings.modImei) add(Triple(Icons.Rounded.PhoneAndroid, "Buscar IMEI", "En existencia o vendido") to { app.open(Screen.ImeiSearch) })
+                if (app.sees(com.vitrinapos.data.Feature.IMEI, app.settings)) add(Triple(Icons.Rounded.PhoneAndroid, "Buscar IMEI", "En existencia o vendido") to { app.open(Screen.ImeiSearch) })
                 if (canStock) add(Triple(Icons.Rounded.History, "Movimientos", "Todo lo que entra y sale") to { app.open(Screen.StockMoves) })
                 // Pedido sugerido (todos los negocios): lo que hace falta pedir, por proveedor, listo para mandar.
                 // Carnicería: recibir la carne cualquier día (por kilos) y despiezar las piezas, en los negocios que pesan.

@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.sees
 import com.vitrinapos.Screen
 import com.vitrinapos.data.Accessories
 import com.vitrinapos.data.Condition
@@ -214,7 +215,7 @@ suspend fun AppState.showRepairByCode(text: String): Boolean = findRepairByCode(
  * negocio y el número que no existe se avisan. Devuelve true si el texto era de una orden.
  */
 private suspend fun AppState.findRepairByCode(text: String, found: (RepairOrder) -> Unit): Boolean {
-    if (!settingsNow.modTaller) return false
+    if (!sees(com.vitrinapos.data.Feature.TALLER)) return false
     val n = parseRepairCode(text) ?: return false
     // El enlace dice de qué negocio es: el recibo de otro taller no abre una orden de este con el mismo número.
     val link = com.vitrinapos.data.RepairLink.parse(text)
@@ -232,7 +233,7 @@ private suspend fun AppState.findRepairByCode(text: String, found: (RepairOrder)
  */
 fun AppState.repairStatusLink(number: Long): String? {
     val s = settingsNow
-    if (!graph.inCloud || !s.modTaller || !s.repairOnline || !com.vitrinapos.data.RepairLink.usable(s.repairKey)) return null
+    if (!graph.inCloud || !sees(com.vitrinapos.data.Feature.TALLER, s) || !s.repairOnline || !com.vitrinapos.data.RepairLink.usable(s.repairKey)) return null
     val biz = graph.cloudBusinessId ?: return null
     graph.cloud?.plan?.value?.modules?.let { if ("taller" !in it) return null }
     return com.vitrinapos.data.RepairLink.url(graph.cloudUrl, biz, s.repairKey, number)
@@ -242,7 +243,7 @@ fun AppState.repairStatusLink(number: Long): String? {
 suspend fun AppState.ensureRepairKey() {
     val s = settingsNow
     val cloud = graph.cloud ?: return
-    if (!s.modTaller || !s.repairOnline || com.vitrinapos.data.RepairLink.usable(s.repairKey) || repairKeyAsked) return
+    if (!sees(com.vitrinapos.data.Feature.TALLER, s) || !s.repairOnline || com.vitrinapos.data.RepairLink.usable(s.repairKey) || repairKeyAsked) return
     repairKeyAsked = true
     runCatching { cloud.ensureRepairKey() }.onFailure { repairKeyAsked = false }
 }
