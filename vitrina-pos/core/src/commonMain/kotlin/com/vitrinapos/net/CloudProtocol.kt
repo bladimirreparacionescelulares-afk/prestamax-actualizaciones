@@ -44,7 +44,13 @@ import kotlinx.serialization.Serializable
 @Serializable data class ResetRequest(val email: String, val code: String, val newPassword: String)
 @Serializable data class ChangePasswordRequest(val email: String, val oldPassword: String, val newPassword: String)
 @Serializable data class Message(val ok: Boolean = true, val message: String = "")
-@Serializable data class ErrorBody(val ok: Boolean = false, val error: String)
+/** [code]: qué error es, para que la app no tenga que leer el texto (ver [ErrorCodes]); las apps de antes lo ignoran. */
+@Serializable data class ErrorBody(val ok: Boolean = false, val error: String, val code: String? = null)
+/** Los códigos de [ErrorBody.code]. */
+object ErrorCodes {
+    /** El plan ya tiene todos sus equipos: al entrar se ofrece "Quitar un equipo" y "cambia de plan". */
+    const val DEVICE_LIMIT = "limite-equipos"
+}
 @Serializable data class RenameRequest(val name: String)
 /** Correo y contraseña para ver los negocios de la cuenta (antes de autorizar el equipo). */
 @Serializable data class AccountRequest(val email: String, val password: String)
@@ -128,6 +134,12 @@ import kotlinx.serialization.Serializable
     val ownerName: String, val ownerPin: String, val deviceName: String = "", val platform: String = "",
     val plan: String = "", val period: String = "",
 )
+/** "Quitar un equipo" al entrar (llegó al límite de equipos): el correo y la contraseña ya escritos y el negocio. */
+@Serializable data class LoginDevicesRequest(val email: String, val password: String, val businessId: Long? = null)
+/** Un equipo del negocio para elegir cuál quitar. [version]: la de la app ("" si no se sabe). */
+@Serializable data class LoginDevice(val id: String, val name: String, val platform: String, val version: String = "", val lastUse: Long? = null)
+/** Quita [deviceId] del negocio para entrar en este equipo ([deviceName]). */
+@Serializable data class RemoveLoginDeviceRequest(val email: String, val password: String, val businessId: Long? = null, val deviceId: String, val deviceName: String = "")
 
 
 /** Lo que el plan del negocio permite (módulos, equipos, usuarios) y su estado de pago. */

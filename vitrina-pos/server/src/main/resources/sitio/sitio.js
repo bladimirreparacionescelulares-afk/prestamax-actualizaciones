@@ -192,6 +192,9 @@
           return done(d);
         }
         err(d.field, d.error || 'No se pudo crear la cuenta. Inténtalo de nuevo.');
+        // El correo ya tiene cuenta: "Ya tienes cuenta: entra a Mi cuenta" con el enlace (el correo ya puesto).
+        var se = d.login && form.querySelector('.f[data-f="email"] small.e');
+        if (se) { se.textContent = 'Ya tienes cuenta: '; var a = document.createElement('a'); a.href = d.login; a.textContent = 'entra a Mi cuenta'; se.appendChild(a); }
         btn.disabled = false; btn.textContent = 'Crear mi cuenta gratis →';
       })
       .catch(function () { err('', 'No hay conexión. Revisa tu internet y vuelve a intentarlo.'); btn.disabled = false; btn.textContent = 'Crear mi cuenta gratis →'; });

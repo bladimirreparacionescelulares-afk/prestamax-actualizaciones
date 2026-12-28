@@ -236,6 +236,13 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
     var newPass by remember { mutableStateOf("") }
     // La cuenta tiene una contraseña temporal (la puso el panel de Vitrina POS): se cambia al entrar.
     var mustChange by remember { mutableStateOf<String?>(null) }
+    // Llegó al límite de equipos (frame C, QuitarEquipo.kt): el negocio donde pasó y "¿Cuál equipo quitas?".
+    var limitHit by remember { mutableStateOf(false) }
+    var limitBiz by remember { mutableStateOf<Long?>(null) }
+    var removeOpen by remember { mutableStateOf(false) }
+    var removeList by remember { mutableStateOf<List<com.vitrinapos.net.LoginDevice>?>(null) }
+    var removeBusy by remember { mutableStateOf<String?>(null) }
+    var removeError by remember { mutableStateOf<String?>(null) }
 
     // Planes para elegir al crear la cuenta o un negocio (un servidor anterior no los tiene: no se muestra la elección).
     var offer by remember { mutableStateOf<com.vitrinapos.net.PublicPlans?>(null) }
@@ -250,7 +257,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
     val hasLocalData = !entry && (app.repo.products.value.isNotEmpty() || app.repo.db.saleQueries.selectRecent(1).executeAsList().isNotEmpty())
     val needsBusinessForm = mode == CloudMode.SIGNUP || mode == CloudMode.MIGRATE || mode == CloudMode.NEW_BUSINESS
 
-    fun go(to: CloudMode) { mode = to; tried = false; error = null; wStep = 0 }
+    fun go(to: CloudMode) { mode = to; tried = false; error = null; wStep = 0; limitHit = false }
 
     LaunchedEffect(needsBusinessForm) {
         if (needsBusinessForm && offer == null) runCatching { withContext(app.platform.io) { CloudClient.plans(graph.cloudUrl) } }
@@ -266,10 +273,10 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
 
     fun run(block: suspend () -> Unit) {
         if (busy) return
-        busy = true; error = null
+        busy = true; error = null; limitHit = false
         scope.launch {
             runCatching { withContext(app.platform.io) { block() } }
-                .onFailure { error = cloudError(it) }
+                .onFailure { error = cloudError(it); limitHit = (it as? HttpStatusException)?.errorCode == com.vitrinapos.net.ErrorCodes.DEVICE_LIMIT }
             busy = false; step = null
         }
     }
@@ -278,6 +285,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
 
     /** Autoriza este equipo en el negocio elegido y recibe sus datos. Si el negocio tiene varias sucursales, primero se elige. */
     suspend fun enter(businessId: Long?, branch: Long? = null) {
+        limitBiz = businessId
         if (businessId != null && branch == null) {
             val list = try { CloudClient.branches(graph.cloudUrl, email, password, businessId) }
                 catch (e: HttpStatusException) { if (e.code == 404) emptyList() else throw e }
@@ -624,7 +632,17 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                 PasswordInput(newPass, { newPass = it }, "Contraseña nueva *", if (tried) passwordProblem(newPass) else null)
             }
 
-            error?.let {
+            val limitErr = error?.takeIf { limitHit && mode in setOf(CloudMode.LOGIN, CloudMode.CHOOSE, CloudMode.BRANCH) }
+            if (limitErr != null) DeviceLimitError(limitErr, !busy,
+                onChangePlan = { if (!app.platform.openUrl(changePlanUrl(graph.cloudUrl, email))) app.toast("No se pudo abrir el navegador") },
+                onRemove = {
+                    removeOpen = true; removeList = null; removeError = null
+                    scope.launch {
+                        runCatching { withContext(app.platform.io) { CloudClient.loginDevices(graph.cloudUrl, com.vitrinapos.net.LoginDevicesRequest(email.trim(), password, limitBiz)) } }
+                            .onSuccess { removeList = it }.onFailure { removeError = cloudError(it) }
+                    }
+                })
+            else error?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.dangerSoft).padding(12.dp))
             }
@@ -682,6 +700,21 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
         onDismiss = { confirmReplace = false },
         destructive = true,
     )
+
+    if (removeOpen) RemoveDeviceDialog(removeList, removeBusy, removeError, onDismiss = { removeOpen = false }, onRemove = { d ->
+        removeBusy = d.id; removeError = null
+        scope.launch {
+            runCatching { withContext(app.platform.io) { CloudClient.removeLoginDevice(graph.cloudUrl, com.vitrinapos.net.RemoveLoginDeviceRequest(email.trim(), password, limitBiz, d.id, deviceName.ifBlank { graph.deviceName })) } }
+                .onSuccess {
+                    removeOpen = false; app.toast("Listo: ${d.name} ya no entra")
+                    // Vuelve a entrar sola, en el mismo negocio (y la sucursal que ya eligió).
+                    val again = limitBiz
+                    run { enter(again, if (mode == CloudMode.BRANCH) chosenBranch else null) }
+                }
+                .onFailure { removeError = cloudError(it) }
+            removeBusy = null
+        }
+    })
 
     mustChange?.let { temp ->
         ChangePasswordDialog(email.trim(), temp, title = "Pon tu contraseña", text = "Entraste con una contraseña temporal. Escribe una nueva para tu cuenta.",

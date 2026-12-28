@@ -75,7 +75,8 @@ data class Config(
     val bookingUrl: String = "",
 )
 
-open class ApiError(val status: HttpStatusCode, message: String) : RuntimeException(message)
+/** [code]: el código que va en la respuesta para que la app sepa qué error es sin leer el texto ([com.vitrinapos.net.ErrorCodes]). */
+open class ApiError(val status: HttpStatusCode, message: String, val code: String? = null) : RuntimeException(message)
 
 // ================= Pedidos y respuestas =================
 
@@ -528,7 +529,8 @@ class VitrinaServer(
     fun registerDevice(businessId: Long, name: String, platform: String, mustChange: Boolean, branchId: Long? = null, memberUser: Long? = null): DeviceCredentials {
         val ent = entitlements(businessId)
         if (control.activeDeviceCount(businessId) >= ent.maxDevices)
-            throw ApiError(HttpStatusCode.Forbidden, "Tu plan permite ${ent.maxDevices} ${if (ent.maxDevices == 1) "equipo" else "equipos"}. Quita uno en Más → Equipos o cambia de plan.")
+            throw ApiError(HttpStatusCode.Forbidden, "Tu plan permite ${ent.maxDevices} ${if (ent.maxDevices == 1) "equipo" else "equipos"}. Quita uno en Más → Equipos o cambia de plan.",
+                com.vitrinapos.net.ErrorCodes.DEVICE_LIMIT)
         val id = "eq_" + Secure.token(9)
         val secret = Secure.token(32)
         // La sucursal pedida, si existe y está activa; si no, la Principal.
@@ -609,7 +611,7 @@ private val SETTING_MODULE = mapOf("modSpa" to Modules.SPA, "modCarwash" to Modu
     "ordersOn" to Modules.ORDERS, "areasOn" to Modules.AREAS, "modFiados" to Modules.FIADOS)
 
 /** Formularios públicos (sin sesión) que solo llevan unos pocos datos. */
-private val PUBLIC_FORMS = listOf("/v1/cuentas", "/v1/sesion/", "/v1/contrasena", "/sitio/registro", "/reservas/", "/v1/tarjeta-socio/", "/v1/tienda/", "/v1/clientes/")
+private val PUBLIC_FORMS = listOf("/v1/cuentas", "/v1/sesion/", "/v1/contrasena", "/sitio/registro", "/cuenta/api/entrar", "/reservas/", "/v1/tarjeta-socio/", "/v1/tienda/", "/v1/clientes/")
 
 internal fun ApplicationCall.ip(): String {
     val direct = request.origin.remoteHost
@@ -758,7 +760,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         exception<ApiError> { call, e ->
             // Un servicio de afuera cortado: se puede volver a intentar en un minuto.
             if (e is ServiceDown) call.response.headers.append(io.ktor.http.HttpHeaders.RetryAfter, "60")
-            call.respond(e.status, ErrorBody(error = e.message ?: "Error"))
+            call.respond(e.status, ErrorBody(error = e.message ?: "Error", code = e.code))
         }
         exception<RuleException> { call, e -> call.respond(HttpStatusCode.UnprocessableEntity, ErrorBody(error = e.message ?: "No se pudo")) }
         exception<IllegalStateException> { call, e -> call.respond(HttpStatusCode.UnprocessableEntity, ErrorBody(error = e.message ?: "No se pudo")) }
@@ -796,6 +798,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         fiadoRoutes(s.fiados)
         // La página web pública de Vitrina POS (planes, descargas, términos, privacidad y reembolsos).
         sitioRoutes(s, loginLimit)
+        // "Mi cuenta" en la página: el dueño maneja su plan, pagos, equipos y usuarios con el correo de la app (Cuenta.kt).
+        cuentaRoutes(s, loginLimit)
         // Plantillas de productos por tipo de negocio (la app las carga; la página las ofrece en Excel).
         plantillasRoutes()
         // La Guía de uso (/guia y /guia/imprimir), en cualquier dominio como la página.
@@ -942,6 +946,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val (biz, member) = s.accessibleBusiness(acc, r.businessId)
                 call.respond(s.registerDevice(biz.id, r.deviceName, r.platform, acc.mustChange, r.branchId, member))
             }
+            // "Quitar un equipo" en la pantalla de entrar, cuando el plan llegó a su límite (Cuenta.kt).
+            sesionEquiposRoutes(s, loginLimit)
             post("/sesion/negocios") {
                 // Los negocios de la cuenta, para que el equipo elija con cuál trabajar.
                 val r = call.receive<AccountRequest>()
@@ -964,12 +970,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             post("/sesion/salir") {
                 // "Cerrar sesión de la cuenta": el equipo se da de baja y deja de contar en el plan.
                 val ctx = s.device(call)
-                s.control.revokeDevice(ctx.claims.business, ctx.device.id)
-                val repo = s.tenants.repo(ctx.claims.business)
-                repo.applyLocal(Op.LogEvent("Cerró la sesión de la cuenta en el equipo", ctx.device.name), "Dueño", ctx.device.name)
-                // Los números e-NCF que tenía reservados y no usó se anulan ante la DGII (2.7c).
-                runCatching { repo.applyLocal(Op.ReleaseFiscalBlocks(ctx.device.id), "Dueño", ctx.device.name) }
-                s.fiscalPoke(ctx.claims.business)
+                // Lo mismo que "Quitar" en Mi cuenta (ver removeDevice): deja de contar, se anota y se anulan sus e-NCF reservados.
+                s.removeDevice(ctx.claims.business, ctx.device.id, "Cerró la sesión de la cuenta en el equipo", ctx.device.name, where = ctx.device.name)
                 call.respond(Message(message = "Sesión cerrada"))
             }
             post("/invitaciones/aceptar") {
@@ -1519,10 +1521,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             get("/equipos") { call.respond(s.control.devices(s.manager(call))) }
             post("/equipos/{id}/quitar") {
                 val biz = s.manager(call)
-                if (s.control.revokeDevice(biz, call.parameters["id"].orEmpty()) == 0) throw ApiError(HttpStatusCode.NotFound, "Ese equipo no existe")
-                s.tenants.repo(biz).applyLocal(Op.LogEvent("Quitó el acceso a un equipo", call.parameters["id"].orEmpty()), "Dueño", "Nube")
-                runCatching { s.tenants.repo(biz).applyLocal(Op.ReleaseFiscalBlocks(call.parameters["id"].orEmpty()), "Dueño", "Nube") }
-                s.fiscalPoke(biz)
+                val id = call.parameters["id"].orEmpty()
+                if (!s.removeDevice(biz, id, "Quitó el acceso a un equipo", id)) throw ApiError(HttpStatusCode.NotFound, "Ese equipo no existe")
                 call.respond(Message(message = "El equipo ya no tiene acceso"))
             }
             // ---------- Empleados con su propio correo ----------

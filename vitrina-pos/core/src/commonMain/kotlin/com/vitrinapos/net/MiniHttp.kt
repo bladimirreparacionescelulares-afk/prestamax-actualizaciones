@@ -109,7 +109,8 @@ class MiniHttpServer(
     }
 }
 
-class HttpStatusException(val code: Int, message: String) : IOException(message)
+/** [errorCode]: el código del error que mandó la nube ([ErrorCodes]), si mandó uno. */
+class HttpStatusException(val code: Int, message: String, val errorCode: String? = null) : IOException(message)
 
 object MiniHttpClient {
     fun post(host: String, port: Int, path: String, body: ByteArray, headers: Map<String, String> = emptyMap(), timeoutMs: Int = 15_000): ByteArray {

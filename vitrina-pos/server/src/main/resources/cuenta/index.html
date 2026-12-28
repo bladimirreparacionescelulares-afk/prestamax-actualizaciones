@@ -1,0 +1,67 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mi cuenta · Vitrina POS</title><meta name="robots" content="noindex"><meta name="theme-color" content="#0d3d33">
+<link rel="icon" href="/sitio/a/logo.svg?v={{V}}" type="image/svg+xml"><link rel="stylesheet" href="/cuenta/a/cuenta.css?v={{V}}"></head>
+<body>
+<!-- Entrar: el mismo correo y contraseña de la app. -->
+<div id="entrar" class="entrar" hidden>
+ <header class="wn"><a class="wl" href="/sitio"><img src="/sitio/a/logo.svg?v={{V}}" alt="" width="30" height="30">Vitrina POS</a><a href="/sitio#planes-precios">Precios</a><span class="me">Mi cuenta</span></header>
+ <main class="ecard">
+  <form id="f-entrar" novalidate>
+   <h1>Entra a tu cuenta</h1>
+   <p class="mut">Para tu plan, tus equipos y tus pagos. Para vender, usa la app.</p>
+   <label class="fl"><span>Correo</span><input name="email" type="email" autocomplete="username" maxlength="80" required></label>
+   <label class="fl"><span>Contraseña</span><input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+   <div class="err" id="e-entrar" hidden></div>
+   <button class="bt g" type="submit">Entrar</button>
+   <button class="lk" type="button" id="a-olvide">Olvidé mi contraseña</button>
+  </form>
+  <form id="f-olvide" novalidate hidden>
+   <h1>Recuperar la contraseña</h1>
+   <p class="mut" id="t-olvide">Te enviaremos un código de 6 números al correo de tu cuenta.</p>
+   <label class="fl" id="l-correo2"><span>Correo</span><input name="email" type="email" autocomplete="username" maxlength="80"></label>
+   <div id="paso2" hidden>
+    <label class="fl"><span>Código de 6 números</span><input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
+    <label class="fl"><span>Contraseña nueva (8 o más, letras y números)</span><input name="password" type="password" autocomplete="new-password" maxlength="128"></label>
+   </div>
+   <div class="err" id="e-olvide" hidden></div>
+   <button class="bt g" type="submit" id="b-olvide">Enviar código</button>
+   <button class="lk" type="button" id="a-volver">← Volver a entrar</button>
+  </form>
+ </main>
+ <p class="pie">Mi cuenta se cierra sola después de un rato sin usarla.</p>
+</div>
+
+<!-- Mi cuenta: el menú a la izquierda (en el celular se abre con ☰). -->
+<div id="app" class="web" hidden>
+ <aside class="sb" id="sb">
+  <button class="br" id="marca" type="button"><span class="lo" id="logo"></span><span><span class="bn" id="bn"></span><span class="bs">Mi cuenta · Vitrina POS</span></span></button>
+  <nav id="menu">
+   <a class="mi" href="#resumen" data-s="resumen">🏠 Resumen</a>
+   <div class="sec">MI PLAN</div>
+   <a class="mi" href="#plan" data-s="plan">⭐ Plan y pagar</a>
+   <a class="mi" href="#cambiar" data-s="cambiar">🔁 Cambiar de plan</a>
+   <a class="mi" href="#pagos" data-s="pagos">🧾 Pagos y recibos <span class="n" id="n-pagos" hidden></span></a>
+   <div class="sec">MI NEGOCIO</div>
+   <a class="mi" href="#equipos" data-s="equipos">💻 Equipos</a>
+   <a class="mi" href="#usuarios" data-s="usuarios">👥 Usuarios y accesos</a>
+   <a class="mi" href="#negocios" data-s="negocios">🏪 Mis negocios</a>
+   <a class="mi" href="#exportar" data-s="exportar">📦 Exportar mis datos</a>
+   <a class="mi" href="#facturas" data-s="facturas">🧾 Datos para mis facturas</a>
+   <div class="sec">MÁS</div>
+   <a class="mi" href="#descargar" data-s="descargar">⬇️ Descargar la app</a>
+   <a class="mi" href="#seguridad" data-s="seguridad">🔒 Seguridad</a>
+   <a class="mi" href="#ayuda" data-s="ayuda">💬 Ayuda</a>
+  </nav>
+  <div class="ft2"><button class="mi" type="button" id="salir">Salir</button></div>
+ </aside>
+ <div class="dim" id="dim" hidden></div>
+ <main class="main">
+  <div class="top"><button class="burger" id="burger" type="button" aria-label="Menú">☰</button><h2 id="titulo">Resumen</h2><span class="u" id="correo"></span></div>
+  <div id="vista"><p class="mut">Cargando…</p></div>
+ </main>
+</div>
+
+<div class="modal" id="modal" hidden><div class="mbox"><h3 id="m-t"></h3><div id="m-x" class="mut"></div><div class="macts"><button class="ob" type="button" id="m-no">Cancelar</button><button class="bt" type="button" id="m-si">Sí</button></div></div></div>
+<div class="toast" id="toast" hidden></div>
+<script src="/cuenta/a/cuenta.js?v={{V}}"></script>
+</body></html>

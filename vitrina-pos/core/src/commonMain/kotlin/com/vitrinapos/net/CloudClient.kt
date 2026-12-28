@@ -951,8 +951,8 @@ class CloudClient(
                 val code = c.responseCode
                 if (code in 200..299) return c.inputStream.use { it.readBytes() }
                 val err = runCatching { c.errorStream?.use { String(it.readBytes()) } }.getOrNull().orEmpty()
-                val msg = runCatching { json.decodeFromString(ErrorBody.serializer(), err).error }.getOrNull() ?: "La nube respondió $code"
-                throw HttpStatusException(code, msg)
+                val body = runCatching { json.decodeFromString(ErrorBody.serializer(), err) }.getOrNull()
+                throw HttpStatusException(code, body?.error ?: "La nube respondió $code", body?.code)
             } catch (e: HttpStatusException) {
                 throw e
             } catch (e: IOException) {
@@ -1002,6 +1002,14 @@ class CloudClient(
         /** Sucursales de un negocio (para elegir en cuál está este equipo antes de autorizarlo). */
         fun branches(base: String, email: String, password: String, businessId: Long): List<BranchInfo> =
             post(base, "/v1/sesion/sucursales", json.encodeToString(BranchesRequest.serializer(), BranchesRequest(email.trim(), password, businessId)), ListSerializer(BranchInfo.serializer()))
+
+        /** "Quitar un equipo" al entrar: los equipos del negocio (solo si la cuenta es su dueña). */
+        fun loginDevices(base: String, r: LoginDevicesRequest): List<LoginDevice> =
+            post(base, "/v1/sesion/equipos", json.encodeToString(LoginDevicesRequest.serializer(), r), ListSerializer(LoginDevice.serializer()))
+
+        /** Quita un equipo del negocio para que este pueda entrar. */
+        fun removeLoginDevice(base: String, r: RemoveLoginDeviceRequest): Message =
+            post(base, "/v1/sesion/equipos/quitar", json.encodeToString(RemoveLoginDeviceRequest.serializer(), r), Message.serializer())
 
         /** El empleado activa su invitación; este equipo queda autorizado (solo para él). */
         fun acceptInvite(base: String, r: AcceptInviteRequest): DeviceCredentials =

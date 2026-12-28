@@ -150,7 +150,7 @@ object Sitio {
 <link rel="apple-touch-icon" href="/sitio/a/icono.png?v=$ver"><link rel="icon" href="/sitio/a/icono.png?v=$ver" type="image/png" sizes="512x512">
 <link rel="stylesheet" href="/sitio/a/sitio.css?v=$ver">{{#ADS}}<script async src="${adsScript(ads)}"></script>{{/ADS}}</head><body class="${if (inner) "page" else "home"}"{{#ADS}} data-ads="{{ADS}}"{{/ADS}}>
 <header class="top"><div class="in nav"><a class="logo" href="/sitio"><img src="/sitio/a/logo.svg?v=$ver" alt="" width="38" height="38">Vitrina POS</a>
-<nav class="links" id="links"><a href="/sitio#funciones">Funciones</a><a href="/sitio#para-quien">Para quién</a><a href="/sitio#planes-precios">Planes</a><a href="/sitio/plantillas"${if (name == "plantillas") " class=\"on\"" else ""}>Plantillas</a><a href="/sitio#preguntas">Preguntas</a>{{#CONTACTO}}<a href="/sitio#contacto">Contacto</a>{{/CONTACTO}}</nav>
+<nav class="links" id="links"><a href="/sitio#funciones">Funciones</a><a href="/sitio#para-quien">Para quién</a><a href="/sitio#planes-precios">Planes</a><a href="/sitio/plantillas"${if (name == "plantillas") " class=\"on\"" else ""}>Plantillas</a><a href="/sitio#preguntas">Preguntas</a>{{#CONTACTO}}<a href="/sitio#contacto">Contacto</a>{{/CONTACTO}}<a class="mc" href="/cuenta">Mi cuenta</a></nav>
 <a class="btn sm" href="/sitio#empezar">Prueba gratis</a><button class="menu" id="menu" aria-label="Menú">☰</button></div>$cover</header>
 $main
 <footer><div class="in fgrid">
@@ -351,7 +351,8 @@ private fun assets(name: String): ContentType? = when {
 )
 @Serializable data class WebSignupDone(val ok: Boolean = true, val name: String, val business: String, val plan: String, val until: Long?, val email: String, val trialDays: Int)
 /** field = el campo del formulario donde se muestra el error (vacío = arriba del botón). */
-@Serializable data class WebSignupError(val error: String, val field: String = "", val ok: Boolean = false)
+/** login = la dirección de Mi cuenta con el correo puesto (el correo ya tiene cuenta). */
+@Serializable data class WebSignupError(val error: String, val field: String = "", val ok: Boolean = false, val login: String = "")
 
 private val WEB_EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$")
 
@@ -372,7 +373,9 @@ private suspend fun ApplicationCall.webSignup(s: VitrinaServer, r: WebSignup, lo
     Secure.passwordProblem(r.password)?.let { return no(it, "password") }
     if (!r.pin.matches(Regex("\\d{4,6}"))) return no("El PIN lleva de 4 a 6 números", "pin")
     if (!r.accept) return no("Para crear la cuenta acepta los términos y la política de privacidad", "accept")
-    if (s.control.accountByEmail(email) != null) return no("Ya hay una cuenta con ese correo. Descarga la app y entra, o recupera la contraseña.", "email", HttpStatusCode.Conflict)
+    // El correo ya tiene cuenta: no se crea otra; se le lleva a Mi cuenta (sin decir nada de la contraseña que escribió).
+    if (s.control.accountByEmail(email) != null)
+        return respond(HttpStatusCode.Conflict, WebSignupError("Ya tienes cuenta: entra a Mi cuenta", "email", login = "/cuenta?correo=" + java.net.URLEncoder.encode(email, Charsets.UTF_8)))
     val req = SignupRequest(email = email, password = r.password, name = r.name.trim().take(80), businessName = r.business.trim().take(80),
         businessType = r.type, ownerPin = r.pin, plan = r.plan.trim(), period = r.period)
     val biz = try { s.createFromSignup(req, fitPlan = true) } catch (e: ApiError) {
