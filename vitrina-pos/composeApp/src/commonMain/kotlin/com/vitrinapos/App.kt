@@ -170,10 +170,6 @@ private val sideItems = listOf(
 )
 
 /** Pantallas que ocupan todo el alto (sin barra de pestañas). */
-private fun Screen.isTab() = this is Screen.Home || this is Screen.Catalog || this is Screen.Pos || this is Screen.Taller || this is Screen.More || this is Screen.Fiados ||
-    this is Screen.OrdersToCharge || this is Screen.OrdersToDeliver ||
-    this is Screen.WashHome || this is Screen.WashBoard || this is Screen.SpaHome || this is Screen.Agenda ||
-    this is Screen.PharmaHome || this is Screen.Insurance || this is Screen.Expiry
 
 /** Lo que un negocio de un solo módulo no usa: no se muestra en su menú (queda en "Otras funciones" si es un módulo). */
 private fun hiddenFor(type: String, s: Screen): Boolean =
@@ -406,16 +402,20 @@ private fun MainShell(app: AppState) {
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
+        SideEffect { app.narrow = !wide }
+        // En el celular la barra de abajo se ve en toda pantalla que se abre desde ella o desde el menú (Ventas, Reportes,
+        // Clientes…): así siempre se puede ir a otra parte. Las que se abren encima de otra (una venta, un formulario) no.
+        val showBar = !wide && app.stack.isEmpty()
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 val ws = app.workspace
-                if (!wide && app.current.isTab()) { if (ws != null) com.vitrinapos.ui.ModuleBottomBar(app, ws) else BottomBar(app) }
+                if (showBar) { if (ws != null) com.vitrinapos.ui.ModuleBottomBar(app, ws) else BottomBar(app) }
             },
         ) { pad ->
             // En el celular, la barra de pestañas ya deja espacio para la barra del sistema.
-            val sides = if (!wide && app.current.isTab()) WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+            val sides = if (showBar) WindowInsetsSides.Top + WindowInsetsSides.Horizontal
             else WindowInsetsSides.Top + WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
             Row(Modifier.fillMaxSize().padding(pad).windowInsetsPadding(WindowInsets.safeDrawing.only(sides))) {
                 app.labelPrompt?.let { LabelPromptDialog(it) }

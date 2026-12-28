@@ -57,6 +57,12 @@ fun WashTvScreen() {
         val big = (maxWidth.value / 34f).coerceIn(26f, 72f)
         Column(Modifier.fillMaxSize().padding(if (wide) 28.dp else 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // En el celular, su flecha para volver a donde se estaba (en la TV no: ahí se queda puesta).
+                if (app.narrow && app.hasUpArrow) {
+                    androidx.compose.material3.IconButton(onClick = { app.back() }) {
+                        Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack, "Volver", tint = Color.White)
+                    }
+                }
                 Icon(Icons.Rounded.LocalCarWash, null, tint = Color(0xFF36C2F0), modifier = Modifier.size((big * 0.9f).dp))
                 Spacer(Modifier.width(12.dp))
                 Text("${s.businessName} · Turnos", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = (big * 0.75f).sp, modifier = Modifier.weight(1f), maxLines = 1)

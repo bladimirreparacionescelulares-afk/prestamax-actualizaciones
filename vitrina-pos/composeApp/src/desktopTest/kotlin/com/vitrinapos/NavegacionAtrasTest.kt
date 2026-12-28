@@ -75,7 +75,8 @@ class NavegacionAtrasTest {
     private fun ComposeUiTest.settle() { repeat(6) { mainClock.advanceTimeBy(100); waitForIdle() } }
     /** A la vista una sola vez: al cambiar de pantalla, la de antes se desvanece un momento (en una máquina lenta, más). */
     private fun ComposeUiTest.shownOnce(text: String) {
-        esperar("$text a la vista una vez") { onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
+        // El reloj de la prueba está quieto: se adelanta mientras se espera, para que termine de desvanecerse la de antes.
+        esperar("$text a la vista una vez") { mainClock.advanceTimeBy(100); onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
         onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
     }
 
@@ -148,6 +149,33 @@ class NavegacionAtrasTest {
         app.backKey(); settle()
         assertEquals(Screen.Home, app.current)
         assertTrue(app.exitArmed)
+    }
+
+    /**
+     * En el celular, una pantalla que no es principal (Ventas, Clientes, Reportes) tiene la barra de abajo y su flecha arriba;
+     * atrás vuelve a la principal de donde se entró, y ahí otro atrás pide salir.
+     */
+    @Test
+    fun lasPantallasDelMenuVuelvenALaPrincipal() = runDesktopComposeUiTest(width = 412, height = 860) {
+        val app = start(sample("nav-menu")) { it.selectTab(Screen.Home); it.selectTab(Screen.Clients) }
+        onNodeWithContentDescription("Volver").assertExists()
+        assertTrue(onAllNodesWithText("Inicio", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty(), "la barra de abajo sigue")
+        app.backKey(); settle()
+        assertEquals(Screen.Home, app.current, "Inicio → Clientes → atrás vuelve a Inicio")
+        assertFalse(app.exitArmed)
+        onNodeWithContentDescription("Volver").assertDoesNotExist()
+        app.backKey(); settle()
+        assertTrue(app.exitArmed, "en Inicio, atrás pide salir")
+        // Vender → Ventas → Reportes (desde la barra) → atrás vuelve a Vender; la flecha hace lo mismo.
+        app.selectTab(Screen.Pos); app.selectTab(Screen.SalesHistory); app.selectTab(Screen.Reports); settle()
+        onNodeWithContentDescription("Volver").performClick(); settle()
+        assertEquals(Screen.Pos, app.current)
+        app.selectTab(Screen.SalesHistory); settle()
+        app.backKey(); settle()
+        assertEquals(Screen.Pos, app.current)
+        assertFalse(app.exitArmed)
+        app.backKey(); settle()
+        assertTrue(app.exitArmed, "ya en Vender, atrás pide salir")
     }
 
     @Test

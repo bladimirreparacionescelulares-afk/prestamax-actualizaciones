@@ -234,4 +234,41 @@ class ModulosNuevosTest {
         assertEquals(emptyMap(), ModulosNuevos.grandfather(server))
         assertTrue("rrhh" !in server.entitlements(usa).modules)
     }
+
+    /**
+     * 1.115: los planes de masajes y lavadero quedan sin lo que su tipo no ve (etiquetas, áreas, cobrar en caja, báscula…);
+     * el spa que ya tenía áreas las conserva como extra sin costo; uno que no las usaba no recibe nada; una sola vez.
+     */
+    @Test
+    fun losPlanesDeMasajesYLavaderoQuedanSoloConLoSuyo() = testApplication {
+        val c = api()
+        suspend fun signup(email: String, name: String, type: String): Long =
+            c.postJson("/v1/cuentas", SignupRequest(email, "Clave2026", "Dueño", name, type, "1234", "Caja", "Windows")).body<DeviceCredentials>().businessId
+        val usa = signup("usa@spa.com", "Spa que ya usa áreas", "SPA")
+        val nuevo = signup("nuevo@spa.com", "Spa nuevo", "SPA")
+        val lava = signup("lava@lavadero.com", "Lavadero", "CARWASH")
+        server.tenants.use(usa) { r -> r.applyLocal(Op.SaveArea(null, "Cabinas", 0, ""), "Prueba", "Prueba") }
+        server.control.setPlan(usa, "spa"); server.control.setPlan(nuevo, "spa"); server.control.setPlan(lava, "lavadero-pro")
+        val before = server.control.plans().associate { it.id to it.modules }
+        val general = before.filterKeys { it in setOf("esencial", "negocio", "pro", "farmacia") }
+        val gone = PlanesPorTipo.run(server)
+        println("Planes limpiados: $gone")
+        assertTrue(gone.keys.all { it.startsWith("masajes") || it.startsWith("lavadero") || it == "spa" }, "solo masajes y lavadero: $gone")
+        assertTrue("areas" in gone.getValue("spa") && "bascula" in gone.getValue("spa"))
+        val after = server.control.plans().associate { it.id to it.modules }
+        // Lo de su tipo sigue: el masaje, las reservas, ventas.
+        assertTrue(after.getValue("spa").containsAll(listOf("ventas", "spa")))
+        gone.forEach { (p, mods) -> assertTrue(mods.none { it in after.getValue(p) }, "$p sin $mods") }
+        // Los demás planes no se tocan.
+        assertEquals(general, after.filterKeys { it in general.keys })
+        // El que ya tenía áreas las conserva sin costo; el nuevo, nada.
+        assertEquals(listOf("areas"), server.control.extraModules(usa))
+        assertTrue("areas" in server.entitlements(usa).modules)
+        assertTrue(server.control.extraModules(nuevo).isEmpty())
+        assertTrue("areas" !in server.entitlements(nuevo).modules && "bascula" !in server.entitlements(lava).modules)
+        // Una sola vez: si el panel le vuelve a sumar algo a un plan, se queda.
+        server.control.setPlanModule("spa", "bascula", true)
+        assertEquals(emptyMap(), PlanesPorTipo.run(server))
+        assertTrue("bascula" in server.control.plans().single { it.id == "spa" }.modules)
+    }
 }

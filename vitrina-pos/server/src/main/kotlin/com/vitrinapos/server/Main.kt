@@ -49,6 +49,8 @@ fun main() {
     // 1.87: quien ya usa bancos, áreas, cobrar en caja, báscula, ponchador o Recursos Humanos y su plan no los trae los
     // conserva como extra (una sola vez, antes de atender a los equipos: así ninguno ve un candado por un momento).
     runCatching { ModulosNuevos.grandfather(server) }.onFailure { log.error("No se pudo revisar los módulos nuevos", it) }
+    // Los planes de masajes y lavadero sin lo que su tipo no ve (una sola vez; quien ya lo usa lo conserva como extra).
+    runCatching { PlanesPorTipo.run(server) }.onFailure { log.error("No se pudo limpiar los planes por tipo", it) }
     // La regla única de qué ve cada tipo de negocio: una sola vez, se apaga en cada negocio lo que quedó encendido de otro tipo
     // (sin datos ni extra; se anota en su Actividad). Lo hace la nube en la base de cada negocio, no sus equipos.
     runCatching { TiposDeNegocio.fitBusinessTypes(server) }.onFailure { log.error("No se pudo ajustar los tipos de negocio", it) }

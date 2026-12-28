@@ -1,5 +1,6 @@
 package com.vitrinapos.ui.screens
 
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -439,7 +440,7 @@ fun EmployeesScreen() {
         val wide = maxWidth >= 900.dp
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 16.dp, top = if (wide) 14.dp else 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.IconButton(onClick = { app.back() }) { Text("←", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+                androidx.compose.material3.IconButton(onClick = { app.back() }) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack, "Volver") }
                 Text("Recursos Humanos", fontWeight = FontWeight.ExtraBold, fontSize = if (wide) 24.sp else 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (wide) com.vitrinapos.ui.HelpButton("8.1")
                 if (app.hrStaff()) Button(onClick = { app.open(Screen.EmployeeForm()) }, modifier = Modifier.height(if (wide) 44.dp else 38.dp), shape = RoundedCornerShape(14.dp),

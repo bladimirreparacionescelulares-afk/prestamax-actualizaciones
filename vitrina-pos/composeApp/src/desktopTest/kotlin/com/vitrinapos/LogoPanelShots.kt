@@ -73,6 +73,13 @@ class LogoPanelShots {
         val colmado = graph("barra-colmado", "COLMADO", "Colmado La Esquina", null)
         shot(colmado, "barra-abajo-sin-taller", 412, 860, 2f) { it.selectTab(Screen.Home) }
         colmado.repo.close()
+        // Atrás en el celular: Membresías (masajes) y Ventas (tienda) con su flecha arriba y la barra de abajo.
+        val spa2 = graph("atras-spa", "SPA", "Spa Armonía", null)
+        shot(spa2, "atras-membresias-celular", 412, 860, 2f) { it.selectTab(Screen.Home); it.selectTab(Screen.Memberships) }
+        spa2.repo.close()
+        val shop2 = graph("atras-tienda", "PHONES", "Bladi Tech Celular", null)
+        shot(shop2, "atras-ventas-celular", 412, 860, 2f) { it.selectTab(Screen.Pos); it.selectTab(Screen.SalesHistory) }
+        shop2.repo.close()
         val nologo = graph("sin-logo", "SPA", "Spa Sin Logo", null)
         shot(nologo, "panel-sin-logo-masajes-pc", 1280, 720, 1.4f) { it.selectTab(Screen.Home) }
         nologo.repo.close()

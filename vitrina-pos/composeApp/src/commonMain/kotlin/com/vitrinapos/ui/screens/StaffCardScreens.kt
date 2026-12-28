@@ -1,5 +1,6 @@
 package com.vitrinapos.ui.screens
 
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -493,7 +494,7 @@ fun MiCarnetScreen() {
         Box(Modifier.fillMaxWidth().height(150.dp).background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(CARD_GREEN_DARK, CARD_GREEN))))
         Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { app.back() }) { Text("←", color = Color.White, fontSize = 22.sp) }
+                    androidx.compose.material3.IconButton(onClick = { app.back() }) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack, "Volver", tint = Color.White) }
                     Column {
                         Text("Mi carnet", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
                         Text(s.businessName.ifBlank { "Mi negocio" }, color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -807,19 +807,37 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         if (stack.isNotEmpty() && unsaved == stack.last() && !confirmLeave) { confirmLeave = true; return true }
         confirmLeave = false
         if (stack.isNotEmpty()) { val s = stack.removeAt(stack.lastIndex); if (unsaved == s) unsaved = null; return true }
-        val from = settingsFrom
-        if (tab == Screen.Settings && from != null) { selectTab(from); return true }
+        // Una pantalla que no es principal (Ventas, Reportes, Clientes, Configuración…): vuelve a la principal de donde se entró.
+        if (!isMainTab(tab)) { selectTab(settingsFrom ?: homeTab); return true }
         val home = homeTab
         if (tab != home) { selectTab(home); return true }
         return false
     }
 
-    /** De qué pestaña se entró a Configuración desde el menú: "atrás" en Configuración vuelve ahí. */
+    /**
+     * De qué pantalla principal se entró a la que se ve ahora (Ventas, Reportes, Clientes, Configuración…, desde el menú o la
+     * barra de abajo): "atrás" vuelve ahí. Si se pasa de una de esas a otra, se sigue recordando la principal del comienzo.
+     */
     var settingsFrom by mutableStateOf<Screen?>(null)
         private set
 
-    /** Hay un paso atrás que dar dentro de la app (una pantalla encima, un menú abierto o Configuración desde otra pestaña). */
-    val canGoBack: Boolean get() = stack.isNotEmpty() || mainMenuOpen || moduleMenuOpen || (tab == Screen.Settings && settingsFrom != null)
+    /**
+     * Las pantallas principales (Inicio, Catálogo, Vender, Taller, Más y las de inicio de cada módulo): son pares, y en ellas
+     * "atrás" pide salir. Todas las demás tienen su flecha arriba y "atrás" vuelve a la principal de donde se entró.
+     */
+    fun isMainTab(s: Screen): Boolean = s is Screen.Home || s is Screen.Catalog || s is Screen.Pos || s is Screen.Taller || s is Screen.More ||
+        s is Screen.Fiados || s is Screen.OrdersToCharge || s is Screen.OrdersToDeliver ||
+        s is Screen.WashHome || s is Screen.WashBoard || s is Screen.SpaHome || s is Screen.Agenda ||
+        s is Screen.PharmaHome || s is Screen.Insurance || s is Screen.Expiry
+
+    /** La pantalla de ahora tiene a dónde volver (su flecha arriba): una encima de otra, o una que no es principal. */
+    val hasUpArrow: Boolean get() = stack.isNotEmpty() || !isMainTab(tab)
+
+    /** Celular (pantalla angosta): ahí la flecha de arriba sale sola en las pantallas que no son principales. */
+    var narrow by mutableStateOf(false)
+
+    /** Hay un paso atrás que dar dentro de la app (una pantalla encima, un menú abierto o una pantalla que no es principal). */
+    val canGoBack: Boolean get() = stack.isNotEmpty() || mainMenuOpen || moduleMenuOpen || !isMainTab(tab)
 
     /**
      * Ya se tocó "atrás" una vez en una pestaña principal: un segundo toque (antes de 2 segundos) sale de la app. Mientras
@@ -849,8 +867,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         // Cambiar por otro producto: al salir de Vender con el cambio sin usar se pregunta qué hacer con él (nunca se pierde: ya es un vale).
         if (cartVoucher != null && t != Screen.Pos && (current == Screen.Pos || current == Screen.Checkout)) { voucherAsk = t; return }
         confirmLeave = false; leaveTo = null; exitArmed = false
-        // Configuración desde el menú: se recuerda de dónde se vino (para volver ahí con "atrás").
-        if (t == Screen.Settings) { if (tab != Screen.Settings) settingsFrom = tab } else settingsFrom = null
+        // Una pantalla que no es principal: se recuerda de qué principal se vino (para volver ahí con "atrás").
+        if (isMainTab(t)) settingsFrom = null else if (isMainTab(tab)) settingsFrom = tab
         stack.clear(); unsaved = null; mainMenuOpen = false; moduleMenuOpen = false
         // Farmacia, lavadero y masajes trabajan siempre en su módulo: su inicio es el del módulo y no hay menú del programa.
         val closed = closedWorkspace()

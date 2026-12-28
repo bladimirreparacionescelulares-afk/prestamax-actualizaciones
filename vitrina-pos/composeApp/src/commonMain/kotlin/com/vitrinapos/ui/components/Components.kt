@@ -186,16 +186,20 @@ fun ScreenHeader(
     help: Boolean = true,
     actions: @Composable RowScope.() -> Unit = NoHeaderActions,
 ) {
+    // En el celular, las pantallas que no son principales (Ventas, Reportes, Clientes, Membresías…) llevan su flecha para
+    // volver aunque no traigan una propia: vuelve a la principal de donde se entró (como el botón "atrás").
+    val app = LocalAppState.current
+    val upArrow: (() -> Unit)? = onBack ?: if (app.narrow && app.hasUpArrow) ({ app.back() }) else null
     // En el celular, el (?) sale solo si la pantalla no tiene otros botones arriba: así no se corta el título.
     var widthPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val roomy = with(androidx.compose.ui.platform.LocalDensity.current) { widthPx.toDp() } >= 600.dp
     Row(
         Modifier.fillMaxWidth().onSizeChanged { widthPx = it.width }
-            .padding(start = if (onBack != null) 6.dp else 18.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
+            .padding(start = if (upArrow != null) 6.dp else 18.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (onBack != null) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver") }
+        if (upArrow != null) {
+            IconButton(onClick = upArrow) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver") }
             Spacer(Modifier.width(2.dp))
         }
         Column(Modifier.weight(1f)) {
