@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -148,7 +149,12 @@ internal fun MyPlanBody(
             onClick = { app.open(Screen.PayPlan) }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = ex.cta, contentColor = ex.onCta),
         ) { Text("Pagar el plan", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
-        if (!suspended) TextButton(onClick = { if (!app.platform.openUrl(baseUrl.trimEnd('/') + "/sitio#contacto")) app.toast("No se pudo abrir la página") }, Modifier.fillMaxWidth()) {
+        // Cambiar de plan (frame D): la bajada programada con "Cancelar" y el botón que abre la pantalla (el dueño o un administrador).
+        if (!suspended) MyPlanScheduledChange(plan, owner)
+        if (!suspended && owner) TextButton(onClick = { app.open(Screen.ChangePlan) }, Modifier.fillMaxWidth().testTag("abrir-cambiar-plan")) {
+            Text("Cambiar de plan", fontWeight = FontWeight.Bold)
+        }
+        else if (!suspended) TextButton(onClick = { if (!app.platform.openUrl(baseUrl.trimEnd('/') + "/sitio#contacto")) app.toast("No se pudo abrir la página") }, Modifier.fillMaxWidth()) {
             Text("💬 Cambiar de plan o agregar módulos", fontWeight = FontWeight.Bold)
         }
 

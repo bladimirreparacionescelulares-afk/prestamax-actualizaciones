@@ -64,6 +64,8 @@ const until = (b) => Math.max(b.paidUntil || 0, b.trialUntil || 0) || null;
 const planOf = (b) => plans.find((p) => p.id === b.plan);
 const planName = (id) => plans.find((p) => p.id === id)?.name || id || "—";
 const monthsTxt = (m) => m === 12 ? "1 año" : m === 1 ? "1 mes" : m + " meses";
+// Un pago de cambio de plan dice "Cambio a <plan>" (para verlo claro al aprobar); los demás, el plan.
+const payPlan = (p) => p.changeTo ? "Cambio a " + planName(p.changeTo) : planName(p.plan);
 const STOP = new Set(["y", "e", "de", "del", "la", "el", "los", "las", "and", "&"]);
 const initials = (name) => String(name || "").replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((w) => w && !STOP.has(w.toLowerCase())).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
 const bizName = (id) => businesses.find((b) => b.id === +id)?.name || "Negocio " + id;
@@ -967,7 +969,7 @@ function payDetail(p, online) {
     <div class="kv"><span>Negocio</span><b>${esc(p.businessName)}</b></div>
     <div class="kv"><span>Monto</span><b>${rd(p.amount)}${p.usd ? " · " + usd(p.usd) : ""}</b></div>
     <div class="kv"><span>Cómo</span><b>${esc(METHOD[p.method] || p.method)}${p.card && p.card !== "PayPal" ? " · " + esc(p.card) : ""}</b></div>
-    <div class="kv"><span>Plan</span><b>${esc(planName(p.plan))} · ${monthsTxt(p.months)}</b></div>
+    <div class="kv"><span>Plan</span><b>${esc(payPlan(p))} · ${monthsTxt(p.months)}</b></div>
     <div class="kv"><span>Cuándo</span><b>${esc(dT(p.at))}</b></div>
     ${p.reference ? `<div class="kv"><span>Referencia</span><b>${esc(p.reference)}</b></div>` : ""}
     ${p.order ? `<div class="kv"><span>Orden</span><b>${esc(p.order)}</b></div>` : ""}
@@ -978,8 +980,8 @@ function payDetail(p, online) {
 const ONLINE_CHIP = { en_linea: '<span class="chip cw">Sin terminar</span>', cancelado: '<span class="chip cr">Cancelado</span>', practica: '<span class="chip cb">Práctica</span>' };
 
 async function approve(p, online) {
-  const text = online ? `¿Ya viste en el portal del banco que se cobraron ${rd(p.amount)} de ${esc(p.businessName)}${p.order ? " (orden " + esc(p.order) + ")" : ""}? Su plan se extiende ${monthsTxt(p.months)}.`
-    : `Su plan se extiende ${monthsTxt(p.months)} y al cliente le llega el recibo.`;
+  const text = online ? `¿Ya viste en el portal del banco que se cobraron ${rd(p.amount)} de ${esc(p.businessName)}${p.order ? " (orden " + esc(p.order) + ")" : ""}? ${p.changeTo ? `Cambia al plan ${esc(planName(p.changeTo))} desde hoy, por ${monthsTxt(p.months)}.` : `Su plan se extiende ${monthsTxt(p.months)}.`}`
+    : `${p.changeTo ? `Cambia al plan ${esc(planName(p.changeTo))} desde hoy, por ${monthsTxt(p.months)},` : `Su plan se extiende ${monthsTxt(p.months)}`} y al cliente le llega el recibo.`;
   if (!(await ask(`¿Aprobar ${rd(p.amount)} de ${p.businessName}?`, text, "Aprobar"))) return;
   try { await post(`/cobros/${p.id}/aprobar`); toast("Pago aprobado: se le envió el recibo"); await load(); route(); loadSide(); } catch (err) { toast(err.message); }
 }
@@ -1028,7 +1030,7 @@ async function renderBilling() {
       <div class="h">Por revisar · ${review.length}</div>
       ${review.length ? review.map(([k, p]) => `<div class="cd">
         <div class="it" style="padding-top:0;min-height:0"><span class="av cb" aria-hidden="true">${k === "pending" ? "🧾" : "💳"}</span>
-          <span class="t"><b>${esc(p.businessName)} · ${rd(p.amount)}</b><small>${esc([METHOD[p.method] || p.method, p.reference ? "ref. " + p.reference : "", ago(p.at), k === "online" ? "no se completó" : planName(p.plan) + " · " + monthsTxt(p.months)].filter(Boolean).join(" · "))}</small></span></div>
+          <span class="t"><b>${esc(p.businessName)} · ${rd(p.amount)}</b><small>${esc([METHOD[p.method] || p.method, p.reference ? "ref. " + p.reference : "", ago(p.at), k === "online" ? "no se completó" : payPlan(p) + " · " + monthsTxt(p.months)].filter(Boolean).join(" · "))}</small></span></div>
         <div class="acts" style="margin-top:8px"><button class="btn2" type="button" data-show="${k}:${p.id}">Ver detalle</button><button class="btn" type="button" data-ok="${k}:${p.id}">Aprobar</button></div></div>`).join("")
         : `<div class="cd"><p class="empty">Nada por revisar. Las transferencias con comprobante y los pagos en línea sin terminar salen aquí.</p></div>`}
       ${a ? `<div class="h">Renovación automática</div>
@@ -1051,7 +1053,7 @@ async function renderBilling() {
       <div class="h">Últimos pagos</div>
       <div class="cd ls">${b.recent.length ? b.recent.map((p, i) => `<button class="it" type="button" data-recent="${i}">
         <span class="av ${avCls({ name: p.businessName, state: "" })}" aria-hidden="true">${esc(initials(p.businessName))}</span>
-        <span class="t"><b>${esc(p.businessName)}</b><small>${esc([dS(p.at), METHOD[p.method] || p.method, p.card && p.card !== "PayPal" ? p.card : "", planName(p.plan) + " " + monthsTxt(p.months)].filter(Boolean).join(" · "))}</small></span>
+        <span class="t"><b>${esc(p.businessName)}</b><small>${esc([dS(p.at), METHOD[p.method] || p.method, p.card && p.card !== "PayPal" ? p.card : "", payPlan(p) + " " + monthsTxt(p.months)].filter(Boolean).join(" · "))}</small></span>
         <span class="r"><b>${rd(p.amount)}</b><small>${p.state === "aprobado" ? '<span class="chip cg">Pagado</span>' : '<span class="chip cr">Rechazado</span>'}</small></span></button>`).join("")
         : `<p class="empty">Todavía no hay pagos.</p>`}</div>
     </div></div>`;
@@ -1118,7 +1120,7 @@ async function renderBillingSettings() {
     <div class="cd kvs"><button class="kv" type="button" data-go="cobros"><span>Transferencias esperando</span><b>${b.pending.length} ›</b></button></div>
     <div class="h">Pagos en línea sin confirmar <span>· últimos 7 días</span></div>
     <div class="cd ls">${online.length ? online.map((p) => `<button class="it" type="button" data-online="${p.id}"><span class="av cb" aria-hidden="true">💳</span>
-      <span class="t"><b>${esc(p.businessName)} · ${rd(p.amount)}</b><small>${esc([METHOD[p.method] || p.method, planName(p.plan), monthsTxt(p.months), ago(p.at)].join(" · "))}</small>${p.note ? `<small>${esc(p.note)}</small>` : ""}</span>
+      <span class="t"><b>${esc(p.businessName)} · ${rd(p.amount)}</b><small>${esc([METHOD[p.method] || p.method, payPlan(p), monthsTxt(p.months), ago(p.at)].join(" · "))}</small>${p.note ? `<small>${esc(p.note)}</small>` : ""}</span>
       <span class="r">${ONLINE_CHIP[p.state] || ""}</span></button>`).join("") : `<p class="empty">No hay pagos en línea sin confirmar.</p>`}</div>
     <p class="note">Cada 15 minutos se le pregunta a CardNET y a PayPal por los que no terminaron: si se cobraron, el plan se extiende solo. Azul no permite consultar: revísalo en su portal y apruébalo aquí.</p>
   </div></div>`;

@@ -64,7 +64,11 @@ data class Business(
 )
 
 @Serializable
-data class Subscription(val planId: String, val trialUntil: Long?, val paidUntil: Long?, val period: String)
+data class Subscription(
+    val planId: String, val trialUntil: Long?, val paidUntil: Long?, val period: String,
+    /** Cambiar de plan (V30): el plan al que baja el día que termina lo pagado (null = ninguno). */
+    val scheduledPlan: String? = null,
+)
 
 /** Tarjeta guardada para la renovación automática (el token viene cifrado: lo abre [AutoRenew]). */
 data class SavedCard(
@@ -321,10 +325,10 @@ class ControlStore(
         q("INSERT INTO pago(negocio_id, plan_id, meses, monto, metodo, referencia, comprobante, estado) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             business, plan, months, amount, method, reference.take(80), receipt, state) { it.getLong(1) }.first().also { cache.clear() }
 
-    private val paySelect = "SELECT p.id, p.negocio_id, n.nombre, p.plan_id, p.meses, p.monto, p.metodo, p.referencia, p.estado, p.comprobante, p.nota, p.hasta, p.creado, p.resuelto, p.tarjeta, p.monto_usd, p.orden, p.automatico FROM pago p JOIN negocio n ON n.id = p.negocio_id"
+    private val paySelect = "SELECT p.id, p.negocio_id, n.nombre, p.plan_id, p.meses, p.monto, p.metodo, p.referencia, p.estado, p.comprobante, p.nota, p.hasta, p.creado, p.resuelto, p.tarjeta, p.monto_usd, p.orden, p.automatico, p.plan_cambio FROM pago p JOIN negocio n ON n.id = p.negocio_id"
     private fun payRow(it: ResultSet) = PaymentInfo(it.getLong(1), it.getLong(2), it.getString(3), it.getString(4), it.getInt(5), it.getLong(6), it.getString(7),
         it.getString(8), it.getString(9), it.getString(10).isNotBlank(), it.getString(11), it.getTimestamp(12)?.time, it.getTimestamp(13).time, it.getTimestamp(14)?.time,
-        it.getString(15), it.getLong(16), it.getString(17), it.getBoolean(18))
+        it.getString(15), it.getLong(16), it.getString(17), it.getBoolean(18), changeTo = it.getString(19))
 
     // ---------- Renovación automática (Cobros 2) ----------
 
@@ -419,9 +423,11 @@ class ControlStore(
      * Aprueba un pago pendiente y extiende el plan en una sola transacción: o quedan las dos cosas o ninguna.
      * Devuelve false si ya estaba resuelto (dos clics o dos avisos del banco): nunca se acredita dos veces.
      */
-    fun approvePayment(id: Long, business: Long, note: String, until: Long): Boolean = tx { c ->
+    fun approvePayment(id: Long, business: Long, note: String, until: Long, plan: String? = null): Boolean = tx { c ->
         if (c.u("UPDATE pago SET estado = 'aprobado', nota = ?, hasta = ?, resuelto = now() WHERE id = ? AND estado = 'pendiente'", note.take(300), Timestamp(until), id) != 1) return@tx false
         c.u("UPDATE suscripcion SET pagado_hasta = ? WHERE negocio_id = ?", Timestamp(until), business)
+        // Un pago de cambio de plan ([PlanChanges]): el plan nuevo entra junto con el pago (y se olvida una bajada programada).
+        if (plan != null) c.u("UPDATE suscripcion SET plan_id = ?, plan_programado = NULL WHERE negocio_id = ?", plan, business)
         // Suspendido por falta de pago: se reactiva con el mismo pago (junto, en esta transacción).
         Suspension.reactivateOnPay(c, business, id)
         true
@@ -630,11 +636,12 @@ class ControlStore(
     fun subscription(businessId: Long): Subscription? = cached("suscripcion:$businessId") { loadSubscription(businessId) }
 
     private fun loadSubscription(businessId: Long): Subscription? =
-        q("SELECT plan_id, prueba_hasta, pagado_hasta, periodo FROM suscripcion WHERE negocio_id = ?", businessId) {
-            Subscription(it.getString(1), it.getTimestamp(2)?.time, it.getTimestamp(3)?.time, it.getString(4))
+        q("SELECT plan_id, prueba_hasta, pagado_hasta, periodo, plan_programado FROM suscripcion WHERE negocio_id = ?", businessId) {
+            Subscription(it.getString(1), it.getTimestamp(2)?.time, it.getTimestamp(3)?.time, it.getString(4), it.getString(5))
         }.firstOrNull()
 
-    fun setPlan(businessId: Long, planId: String) = u("UPDATE suscripcion SET plan_id = ? WHERE negocio_id = ?", planId, businessId).also { planTouched(businessId) }
+    /** Cambia el plan ya (panel o [PlanChanges]): una bajada que estaba programada se olvida. */
+    fun setPlan(businessId: Long, planId: String) = u("UPDATE suscripcion SET plan_id = ?, plan_programado = NULL WHERE negocio_id = ?", planId, businessId).also { planTouched(businessId) }
     fun setPaidUntil(businessId: Long, until: Long) = u("UPDATE suscripcion SET pagado_hasta = ? WHERE negocio_id = ?", Timestamp(until), businessId).also { planTouched(businessId) }
     fun extendTrial(businessId: Long, days: Int) =
         u("UPDATE suscripcion SET prueba_hasta = GREATEST(COALESCE(prueba_hasta, now()), now()) + make_interval(days => ?) WHERE negocio_id = ?", days, businessId).also { planTouched(businessId) }
@@ -831,8 +838,8 @@ class ControlStore(
         q("SELECT accion, detalle, creado FROM admin_actividad ORDER BY id DESC LIMIT ?", limit) { Triple(it.getString(1), it.getString(2), it.getTimestamp(3).time) }
 
     companion object {
-        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql", 15 to "V15__version_minima.sql", 16 to "V16__renovacion_automatica.sql", 17 to "V17__catalogo_vitrina.sql", 18 to "V18__modulos_nuevos.sql", 19 to "V19__clientes_pedidos.sql", 20 to "V20__tienda_fase3.sql", 21 to "V21__temporadas.sql", 22 to "V22__catalogo_estadisticas.sql", 23 to "V23__whatsapp.sql", 24 to "V24__avisos_push.sql", 25 to "V25__reservas_por_modulo.sql", 26 to "V26__correo_pendiente.sql", 27 to "V27__whatsapp_citas.sql", 28 to "V28__tasa_dolar.sql", 29 to "V29__suspension_razon.sql")
-            // V30 es de "Cambiar de plan"; V31: Mi cuenta en la página (datos para los recibos y cerrar las sesiones web).
+        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql", 15 to "V15__version_minima.sql", 16 to "V16__renovacion_automatica.sql", 17 to "V17__catalogo_vitrina.sql", 18 to "V18__modulos_nuevos.sql", 19 to "V19__clientes_pedidos.sql", 20 to "V20__tienda_fase3.sql", 21 to "V21__temporadas.sql", 22 to "V22__catalogo_estadisticas.sql", 23 to "V23__whatsapp.sql", 24 to "V24__avisos_push.sql", 25 to "V25__reservas_por_modulo.sql", 26 to "V26__correo_pendiente.sql", 27 to "V27__whatsapp_citas.sql", 28 to "V28__tasa_dolar.sql", 29 to "V29__suspension_razon.sql", 30 to "V30__cambio_de_plan.sql")
+            // V31: Mi cuenta en la página (datos para los recibos y cerrar las sesiones web).
             .plus(31 to "V31__mi_cuenta.sql")
         /** Cuánto se guardan en memoria el equipo, el plan y la suscripción (2.7d). */
         const val CACHE_MS = 30_000L

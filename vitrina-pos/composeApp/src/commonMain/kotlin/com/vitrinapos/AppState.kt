@@ -182,6 +182,8 @@ sealed interface Screen {
     data object PayPlan : Screen
     /** Mi plan (1.70): plan, días, uso, lo que incluye y pagos. */
     data object MyPlan : Screen
+    /** Cambiar de plan (maqueta aprobada, frame D): los planes de su tipo, el período, el detalle y pagar o programar. */
+    data object ChangePlan : Screen
     /** Farmacia: lo que deben las ARS, reclamaciones y glosas (1.72). */
     data object Insurance : Screen
     /** Farmacia: lotes por vencer y vencidos (1.73). */
@@ -2091,7 +2093,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.FiadoReports -> listOf(Permission.FIADOS, Permission.REPORTS)
         Screen.FiadoSettings -> listOf(Permission.SETTINGS)
         Screen.WhatsAppSettings -> listOf(Permission.SETTINGS)
-        Screen.PayPlan, Screen.SpaSetup, Screen.MyPlan -> listOf(Permission.SETTINGS)
+        Screen.PayPlan, Screen.SpaSetup, Screen.MyPlan, Screen.ChangePlan -> listOf(Permission.SETTINGS)
         Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> listOf(Permission.REPORTS)
         Screen.Expiry -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
         Screen.ControlledBook -> listOf(Permission.REPORTS, Permission.ADJUST_STOCK)

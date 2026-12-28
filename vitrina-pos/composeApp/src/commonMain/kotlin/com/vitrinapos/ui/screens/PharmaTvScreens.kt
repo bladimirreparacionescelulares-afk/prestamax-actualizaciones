@@ -582,7 +582,7 @@ private fun OpenCard(planOk: Boolean, inCloud: Boolean, link: CustomerTv.Link?, 
                         Text("No viene en tu plan", fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     }
                     Text("La pantalla para clientes no está incluida en tu plan. Puedes ver cuánto cuesta y activarla cuando quieras.", fontSize = 14.sp)
-                    Button(onClick = { app.open(Screen.PayPlan) }, shape = RoundedCornerShape(12.dp)) { Text("Ver precio y activar") }
+                    Button(onClick = { app.open(Screen.ChangePlan) }, shape = RoundedCornerShape(12.dp)) { Text("Ver precio y activar") }
                 }
                 !inCloud -> {
                     Text("Para ponerla en una TV", fontWeight = FontWeight.Bold, fontSize = 17.sp)

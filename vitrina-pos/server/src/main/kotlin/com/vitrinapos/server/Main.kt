@@ -65,7 +65,8 @@ fun main() {
     jobs.add("dgii") { server.markFiscalBusinesses() }
     // Renovación automática con la tarjeta guardada (Cobros 2): avisos de 3 días antes y cobros del día. Antes de los avisos
     // de vencimiento, que se saltan a quien renueva solo.
-    jobs.add("renovaciones") { server.autoRenew.run() }
+    // Antes, las bajadas de plan programadas que empiezan hoy (Cambiar de plan): así el cobro de hoy ya es del plan nuevo.
+    jobs.add("renovaciones") { runCatching { server.planChanges.applyDue() }.onFailure { log.error("Falló el cambio de plan programado", it) }; server.autoRenew.run() }
     // Membresías de los negocios que se cobran solas (Cobros 2 · Parte B): el día que vencen, con la tarjeta que guardó el cliente.
     jobs.add("membresias") { server.memberAuto.runAll() }
     // Avisos de vencimiento del plan (2.8).

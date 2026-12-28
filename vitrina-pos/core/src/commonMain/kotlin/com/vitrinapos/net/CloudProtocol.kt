@@ -167,6 +167,8 @@ data class Entitlements(
     val suspendedReason: String = "",
     /** Desde cuándo está suspendido (null si no lo está o no se sabe). */
     val suspendedSince: Long? = null,
+    /** Cambiar de plan: la bajada programada ("Cambia a Masajes el 15 ene"): su plan, su nombre y el día que empieza. Vacío si no hay. */
+    val scheduledPlan: String = "", val scheduledPlanName: String = "", val scheduledFrom: Long? = null,
 )
 
 /**
@@ -210,6 +212,8 @@ data class PaymentInfo(
     val card: String = "", val usd: Long = 0, val order: String = "",
     /** Cobro automático (renovación con la tarjeta guardada). */
     val auto: Boolean = false,
+    /** Pago de un cambio de plan: el plan al que cambia ("" = pago del mismo plan). */
+    val changeTo: String = "",
 )
 
 /** Una opción para pagar: meses, monto (centavos) y hasta cuándo queda pagado. */

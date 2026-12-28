@@ -154,6 +154,8 @@ class VitrinaServer(
 
     /** Cobro del servicio (2.8). */
     val billing by lazy { Billing(this) }
+    /** Cambiar de plan desde la app o desde "Mi cuenta" (subir, bajar programado, prueba). */
+    val planChanges by lazy { PlanChanges(this) }
     /** Renovación automática del plan con la tarjeta guardada (Cobros 2). */
     val autoRenew by lazy { AutoRenew(this) }
     /** Tasa del dólar automática: cada mañana la lee y la pone en el panel y en los negocios con "Sola cada día". */
@@ -301,7 +303,9 @@ class VitrinaServer(
         val until = sub?.let { maxOf(it.paidUntil ?: 0, it.trialUntil ?: 0) }?.takeIf { it > 0 }
         return Entitlements(plan?.id ?: "", plan?.name ?: "", state.name, until, modules, plan?.maxDevices ?: 1, plan?.maxUsers ?: 1, plan?.maxBranches ?: 1,
             extras = extras.distinct().sorted(), suspendedReason = if (biz.suspended) Suspension.reason(biz.suspendedReason) else "",
-            suspendedSince = biz.suspendedSince.takeIf { biz.suspended })
+            suspendedSince = biz.suspendedSince.takeIf { biz.suspended },
+            scheduledPlan = sub?.scheduledPlan.orEmpty(), scheduledPlanName = sub?.scheduledPlan?.let { control.plan(it)?.name }.orEmpty(),
+            scheduledFrom = sub?.paidUntil.takeIf { sub?.scheduledPlan != null })
     }
 
     /**
@@ -1516,6 +1520,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val biz = s.manager(call)
                 call.respond(s.billing.startCardChange(biz, call.siteOrigin()))
             }
+            // Cambiar de plan (planes, cotizar, cambiar y cancelar la bajada programada): solo el dueño o un administrador.
+            cambioPlanApi(s) { s.manager(it) }
 
             // ---------- Equipos ----------
             get("/equipos") { call.respond(s.control.devices(s.manager(call))) }

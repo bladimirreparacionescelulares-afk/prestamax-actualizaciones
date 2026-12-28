@@ -134,7 +134,7 @@ fun PlanLockedCard(module: String, modifier: Modifier = Modifier.fillMaxWidth(),
             Text("Lo que ya tengas anotado no se borra: al cambiar de plan vuelve todo como estaba.", fontSize = 12.sp, color = ex.muted)
             Spacer(Modifier.height(2.dp))
             if (app.allows(Screen.PayPlan)) Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { app.open(Screen.PayPlan) }, shape = RoundedCornerShape(12.dp)) { Text("Ver precio y activar") }
+                Button(onClick = { app.open(Screen.ChangePlan) }, shape = RoundedCornerShape(12.dp)) { Text("Ver precio y activar") }
                 Spacer(Modifier.width(6.dp))
                 TextButton(onClick = { app.open(Screen.MyPlan) }) { Text("Mi plan") }
             } else Text("Pídele al dueño del negocio que lo active en Configuración → Mi plan.", fontSize = 13.sp, color = ex.muted)
@@ -158,7 +158,7 @@ fun PlanLockDialog(module: String, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            if (app.allows(Screen.PayPlan)) com.vitrinapos.ui.components.EnterButton(onClick = { onDismiss(); app.mainMenuOpen = false; app.open(Screen.PayPlan) }) { Text("Ver precio y activar") }
+            if (app.allows(Screen.PayPlan)) com.vitrinapos.ui.components.EnterButton(onClick = { onDismiss(); app.mainMenuOpen = false; app.open(Screen.ChangePlan) }) { Text("Ver precio y activar") }
             else TextButton(onClick = onDismiss) { Text("Entendido") }
         },
         dismissButton = { if (app.allows(Screen.PayPlan)) TextButton(onClick = onDismiss) { Text("Ahora no") } },

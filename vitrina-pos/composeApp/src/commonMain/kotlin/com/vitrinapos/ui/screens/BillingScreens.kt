@@ -280,7 +280,7 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
 }
 
 @Composable
-private fun MethodOption(m: String, selected: Boolean, usd: Long = 0, cardBy: String = "", onClick: () -> Unit) {
+internal fun MethodOption(m: String, selected: Boolean, usd: Long = 0, cardBy: String = "", onClick: () -> Unit) {
     val (icon, title, detail) = when (m) {
         "azul", "tarjeta" -> Triple(Icons.Rounded.CreditCard, "Tarjeta de crédito o débito", "Visa, Mastercard o Amex · se activa al momento")
         "paypal" -> Triple(Icons.Rounded.AccountBalanceWallet, "PayPal", (if (usd > 0) "${usdText(usd)} · " else "") + "se cobra en dólares · se activa al momento")

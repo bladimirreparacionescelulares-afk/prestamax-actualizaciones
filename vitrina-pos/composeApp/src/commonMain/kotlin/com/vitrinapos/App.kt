@@ -608,6 +608,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.WhatsAppSettings -> com.vitrinapos.ui.screens.WhatsAppSettingsScreen()
         Screen.PayPlan -> com.vitrinapos.ui.screens.PayPlanScreen()
         Screen.MyPlan -> com.vitrinapos.ui.screens.MyPlanScreen()
+        Screen.ChangePlan -> com.vitrinapos.ui.screens.ChangePlanScreen()
         Screen.Insurance -> com.vitrinapos.ui.screens.InsuranceScreen()
         Screen.Expiry -> com.vitrinapos.ui.screens.ExpiryScreen()
         Screen.ControlledBook -> com.vitrinapos.ui.screens.ControlledBookScreen()
@@ -851,7 +852,7 @@ private fun SideBar(app: AppState) {
                         title = { Text(f.label) },
                         text = { Text("Esta función no está incluida en tu plan. Puedes ver cuánto cuesta y activarla cuando quieras.") },
                         confirmButton = {
-                            com.vitrinapos.ui.components.EnterButton(onClick = { ask = null; app.mainMenuOpen = false; app.open(Screen.PayPlan) }) { Text("Ver precio y activar") }
+                            com.vitrinapos.ui.components.EnterButton(onClick = { ask = null; app.mainMenuOpen = false; app.open(Screen.ChangePlan) }) { Text("Ver precio y activar") }
                         },
                         dismissButton = { androidx.compose.material3.TextButton(onClick = { ask = null }) { Text("Ahora no") } },
                     )

@@ -793,7 +793,7 @@ fun PharmaPlanDialog(onDismiss: () -> Unit) {
                     "Equivalentes por principio activo", "Pedido sugerido al proveedor").forEach { Text("✓  $it") }
             }
         },
-        confirmButton = { com.vitrinapos.ui.components.EnterButton(onClick = { onDismiss(); app.open(Screen.PayPlan) }) { Text("Ver precio y cambiar de plan") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterButton(onClick = { onDismiss(); app.open(Screen.ChangePlan) }) { Text("Ver precio y cambiar de plan") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Ahora no") } },
     )
 }

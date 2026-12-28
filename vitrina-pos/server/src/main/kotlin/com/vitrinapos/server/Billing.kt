@@ -99,17 +99,17 @@ class Billing(private val s: VitrinaServer) {
     /** Lo que cuesta en dólares (centavos) con la tasa del panel. */
     fun usd(amount: Long): Long = rate().let { r -> if (r <= 0) 0 else Math.round(amount * 100.0 / r) }
 
-    /** Plan y extras activos (no incluidos en el plan) con su precio mensual. */
-    private fun charges(business: Long): Triple<PlanInfo?, Long, List<Pair<String, Long>>> {
+    /** Plan y extras activos (no incluidos en el plan) con su precio mensual. [planId]: otro plan (al cambiar de plan). */
+    private fun charges(business: Long, planId: String? = null): Triple<PlanInfo?, Long, List<Pair<String, Long>>> {
         val sub = control.subscription(business)
-        val plan = sub?.let { control.plan(it.planId) }
+        val plan = (planId ?: sub?.planId)?.let { control.plan(it) }
         val extras = control.extraPrices(business).filter { (m, _) -> plan == null || m !in plan.modules }.toList()
         return Triple(plan, plan?.monthly ?: 0, extras)
     }
 
     /** Monto de [months] meses: el año usa el precio anual del plan (los extras también con 2 meses gratis). */
-    fun amount(business: Long, months: Int): Long {
-        val (plan, monthly, extras) = charges(business)
+    fun amount(business: Long, months: Int, planId: String? = null): Long {
+        val (plan, monthly, extras) = charges(business, planId)
         val ex = extras.sumOf { it.second }
         return if (months == 12 && plan != null && plan.yearly > 0) plan.yearly + ex * 10 else (monthly + ex) * months
     }
@@ -173,20 +173,24 @@ class Billing(private val s: VitrinaServer) {
         return control.payment(id) ?: throw ApiError(HttpStatusCode.NotFound, "Ese pago no existe")
     }
 
-    /** El dueño toca "Pagar": se crea el pago y se devuelve la página que lo lleva al banco o a PayPal. */
-    fun startOnline(business: Long, months: Int, method: String, origin: String): PlanPayStart {
+    /**
+     * El dueño toca "Pagar": se crea el pago y se devuelve la página que lo lleva al banco o a PayPal.
+     * [change]: un cambio de plan ([PlanChanges]): se cobra lo que dice la cotización y el pago queda con el plan nuevo.
+     */
+    fun startOnline(business: Long, months: Int, method: String, origin: String, change: com.vitrinapos.net.PlanQuote? = null): PlanPayStart {
         if (months !in listOf(1, 3, 12)) throw ApiError(HttpStatusCode.BadRequest, "Elige 1, 3 o 12 meses")
         if (method !in methods() || method == "transferencia") throw ApiError(HttpStatusCode.BadRequest, "Esa forma de pago no está disponible ahora")
         Suspension.checkCanPay(control, business)
-        val amount = amount(business, months)
+        val amount = change?.toPay ?: amount(business, months)
         if (amount <= 0) throw ApiError(HttpStatusCode.BadRequest, "Tu plan no tiene precio: escríbenos")
-        val plan = control.subscription(business)?.planId.orEmpty()
+        val plan = change?.plan ?: control.subscription(business)?.planId.orEmpty()
         val how = when {
             method == "paypal" -> if (paypalOn()) "paypal" else "practica"
             cardProvider() == Payments.PRACTICE -> "practica"
             else -> "tarjeta-" + cardProvider().lowercase()
         }
         val id = control.addOnlinePayment(business, plan, months, amount, how, s.pay.newOrder(), if (method == "paypal") usd(amount) else 0)
+        if (change != null) s.planChanges.markPayment(id, change)
         return PlanPayStart("$origin/v1/pago-plan/${token(id)}", id)
     }
 
@@ -439,17 +443,21 @@ class Billing(private val s: VitrinaServer) {
     }
 
     /** El dueño manda el comprobante de una transferencia: queda por revisar y se te avisa por correo. */
-    fun transfer(business: Long, months: Int, reference: String, image: ByteArray): PaymentInfo {
+    fun transfer(business: Long, months: Int, reference: String, image: ByteArray, change: com.vitrinapos.net.PlanQuote? = null): PaymentInfo {
         if (months !in listOf(1, 3, 12)) throw ApiError(HttpStatusCode.BadRequest, "Elige 1, 3 o 12 meses")
         if (accounts().isBlank()) throw ApiError(HttpStatusCode.BadRequest, "El pago por transferencia no está disponible")
         Suspension.checkCanPay(control, business)
         if (image.size < 1_000 || image.size > 8 * 1024 * 1024) throw ApiError(HttpStatusCode.BadRequest, "Sube la foto del comprobante (hasta 8 MB)")
-        val plan = control.subscription(business)?.planId.orEmpty()
+        val plan = change?.plan ?: control.subscription(business)?.planId.orEmpty()
+        val amount = change?.toPay ?: amount(business, months)
+        if (amount <= 0) throw ApiError(HttpStatusCode.BadRequest, "Tu plan no tiene precio: escríbenos")
         val name = "pago-" + Secure.token(12).filter { it.isLetterOrDigit() } + ".jpg"
         File(receipts, name).writeBytes(image)
-        val id = control.addPayment(business, plan, months, amount(business, months), "transferencia", reference, name)
+        val id = control.addPayment(business, plan, months, amount, "transferencia", reference, name)
+        if (change != null) s.planChanges.markPayment(id, change)
         val p = control.payment(id)!!
-        notifyAdmin("Comprobante por revisar: ${p.businessName}", "${p.businessName} envió un comprobante de ${money(p.amount)} (${months(months)}).\nRevísalo en el panel → Cobros.")
+        notifyAdmin("Comprobante por revisar: ${p.businessName}", "${p.businessName} envió un comprobante de ${money(p.amount)} (${months(months)}" +
+            (if (change != null) " · cambio a ${change.planName}" else "") + ").\nRevísalo en el panel → Cobros.")
         return p
     }
 
@@ -464,8 +472,12 @@ class Billing(private val s: VitrinaServer) {
     fun approve(id: Long, note: String = ""): PaymentInfo {
         val p = control.payment(id) ?: throw ApiError(HttpStatusCode.NotFound, "Ese pago no existe")
         if (p.state != "pendiente" || p.method == "practica") return p
-        val until = newUntil(p.businessId, p.months)
-        if (!control.approvePayment(id, p.businessId, note, until)) return control.payment(id)!!
+        // Un pago de cambio de plan: el plan nuevo empieza hoy (ver [PlanChanges.approvalOf]); si no, se suma al final de lo pagado.
+        val change = s.planChanges.approvalOf(p)
+        val before = if (change != null) s.entitlements(p.businessId).modules else emptyList()
+        val until = change?.second ?: newUntil(p.businessId, p.months)
+        if (!control.approvePayment(id, p.businessId, note, until, change?.first)) return control.payment(id)!!
+        if (change != null) s.planChanges.afterChange(p.businessId, change.first, before, "pago ${p.id}")
         val done = control.payment(id)!!
         ownerEmail(p.businessId)?.let { to ->
             val planName = control.plan(p.plan)?.name ?: p.plan

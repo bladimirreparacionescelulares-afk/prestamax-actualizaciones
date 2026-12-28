@@ -711,6 +711,22 @@ class CloudClient(
     suspend fun payPlanOnline(months: Int, method: String): PlanPayStart =
         json.decodeFromString(PlanPayStart.serializer(), send("POST", "/v1/cobro/en-linea", json.encodeToString(PlanPayRequest.serializer(), PlanPayRequest(months, method)), timeoutMs = 30_000))
 
+    /** Cambiar de plan: los planes de su tipo con la cotización de cada período y cómo puede pagar. */
+    suspend fun planChanges(): PlanChangeView = get("/v1/cobro/planes", PlanChangeView.serializer())
+
+    /** Lo que cuesta hoy cambiar a [plan] por [months] meses (se pide otra vez antes de pagar). */
+    suspend fun quotePlan(plan: String, months: Int): PlanQuote =
+        json.decodeFromString(PlanQuote.serializer(), send("POST", "/v1/cobro/cotizar", json.encodeToString(PlanChangeRequest.serializer(), PlanChangeRequest(plan, months)), timeoutMs = 30_000))
+
+    /** Cambia de plan: ya (prueba o crédito que alcanza), programado (bajar) o empezando el pago (tarjeta, PayPal o transferencia). */
+    suspend fun changePlan(r: PlanChangeRequest): PlanChangeResult =
+        json.decodeFromString(PlanChangeResult.serializer(), send("POST", "/v1/cobro/cambiar", json.encodeToString(PlanChangeRequest.serializer(), r), timeoutMs = 60_000))
+            .also { notePlan(it.entitlements) }
+
+    /** Cancela la bajada de plan programada. */
+    suspend fun cancelPlanChange(): Entitlements =
+        json.decodeFromString(Entitlements.serializer(), send("POST", "/v1/cobro/cambio/cancelar", "{}", timeoutMs = 30_000)).also { notePlan(it) }
+
     /** Enciende o apaga la renovación automática con la tarjeta guardada (Cobros 2). */
     suspend fun setAutoRenew(on: Boolean): BillingView =
         json.decodeFromString(BillingView.serializer(), send("POST", "/v1/cobro/auto", json.encodeToString(AutoRenewSwitch.serializer(), AutoRenewSwitch(on)), timeoutMs = 30_000))

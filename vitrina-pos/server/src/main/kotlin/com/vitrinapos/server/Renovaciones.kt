@@ -200,7 +200,7 @@ class AutoRenew(private val s: VitrinaServer) {
         return AutoRenewInfo(
             on = c.active && on(), brand = c.brand, last4 = c.last4, expires = exp, expired = expiredAt(c, until ?: now),
             provider = Payments.providerName(c.provider), months = c.months, nextAt = until?.takeIf { c.active },
-            nextAmount = runCatching { billing.amount(business, c.months) }.getOrDefault(0),
+            nextAmount = runCatching { s.planChanges.renewalAmount(business, c.months) }.getOrDefault(0),
             failed = failed?.reason.orEmpty(), retryAt = retry, graceUntil = until?.let { it + billing.graceDays() * 86_400_000L },
             offNote = when {
                 !c.active -> c.reason
@@ -263,6 +263,8 @@ class AutoRenew(private val s: VitrinaServer) {
     private fun charge(c: SavedCard, until: Long, attempt: Int, now: Long): String? {
         val biz = c.businessId
         val months = c.months
+        // Una bajada de plan programada para este día entra antes del cobro: se cobra el precio del plan nuevo.
+        s.planChanges.applyDue(now, biz)
         val amount = billing.amount(biz, months)
         if (amount <= 0) return null
         val usd = if (c.provider == Payments.PAYPAL) billing.usd(amount).takeIf { it > 0 } ?: return null else 0
@@ -357,10 +359,10 @@ class AutoRenew(private val s: VitrinaServer) {
     private fun noticeSoon(c: SavedCard, until: Long, left: Int) {
         if (control.reminderSent(c.businessId, until, NOTICE_SOON)) return
         val to = ownerEmail(c.businessId) ?: return
-        val amount = runCatching { billing.amount(c.businessId, c.months) }.getOrDefault(0)
+        val amount = runCatching { s.planChanges.renewalAmount(c.businessId, c.months) }.getOrDefault(0)
         val subject = "En $left ${if (left == 1) "día" else "días"} se renueva tu plan"
         val body = "El ${Billing.dayMonth(until)} cobraremos ${Billing.money(amount)} a tu ${label(c)} " +
-            "(plan ${control.subscription(c.businessId)?.planId?.let { control.plan(it)?.name ?: it }.orEmpty()} · ${if (c.months == 12) "1 año" else "1 mes"}).\n" +
+            "(plan ${control.subscription(c.businessId)?.let { it.scheduledPlan ?: it.planId }?.let { control.plan(it)?.name ?: it }.orEmpty()} · ${if (c.months == 12) "1 año" else "1 mes"}).\n" +
             "Si quieres cambiar algo, entra a Vitrina POS → Mi plan: ahí puedes cambiar o quitar la tarjeta, o apagar la renovación." +
             (if (c.provider == Payments.PRACTICE) "\n\n(Modo práctica: no se cobra nada.)" else "")
         if (s.mail.send(to, "Vitrina POS · $subject", body)) control.markReminder(c.businessId, until, NOTICE_SOON)
