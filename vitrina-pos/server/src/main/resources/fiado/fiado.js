@@ -31,7 +31,7 @@
     app.innerHTML = "";
     document.title = d.business + " · Tu fiado " + d.code;
     var hero = el("div", "hero"), neg = el("div", "neg"), logo = el("div", "logo");
-    if (d.logo) { var img = el("img"); img.src = d.logo; img.alt = ""; logo.appendChild(img); }
+    if (d.logo) { var img = el("img"); img.src = d.logo; img.alt = ""; logo.appendChild(img); logo.classList.add("has"); }
     else logo.textContent = d.business.split(/\s+/).map(function (w) { return w.charAt(0); }).join("").slice(0, 2).toUpperCase();
     var nd = el("div"); nd.appendChild(el("b", null, d.business)); nd.appendChild(el("small", null, "Tu fiado " + d.code));
     neg.appendChild(logo); neg.appendChild(nd); hero.appendChild(neg); app.appendChild(hero);
@@ -40,7 +40,7 @@
     var pct = d.count ? Math.round(d.paidCount * 100 / d.count) : 100;
     var ring = el("div", "ring");
     ring.style.background = "conic-gradient(#0f7a69 0 " + pct + "%, #e6ebe9 " + pct + "% 100%)";
-    var ri = el("div"); ri.appendChild(el("b", null, d.paidCount + "/" + d.count)); ri.appendChild(el("small", null, "cuotas"));
+    var ri = el("div"); ri.appendChild(el("b", null, d.paidCount + "/" + d.count)); ri.appendChild(el("small", null, "pagadas"));
     ring.appendChild(ri); card.appendChild(ring);
     card.appendChild(el("div", "hola", "Hola " + d.firstName + " · " + d.device));
     card.appendChild(el("div", "big", money(d.owed, sym)));
@@ -100,7 +100,8 @@
     var shown = showAll ? list : list.slice(from, from + 5);
     shown.forEach(function (c) {
       var row = el("div", "ti " + c.status);
-      row.appendChild(el("span", "d", "Cuota " + c.n + " · " + c.due));
+      // "Cuota 2" arriba y la fecha abajo: así la fecha no se parte en dos líneas en el celular.
+      var dd = el("span", "d"); dd.appendChild(el("b", null, "Cuota " + c.n)); dd.appendChild(el("small", null, "Vence " + c.due)); row.appendChild(dd);
       row.appendChild(el("b", null, money(c.status === "Pagada" ? c.amount : c.left, sym)));
       row.appendChild(el("span", "chip", c.status));
       tl.appendChild(row);
@@ -164,32 +165,47 @@
     document.body.appendChild(dim); document.body.appendChild(sh);
   }
 
-  // El estado de cuenta: lo pagado, lo que falta, la próxima y cada pago. Se imprime o se guarda en PDF desde el navegador.
+  // El estado de cuenta: el negocio, el cliente, lo pagado y lo que falta, las cuotas con su estado y cada pago. Se imprime o se
+  // guarda en PDF desde el navegador (una hoja carta, a lo ancho).
   function statement() {
     fetch(api + "/estado", { cache: "no-store" }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); }).then(function (res) {
       if (!res.ok) { alert(res.j.error || "No se pudo abrir"); return; }
-      var st = res.j, sym = st.sym;
+      var st = res.j, sym = st.sym, d = data;
       var dim = el("div", "dim"), sh = el("div", "sheet stmt");
       function close() { dim.remove(); sh.remove(); document.body.classList.remove("printing"); }
       dim.onclick = close;
       sh.appendChild(el("div", "grip"));
-      var head = el("div", "sthead");
-      var t = el("div"); t.appendChild(el("h2", null, "Estado de cuenta")); t.appendChild(el("p", null, st.business + " · " + st.code + " · " + st.date));
-      head.appendChild(t); sh.appendChild(head);
+      var head = el("div", "sthead"), logo = el("div", "logo");
+      if (d && d.logo) { var img = el("img"); img.src = d.logo; img.alt = ""; logo.appendChild(img); logo.classList.add("has"); }
+      else logo.textContent = st.business.split(/\s+/).map(function (w) { return w.charAt(0); }).join("").slice(0, 2).toUpperCase();
+      var hn = el("div"); hn.appendChild(el("b", null, st.business)); hn.appendChild(el("small", null, "Fiado " + st.code + " · " + st.date));
+      head.appendChild(logo); head.appendChild(hn); sh.appendChild(head);
+      sh.appendChild(el("h2", null, "Estado de cuenta"));
       sh.appendChild(el("p", "who", st.clientName + " · " + st.device));
       var facts = el("div", "facts");
       [["Pagado", money(st.paid, sym)], ["Falta", money(st.owed, sym)], ["Próxima", st.nextText || "—"]].forEach(function (f) {
         var x = el("div"); x.appendChild(el("small", null, f[0])); x.appendChild(el("b", null, f[1])); facts.appendChild(x);
       });
       sh.appendChild(facts);
-      var tb = el("table"), hr = el("tr");
-      ["Fecha", "Detalle", "Monto"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
-      tb.appendChild(hr);
-      st.lines.forEach(function (l) {
-        var r = el("tr"); r.appendChild(el("td", null, l.date)); r.appendChild(el("td", null, l.detail)); r.appendChild(el("td", l.amount < 0 ? "neg" : null, money(l.amount, sym)));
-        tb.appendChild(r);
-      });
-      sh.appendChild(tb);
+      function table(cols, rows) {
+        var tb = el("table"), hr = el("tr");
+        cols.forEach(function (c) { hr.appendChild(el("th", c[1] || null, c[0])); }); tb.appendChild(hr);
+        rows.forEach(function (r) { var tr = el("tr"); r.forEach(function (v) { tr.appendChild(el("td", v[1] || null, v[0])); }); tb.appendChild(tr); });
+        return tb;
+      }
+      // Las cuotas: todas, con lo que vale cada una y cómo está.
+      if (d && d.cuotas && d.cuotas.length) {
+        sh.appendChild(el("h3", null, "Cuotas"));
+        sh.appendChild(table([["Cuota"], ["Vence"], ["Monto", "r"], ["Estado", "r"]], d.cuotas.map(function (c) {
+          return [[String(c.n)], [c.due], [money(c.status === "Pagada" ? c.amount : c.left, sym), "r"], [c.status, "r st " + c.status]];
+        })));
+      }
+      sh.appendChild(el("h3", null, "Pagos"));
+      if (st.lines.length) sh.appendChild(table([["Fecha"], ["Detalle"], ["Monto", "r"]], st.lines.map(function (l) {
+        return [[l.date], [l.detail], [money(l.amount, sym), l.amount < 0 ? "r neg" : "r"]];
+      })));
+      else sh.appendChild(el("div", "none", "Todavía no hay pagos."));
+      sh.appendChild(el("div", "foot", st.business + " · Estado de cuenta del " + st.date + ". Ante cualquier duda, escríbenos."));
       var pr = el("button", "btn", "🖨️ Imprimir o guardar en PDF");
       pr.onclick = function () { document.body.classList.add("printing"); window.print(); setTimeout(function () { document.body.classList.remove("printing"); }, 500); };
       sh.appendChild(pr);

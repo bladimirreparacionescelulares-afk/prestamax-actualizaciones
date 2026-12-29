@@ -19,7 +19,9 @@ main{max-width:520px;margin:0 auto;padding-bottom:28px}
 @media(min-width:521px){.hero{border-radius:0 0 28px 28px}}
 .neg{display:flex;align-items:center;gap:12px;position:relative;z-index:1}
 .logo{width:46px;height:46px;border-radius:13px;background:#fff;color:#1c2a44;display:grid;place-items:center;font-weight:900;font-size:15px;flex:none;overflow:hidden}
-.logo img{width:100%;height:100%;object-fit:cover}
+.logo img{width:100%;height:100%;object-fit:contain;padding:4px}
+.logo.has{width:auto;min-width:46px;max-width:120px;padding:5px 8px}
+.logo.has img{width:auto;max-width:100%;height:100%;padding:0}
 .neg b{display:block;font-size:18px;font-weight:800}
 .neg small{display:block;opacity:.85;font-size:13px;font-weight:600}
 .card{margin:-54px 14px 0;background:#fff;border-radius:24px;padding:20px 18px;box-shadow:0 10px 30px #0000001a;text-align:center;position:relative;z-index:2}
@@ -48,13 +50,15 @@ main{max-width:520px;margin:0 auto;padding-bottom:28px}
 .panel h3{margin:0 0 6px;font-size:16px}
 .tl{position:relative;padding-left:22px}
 .tl:before{content:"";position:absolute;left:8px;top:8px;bottom:8px;width:2px;background:#e3e8e6}
-.ti{position:relative;display:flex;gap:8px;align-items:center;padding:9px 0;font-size:14.5px}
-.ti:before{content:"";position:absolute;left:-19px;width:12px;height:12px;border-radius:50%;background:#fff;border:2.5px solid #c7d0cc}
+.ti{position:relative;display:flex;gap:10px;align-items:center;padding:10px 0;font-size:14.5px}
+.ti:before{content:"";position:absolute;left:-19px;top:50%;transform:translateY(-50%);width:12px;height:12px;border-radius:50%;background:#fff;border:2.5px solid #c7d0cc;box-sizing:border-box}
 .ti.Pagada:before{background:var(--g);border-color:var(--g)}
 .ti.Próxima:before{border-color:var(--blue);box-shadow:0 0 0 4px #2d5fbf22}
 .ti.Atrasada:before{border-color:var(--red);background:var(--reds)}
-.ti .d{flex:1;min-width:0}
-.ti b{white-space:nowrap}
+.ti .d{flex:1;min-width:0;line-height:1.25}
+.ti .d b{display:block;font-weight:800}
+.ti .d small{display:block;color:var(--mut);font-size:13px;font-weight:600;white-space:nowrap}
+.ti > b{white-space:nowrap}
 .chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:800;white-space:nowrap}
 .chip:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 .Pagada .chip{background:var(--gs);color:var(--g)}
@@ -83,19 +87,36 @@ main{max-width:520px;margin:0 auto;padding-bottom:28px}
 .all .off{color:var(--g)}
 .btn.g{background:var(--g)}
 .link.block{display:block;margin:14px auto 0}
-.stmt{max-height:88vh;overflow:auto}
-.sthead{display:flex;justify-content:space-between;align-items:flex-start}
+.stmt{max-height:90vh;overflow:auto}
+.stmt .sthead{display:flex;align-items:center;gap:12px}
+.stmt .sthead .logo{width:44px;height:44px;border:1px solid var(--line)}
+.stmt .sthead b{display:block;font-size:16px}
+.stmt .sthead small{display:block;color:var(--mut);font-size:12.5px;font-weight:600}
+.stmt h2{margin:14px 0 2px}
 .who{font-weight:800;color:var(--ink)!important}
-.facts{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px}
-.facts small{display:block;color:var(--mut);font-size:12px}
-.facts b{font-size:16px}
-.stmt table{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px}
-.stmt th{text-align:left;color:var(--mut);font-weight:700;border-bottom:1px solid var(--line);padding:6px 4px}
-.stmt th:last-child,.stmt td:last-child{text-align:right}
-.stmt td{border-bottom:1px solid var(--line);padding:7px 4px}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.facts div{background:var(--bg);border-radius:12px;padding:9px 10px;min-width:0}
+.facts small{display:block;color:var(--mut);font-size:12px;font-weight:600}
+.facts b{display:block;font-size:15px;font-weight:900;overflow-wrap:anywhere}
+.stmt h3{margin:16px 0 4px;font-size:15px}
+.stmt table{width:100%;border-collapse:collapse;font-size:13.5px}
+.stmt th{text-align:left;color:var(--mut);font-weight:700;font-size:12px;border-bottom:1px solid var(--line);padding:6px 4px}
+.stmt td{border-bottom:1px solid var(--line);padding:7px 4px;vertical-align:top}
+.stmt th.r,.stmt td.r{text-align:right;white-space:nowrap}
 .stmt td.neg{color:var(--g)}
-@media print{body.printing main,body.printing .dim,body.printing .stmt .btn,body.printing .stmt .link,body.printing .grip{display:none!important}
-body.printing .stmt{position:static;max-height:none;box-shadow:none;border-radius:0}}
+.stmt td.st{font-weight:800;font-size:12.5px}
+.stmt td.st.Pagada{color:var(--g)} .stmt td.st.Atrasada{color:var(--red)} .stmt td.st.Próxima{color:var(--blue)} .stmt td.st.Pendiente{color:var(--mut)}
+.stmt .none{color:var(--mut);font-size:13.5px;padding:8px 0}
+.stmt .foot{color:var(--mut);font-size:11.5px;margin-top:14px}
+@page{size:letter;margin:14mm}
+@media print{
+  html,body{background:#fff!important;min-height:0!important;height:auto!important}
+  body.printing main,body.printing .dim,body.printing .stmt .btn,body.printing .stmt .link,body.printing .grip{display:none!important}
+  body.printing .stmt{position:static!important;max-width:none!important;max-height:none!important;overflow:visible!important;box-shadow:none!important;border-radius:0!important;padding:0!important;margin:0!important;font-size:12pt}
+  body.printing .stmt table{font-size:11pt}
+  body.printing .stmt tr{break-inside:avoid}
+  body.printing .facts div{border:1px solid #dde3e0}
+}
 </style>
 </head>
 <body>
