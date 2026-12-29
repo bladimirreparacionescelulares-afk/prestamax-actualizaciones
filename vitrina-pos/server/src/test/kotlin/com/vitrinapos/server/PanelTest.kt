@@ -42,13 +42,14 @@ class PanelTest {
     private val baseUrl = System.getenv("TEST_DATABASE_URL")!!
     private lateinit var dbName: String
     private lateinit var server: VitrinaServer
+    private lateinit var url: String
     private val adminToken = "admin-" + Secure.token(16)
 
     @BeforeTest
     fun setUp() {
         dbName = "vt_" + Secure.digits(10)
         DriverManager.getConnection(baseUrl).use { it.createStatement().execute("CREATE DATABASE $dbName") }
-        val url = baseUrl.replace(Regex("/[A-Za-z0-9_]+\\?"), "/$dbName?")
+        url = baseUrl.replace(Regex("/[A-Za-z0-9_]+\\?"), "/$dbName?")
         val cfg = Config(url, Files.createTempDirectory("negocios").toFile(), Secure.bytes(32), Secure.bytes(32), adminToken)
         server = VitrinaServer(cfg, ControlStore(url), Tenants(cfg.dataDir, cfg.masterKey), LogMailer())
     }
@@ -202,5 +203,27 @@ class PanelTest {
         assertEquals(HttpStatusCode.Unauthorized, c.postJson("/v1/sesion/ficha", com.vitrinapos.net.TokenRequest(b.deviceId, b.deviceSecret)).status)
         c.signup("dos@tienda.com", "Prueba Nueva")
         assertEquals("Borró Prueba Repetida", c.admin("/actividad").body<List<AdminLogEntry>>().first { it.action == "Borró un negocio" }.text)
+    }
+
+    /** La ficha del negocio carga aparte sus pagos, los errores de su app (solo los suyos) y el cambio de plan programado. */
+    @Test
+    fun fichaConPagosErroresYCambioProgramado() = testApplication {
+        val c = api()
+        val a = c.signup("ficha@tienda.com", "Celulares Ficha")
+        val b = c.signup("otra@tienda.com", "Otra Tienda")
+        server.control.addPayment(a.businessId, "negocio", 1, 189_000, "transferencia", "REF-1", "", "aprobado")
+        server.control.addPayment(b.businessId, "negocio", 1, 189_000, "transferencia", "REF-2", "")
+        server.control.addAppError("huella-a", a.businessId, "eq-a", com.vitrinapos.net.AppErrorReport("IllegalStateException: prueba", screen = "More", version = "1.111.1"))
+        server.control.addAppError("huella-b", b.businessId, "eq-b", com.vitrinapos.net.AppErrorReport("NullPointerException: otra", version = "1.114.1"))
+        DriverManager.getConnection(url).use { it.prepareStatement("UPDATE suscripcion SET plan_programado = 'esencial', pagado_hasta = now() + interval '10 days' WHERE negocio_id = ${a.businessId}").executeUpdate() }
+        server.control.forgetCache()
+        val f = c.admin("/negocios/${a.businessId}/ficha").body<AdminBusinessFile>()
+        assertEquals(listOf("REF-1"), f.payments.map { it.reference })
+        assertEquals(listOf("huella-a"), f.errors.map { it.fingerprint })
+        assertEquals("esencial", f.scheduledPlan); assertNotNull(f.scheduledFrom)
+        val g = c.admin("/negocios/${b.businessId}/ficha").body<AdminBusinessFile>()
+        assertEquals("", g.scheduledPlan); assertEquals(listOf("huella-b"), g.errors.map { it.fingerprint })
+        // Sin la clave del panel, nada.
+        assertEquals(HttpStatusCode.Unauthorized, c.get("/admin/v1/negocios/${a.businessId}/ficha").status)
     }
 }

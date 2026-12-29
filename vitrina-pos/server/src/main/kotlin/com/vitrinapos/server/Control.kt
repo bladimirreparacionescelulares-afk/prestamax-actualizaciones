@@ -485,12 +485,16 @@ class ControlStore(
     fun errorsSince(since: Long): Int = q("SELECT COUNT(*) FROM error_app WHERE ocurrio >= ?", Timestamp(since)) { it.getInt(1) }.first()
 
     /** Errores agrupados por huella (los últimos 90 días). [resolved]: los marcados como resueltos que no volvieron a pasar. */
-    fun appErrorGroups(resolved: Boolean): List<AppErrorGroup> = q("""
+    /** Errores de la app de un solo negocio (los de sus equipos), para su ficha en el panel. */
+    fun appErrorGroupsOf(business: Long, resolved: Boolean = false): List<AppErrorGroup> =
+        appErrorGroups(resolved, business)
+
+    fun appErrorGroups(resolved: Boolean, business: Long? = null): List<AppErrorGroup> = q("""
         SELECT e.huella, MAX(e.tipo), MAX(e.donde), MAX(e.pantalla), COUNT(*), COUNT(DISTINCT e.equipo_id),
                ARRAY_AGG(DISTINCT COALESCE(n.nombre, '')), ARRAY_AGG(DISTINCT e.version), ARRAY_AGG(DISTINCT e.plataforma),
                MIN(e.ocurrio), MAX(e.ocurrio), MAX(r.resuelto)
         FROM error_app e LEFT JOIN negocio n ON n.id = e.negocio_id LEFT JOIN error_resuelto r ON r.huella = e.huella
-        WHERE e.ocurrio > now() - interval '90 days'
+        WHERE e.ocurrio > now() - interval '90 days' ${if (business != null) "AND e.negocio_id = $business" else ""}
         GROUP BY e.huella ORDER BY MAX(e.ocurrio) DESC LIMIT 200""") {
         val solved = it.getTimestamp(12)
         @Suppress("UNCHECKED_CAST") fun arr(i: Int) = ((it.getArray(i).array as Array<Any?>).mapNotNull { v -> (v as? String)?.takeIf(String::isNotBlank) }).sorted()

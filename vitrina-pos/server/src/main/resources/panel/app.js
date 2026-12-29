@@ -467,6 +467,8 @@ async function act(id, fn, ok) {
 // ---------- Editar datos del negocio ----------
 /** Tipo de plan que le toca a un tipo de negocio (farmacia, lavadero y masajes tienen los suyos). */
 const typeKind = (t) => ["PHARMACY", "CARWASH", "SPA"].includes(t) ? t : "GENERAL";
+/** Un plan de un tipo, en una palabra: "Cambiar a un plan Farmacia", "Negocio (general)". */
+const KIND_ONE = { GENERAL: "general", PHARMACY: "Farmacia", CARWASH: "Lavadero", SPA: "Masajes" };
 const KIND_FOR = { GENERAL: "general", PHARMACY: "para farmacias", CARWASH: "para lavaderos", SPA: "para centros de masajes" };
 const digits = (t) => String(t || "").replace(/\D/g, "");
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
@@ -584,65 +586,136 @@ function renderDetail(id) {
   const created = b.registered || b.created;
   const kv = (k, v, cls = "") => `<div class="kv ${cls}"><span>${esc(k)}</span><b>${v}</b></div>`;
   const ecf = ecfProblems(b);
-  $("view").innerHTML = `<div class="grid2">
-    <div>
-      <div class="cd">
-        <div class="fx"><div class="tt">${stateChip(b.state, b)}<div class="big">${esc(head)}</div><div class="mu small">${esc(headSub)}</div></div>${av(b, true)}</div>
-        <div class="acts mt"><button class="btn" type="button" id="pay">Registrar pago</button><button class="btn2" type="button" id="trial">Dar más días</button></div>
-      </div>
-      <div class="acts mb">
+  const TYPE_ICON = { PHONES: "📱", REPAIR: "🔧", COLMADO: "🛒", SUPER: "🛒", HARDWARE: "🔩", CLOTHES: "👕", PHARMACY: "💊", SPA: "💆", CARWASH: "🚗", OTHER: "🏪" };
+  // La franja del estado: roja si no puede trabajar, amarilla si está por vencer o debe, verde al día, azul en prueba.
+  const tone = b.state === "SUSPENDED" || b.state === "READ_ONLY" || (d !== null && d < 0) ? "bad" : b.state === "GRACE" || (d !== null && d <= 5) ? "warn" : b.state === "TRIAL" ? "info" : "ok";
+  const why = b.state === "SUSPENDED" ? (b.suspendedReason === "pago" ? "Se reactiva solo cuando pague" : "Solo tú lo reactivas")
+    : b.state === "READ_ONLY" ? (b.paidUntil ? "Se le venció lo pagado: puede ver sus datos, pero no vender" : "La prueba gratis terminó y no ha pagado")
+    : b.state === "GRACE" ? "Tiene unos días de gracia para pagar" : b.state === "TRIAL" ? "Está probando gratis" : "Su plan está pagado";
+  const bandTitle = b.state === "READ_ONLY" ? `Solo consulta desde el ${dY(u)}` : head;
+  const mismatch = plan && kindOf(plan) !== typeKind(b.type);
+  const lastDays = b.lastUse ? Math.floor((Date.now() - b.lastUse) / DAY) : null;
+  const pct = (n, max) => max ? Math.min(100, Math.round(n * 100 / max)) : 0;
+  const tile = (label, value, extra = "", cls = "") => `<div class="tile"><small>${esc(label)}</small><b class="${cls}">${value}</b>${extra}</div>`;
+  const bar = (p) => `<div class="bar"><i style="width:${Math.max(p, 2)}%"></i></div>`;
+  const extraLine = (k) => `${esc(MODULES[k] || k)} · ${b.extraPrices?.[k] ? rd(b.extraPrices[k]) + "/mes" : "sin costo"}`;
+  const tabs = [["resumen", "Resumen", ""], ["plan", "Plan y pagos", ""], ["equipos", `Equipos (${b.devices})`, ""], ["copias", "Copias", "pc-only"], ["cuenta", "Cuenta y cuidado", "pc-only"], ["mas", "Más", "cel-only"]];
+  const tab = S.bizTab && tabs.some(([k]) => k === S.bizTab) ? S.bizTab : "resumen";
+  $("view").innerHTML = `
+    <div class="cd bhead"><div class="fx">${av(b, true)}<div class="tt"><div class="bn">${esc(b.name)}</div>
+      <div class="mu small">${TYPE_ICON[b.type] || "🏪"} ${esc([TYPES[b.type] || b.type || "Otro tipo", b.ownerName, created ? "Cliente desde el " + dY(created) + (b.origin === "web" ? " (desde la página)" : "") : ""].filter(Boolean).join(" · "))}</div></div></div>
+      <div class="acts contact">
         ${wa ? `<a class="btn2" href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">💬 WhatsApp</a>` : `<button class="btn2" type="button" disabled title="No dejó WhatsApp ni teléfono">💬 Sin WhatsApp</button>`}
         <a class="btn2" href="mailto:${esc(b.email)}?subject=${encodeURIComponent("Vitrina POS · " + b.name)}">✉️ Correo</a>
+        ${b.phone || b.whatsapp ? `<a class="btn2" href="tel:${esc((b.phone || b.whatsapp).replace(/[^\d+]/g, ""))}" title="Llamar">📞<span class="pc-only"> Llamar</span></a>` : ""}
+      </div></div>
+    <div class="band ${tone}">${stateChip(b.state, b)}<div class="t"><b>${esc(bandTitle)}</b><span>${esc([why, "Plan " + (plan?.name || b.plan), rd(total) + "/mes"].join(" · "))}</span></div>
+      <div class="acts"><button class="btn" type="button" id="pay">Registrar pago</button><button class="btn2" type="button" id="trial">Dar más días</button></div></div>
+    ${mismatch ? `<div class="alert"><span aria-hidden="true">⚠️</span><div class="t"><b>El plan no es de su tipo.</b> Tiene el plan ${esc(plan.name)} (${esc(KIND_FOR[kindOf(plan)])}) y el negocio es de tipo ${esc(TYPES[b.type] || "otro")}: no ve lo de su negocio.</div>
+      <button class="btn2 sm" type="button" id="fix-plan">Cambiar a un plan ${esc(KIND_ONE[typeKind(b.type)] || "de su tipo")}</button></div>` : ""}
+    ${ecf.length ? `<div class="alert"><span aria-hidden="true">⚠️</span><div class="t"><b>Facturación electrónica:</b> ${esc(ecf.join(" · "))}</div></div>` : ""}
+    <div class="tiles">
+      ${tile("Equipos", `${b.devices} de ${plan?.maxDevices ?? "—"}`, bar(pct(b.devices, plan?.maxDevices)))}
+      ${tile("Usuarios", `${b.users}${plan?.maxUsers ? " de " + plan.maxUsers : ""}`, plan?.maxUsers ? bar(pct(b.users, plan.maxUsers)) : "")}
+      ${tile("Ventas (30 días)", esc(rd(b.sales30)), `<small>${esc(plural(b.sales30Count, "venta", "ventas"))}</small>`)}
+      ${tile("Última conexión", esc(b.lastUse ? ago(b.lastUse) : "nunca"), "", lastDays === null || lastDays > 7 ? "w" : "")}
+      ${tile("Fotos", esc(`${used.toFixed(0)} MB${q ? " de " + q + " MB" : ""}`), q ? bar(pct(used, q)) : `<small>sin límite</small>`)}
+    </div>
+    <div class="tabs" role="tablist">${tabs.map(([k, t, c]) => `<button type="button" role="tab" class="tab ${c} ${k === tab ? "on" : ""}" data-tab="${k}" aria-selected="${k === tab}">${esc(t)}</button>`).join("")}</div>
+
+    <div class="pane grid2" data-pane="resumen">
+      <div>
+        <div class="cd kvs"><div class="ch">Datos del negocio<button class="linkbtn" type="button" id="edit-data">✏️ Editar</button></div>
+          ${kv("Nombre", esc(b.name))}
+          ${kv("Tipo", esc(TYPES[b.type] || b.type || "—"))}
+          ${kv("RNC", b.rnc ? esc(b.rnc) : '<span class="mu">Sin RNC</span>')}
+          ${kv("Sucursales", String(b.branches))}</div>
+        <div class="cd kvs"><div class="ch">Dueño y contacto</div>
+          ${kv("Dueño", esc(b.ownerName || "—"))}
+          ${kv("Correo", esc(b.email))}
+          ${kv("WhatsApp", esc(b.whatsapp || "—"))}
+          ${kv("Teléfono", esc(b.phone || "—"))}</div>
       </div>
-      <div class="h">El negocio<button class="more linkbtn" type="button" id="edit-data">✏️ Editar datos</button></div>
-      <div class="cd kvs">
-        ${kv("Tipo", esc(TYPES[b.type] || b.type || "—"))}
-        ${kv("Dueño", esc(b.ownerName || "—"))}
-        ${kv("Correo", esc(b.email))}
-        ${kv("RNC", esc(b.rnc || "—"))}
-        ${kv("WhatsApp", esc(b.whatsapp || "—"))}
-        ${kv("Teléfono", esc(b.phone || "—"))}
-        ${kv("Creado", esc(dY(created) + (b.origin === "web" ? " · desde la página" : b.origin ? " · desde la app" : "")))}
-        ${kv("Equipos", `${b.devices} de ${plan?.maxDevices ?? "—"}`)}
-        ${kv("Usuarios", `${b.users}${plan?.maxUsers ? " de " + plan.maxUsers : ""}`)}
-        ${kv("Sucursales", String(b.branches))}
-        ${kv("Última conexión", esc(b.lastUse ? ago(b.lastUse) : "nunca"))}
-        ${kv("Ventas (30 días)", esc(`${rd(b.sales30)} · ${plural(b.sales30Count, "venta", "ventas")}`))}
-        ${kv("Fotos", esc(`${used.toFixed(0)} MB${q ? " de " + q + " MB" : " · sin límite"}`))}
-      </div>
-      <div class="h">Plan y módulos</div>
-      <div class="cd kvs">
-        <button class="kv" type="button" id="change-plan"><span>Plan</span><b>${esc(plan?.name || b.plan)} ›</b></button>
-        ${plan && kindOf(plan) !== typeKind(b.type) ? `<p class="note w">El plan ${esc(plan.name)} es ${esc(KIND_FOR[kindOf(plan)])} y el negocio es ${esc(TYPES[b.type] || "otro tipo")}: cámbiale el plan para que tenga lo suyo.</p>` : ""}
-        <button class="kv" type="button" data-go="negocio/${b.id}/modulos"><span>Módulos extra</span><b>${esc(extras.length ? extras.map((k) => MODULES[k] || k).join(", ") : "Ninguno")} ›</b></button>
-        ${kv("Prueba hasta", esc(dY(b.trialUntil)))}
-        ${kv("Pagado hasta", esc(dY(b.paidUntil)))}
-        ${kv("Total al mes", esc(rd(total)))}
+      <div>
+        <div class="cd kvs"><div class="ch">Plan en pocas palabras<button class="linkbtn" type="button" data-tab="plan">Ver todo ›</button></div>
+          ${kv("Plan", esc(`${plan?.name || b.plan} · ${rd(plan?.monthly || 0)}/mes`))}
+          ${kv("Extras", extras.length ? extras.map(extraLine).join("<br>") : '<span class="mu">Ninguno</span>')}
+          ${kv("Prueba hasta", esc(dY(b.trialUntil)))}
+          ${kv("Pagado hasta", b.paidUntil ? esc(dY(b.paidUntil)) : '<span class="mu">Nunca ha pagado</span>')}</div>
+        <div class="cd kvs"><div class="ch">Facturación electrónica</div>${b.fiscalOn ? `
+          ${kv("Estado", esc("Activa · " + (ENVS[b.fiscalEnv] || b.fiscalEnv)))}
+          ${kv("Aceptados", String(b.ecfAccepted))}
+          ${kv("Por enviar o en proceso", String(b.ecfPending))}
+          ${kv("Rechazados o por revisar", `<span class="${b.ecfRejected ? "rd" : ""}">${b.ecfRejected}</span>`)}
+          ${kv("Certificado", b.certUntil ? esc(dY(b.certUntil)) : '<span class="rd">No está en la nube</span>')}`
+          : `<p class="note">No la usa${b.certUntil ? esc(` (tiene certificado en la nube: ${b.certHolder}, vence ${dY(b.certUntil)})`) : ""}.</p>`}</div>
+        <div class="cd kvs"><div class="ch">Errores de la app</div><div id="biz-errors"><p class="note">Cargando…</p></div></div>
       </div>
     </div>
-    <div>
-      <div class="h">Facturación electrónica</div>
-      <div class="cd kvs">${b.fiscalOn ? `
-        ${kv("Estado", esc("Activa · " + (ENVS[b.fiscalEnv] || b.fiscalEnv)))}
-        ${kv("Aceptados", String(b.ecfAccepted))}
-        ${kv("Por enviar o en proceso", String(b.ecfPending))}
-        ${kv("Rechazados o por revisar", `<span class="${b.ecfRejected ? "rd" : ""}">${b.ecfRejected}</span>`)}
-        ${kv("Certificado", b.certUntil ? esc(dY(b.certUntil)) : '<span class="rd">No está en la nube</span>')}
-        ${ecf.length ? `<p class="note rd">${esc(ecf.join(" · "))}</p>` : ""}`
-        : `<p class="empty">No la usa${b.certUntil ? esc(` (tiene certificado en la nube: ${b.certHolder}, vence ${dY(b.certUntil)})`) : ""}.</p>`}</div>
-      <div class="h">Equipos</div>
-      <div class="cd ls" id="devices"><p class="empty">Cargando…</p></div>
-      <div class="h">Copias de este negocio</div>
-      <div class="cd ls" id="biz-backups"><p class="empty">Cargando…</p></div>
-      <div class="h">Cuenta del dueño</div>
-      <div class="acts mb"><button class="btn2" type="button" id="temp-pass">Contraseña temporal</button><button class="btn2" type="button" id="backup">Descargar respaldo</button></div>
-      <div class="h">Cuidado</div>
-      <div class="acts mb">
-        <button class="btn2 ${b.suspended ? "ok" : "warn"}" type="button" id="suspend">${b.suspended ? "Reactivar" : "Suspender"}</button>
-        <button class="btn2 danger" type="button" id="delete">Borrar negocio</button>
+
+    <div class="pane grid2" data-pane="plan">
+      <div>
+        <div class="cd kvs"><div class="ch">Plan<button class="linkbtn" type="button" id="change-plan">Cambiar plan ›</button></div>
+          ${kv("Plan", esc(`${plan?.name || b.plan}${plan ? " (" + (KIND_ONE[kindOf(plan)] || "").toLowerCase() + ")" : ""}`))}
+          ${kv("Precio", esc(rd(plan?.monthly || 0) + "/mes"))}
+          <div id="biz-scheduled">${kv("Cambio programado", '<span class="mu">…</span>')}</div>
+          ${kv("Prueba hasta", esc(dY(b.trialUntil)))}
+          ${kv("Pagado hasta", b.paidUntil ? esc(dY(b.paidUntil)) : '<span class="mu">—</span>')}
+          ${kv("Total al mes", esc(rd(total)))}</div>
+        <div class="cd ls"><div class="ch">Módulos extra<button class="linkbtn" type="button" data-go="negocio/${b.id}/modulos">＋ Agregar</button></div>
+          ${extras.length ? extras.map((k) => `<div class="it"><span class="av cm" aria-hidden="true">🧩</span><span class="t"><b>${esc(MODULES[k] || k)}</b><small>${esc(b.extraPrices?.[k] ? rd(b.extraPrices[k]) + " al mes" : "Sin costo")}</small></span>
+            <button class="btn2 sm danger" type="button" data-unextra="${esc(k)}">Quitar</button></div>`).join("") : `<p class="empty">Ninguno. Con "Agregar" le sumas un módulo que su plan no trae.</p>`}</div>
       </div>
-      <p class="note">${b.suspended ? (b.suspendedReason === "pago" ? "Suspendido por falta de pago: el dueño ve «Pagar y reactivar» en la app y se reactiva solo al pagar (por transferencia, cuando la apruebes). También puedes reactivarlo tú." : "Suspendido: nadie del negocio puede usar la app hasta que lo reactives.") : "Suspender deja el negocio sin acceso (por ejemplo, por falta de pago). Sus datos se conservan."}</p>
-    </div></div>`;
+      <div>
+        <div class="cd ls"><div class="ch">Pagos de este negocio</div><div id="biz-payments"><p class="empty">Cargando…</p></div></div>
+      </div>
+    </div>
+
+    <div class="pane" data-pane="equipos">
+      <div class="cd ls" id="devices"><p class="empty">Cargando…</p></div>
+      <p class="note">Quitar un equipo le cierra la sesión: para volver a entrar necesita el correo y la contraseña del dueño.</p>
+    </div>
+
+    <div class="pane grid2" data-pane="copias mas">
+      <div>
+        <div class="h">Copias de este negocio</div>
+        <div class="cd ls" id="biz-backups"><p class="empty">Cargando…</p></div>
+      </div>
+      <div>
+        <div class="h">Respaldo</div>
+        <div class="cd"><p class="note" style="margin-top:0">Baja una copia completa de su base de datos de hoy, para guardarla o revisarla.</p>
+          <div class="acts mt"><button class="btn2" type="button" id="backup">Descargar respaldo</button></div></div>
+      </div>
+    </div>
+
+    <div class="pane grid2" data-pane="cuenta mas">
+      <div>
+        <div class="h">Cuenta del dueño</div>
+        <div class="cd"><p class="note" style="margin-top:0">Si el dueño olvidó su contraseña: le creas una temporal y, al entrar, la app le pide una nueva.</p>
+          <div class="acts mt"><button class="btn2" type="button" id="temp-pass">Contraseña temporal</button></div></div>
+      </div>
+      <div>
+        <div class="h">Cuidado</div>
+        <div class="cd danger-zone"><div class="acts">
+          <button class="btn2 ${b.suspended ? "ok" : "warn"}" type="button" id="suspend">${b.suspended ? "Reactivar" : "Suspender"}</button>
+          <button class="btn2 danger" type="button" id="delete">Borrar negocio</button></div>
+          <p class="note">${b.suspended ? (b.suspendedReason === "pago" ? "Suspendido por falta de pago: el dueño ve «Pagar y reactivar» en la app y se reactiva solo al pagar (por transferencia, cuando la apruebes). También puedes reactivarlo tú." : "Suspendido: nadie del negocio puede usar la app hasta que lo reactives.") : "Suspender deja el negocio sin acceso (por ejemplo, por falta de pago). Sus datos se conservan."}</p></div>
+      </div>
+    </div>`;
+  // Pestañas: se recuerda la última mientras el panel esté abierto. "Más" (celular) junta Copias y Cuenta y cuidado.
+  const showTab = (k) => {
+    S.bizTab = k;
+    document.querySelectorAll(".tabs .tab").forEach((t) => { const on = t.dataset.tab === k; t.classList.toggle("on", on); t.setAttribute("aria-selected", on); });
+    document.querySelectorAll("[data-pane]").forEach((p) => p.classList.toggle("hidden", !p.dataset.pane.split(" ").includes(k)));
+  };
+  document.querySelectorAll("[data-tab]").forEach((t) => t.addEventListener("click", () => { showTab(t.dataset.tab); if (!t.classList.contains("tab")) window.scrollTo({ top: document.querySelector(".tabs").offsetTop - 70, behavior: "smooth" }); }));
+  showTab(tab);
+  $("fix-plan")?.addEventListener("click", () => $("change-plan").click());
+  document.querySelectorAll("[data-unextra]").forEach((btn) => btn.addEventListener("click", async () => {
+    const k = btn.dataset.unextra;
+    if (!(await ask(`¿Quitarle ${esc(MODULES[k] || k)}?`, "Deja de verlo en la app y se deja de cobrar con el plan.", "Quitar", true))) return;
+    act(id, () => post(`/negocios/${id}/modulos`, { module: k, add: false, monthly: 0 }), "Módulo quitado");
+  }));
 
   const doPay = (months) => {
     const to = Math.max(Date.now(), b.paidUntil || 0) + months * 30 * DAY;
@@ -721,7 +794,30 @@ function renderDetail(id) {
       a.click(); URL.revokeObjectURL(a.href);
     } catch (err) { toast(err.message); }
   });
-  loadDevices(b); loadBizBackups(b);
+  loadDevices(b); loadBizBackups(b); loadBizFile(b);
+}
+
+/** Lo que la ficha carga aparte: pagos del negocio, cambio de plan programado y errores de su app. */
+async function loadBizFile(b) {
+  let f;
+  try { f = await api(`/negocios/${b.id}/ficha`); }
+  catch (err) { ["biz-payments", "biz-errors"].forEach((k) => { const x = $(k); if (x) x.innerHTML = `<p class="empty">${esc(err.message)}</p>`; }); return; }
+  const kv = (k, v) => `<div class="kv"><span>${esc(k)}</span><b>${v}</b></div>`;
+  const sch = $("biz-scheduled");
+  if (sch) sch.innerHTML = kv("Cambio programado", f.scheduledPlan ? esc(`Baja a ${planName(f.scheduledPlan)}${f.scheduledFrom ? " el " + dY(f.scheduledFrom) : ""}`) : '<span class="mu">Ninguno</span>');
+  const PAY_STATE = { aprobado: ["Aprobado", "cg"], pendiente: ["Por revisar", "cb"], rechazado: ["Rechazado", "cr"] };
+  const pays = $("biz-payments");
+  if (pays) {
+    pays.innerHTML = f.payments.length ? f.payments.map((p, i) => `<button class="it" type="button" data-pi="${i}"><span class="av cm" aria-hidden="true">${p.method === "paypal" ? "🅿️" : p.method === "transferencia" ? "🏦" : "💳"}</span>
+      <span class="t"><b>${esc(rd(p.amount))} · ${esc(payPlan(p))} ${esc(monthsTxt(p.months))}</b><small>${esc([dS(p.at), METHOD[p.method] || p.method, p.card && p.card !== "PayPal" ? p.card : "", p.auto ? "automático" : ""].filter(Boolean).join(" · "))}</small></span>
+      <span class="chip ${(PAY_STATE[p.state] || ["", "cm"])[1]}">${esc((PAY_STATE[p.state] || [p.state])[0])}</span></button>`).join("")
+      : `<div class="it"><span class="av cm" aria-hidden="true">💳</span><span class="t"><b>Todavía no ha pagado</b><small class="wrap">Aquí salen sus pagos (tarjeta, PayPal o transferencia) con su comprobante.</small></span></div>`;
+    pays.querySelectorAll("[data-pi]").forEach((x) => x.addEventListener("click", () => { const p = f.payments[+x.dataset.pi]; showPay(p, p.state === "pendiente" ? "pending" : "done"); }));
+  }
+  const errs = $("biz-errors");
+  if (errs) errs.innerHTML = f.errors.length ? f.errors.slice(0, 5).map((e) => `<a class="it" href="#/error/${encodeURIComponent(e.fingerprint)}"><span class="av ${e.count >= 3 ? "cr" : "cw"}" aria-hidden="true">${e.count}</span>
+      <span class="t"><b>${esc(e.type)}</b><small>${esc([e.screen ? "En " + e.screen : "", e.versions.join(", "), "última vez " + ago(e.last)].filter(Boolean).join(" · "))}</small></span><span class="chev" aria-hidden="true">›</span></a>`).join("")
+    : `<p class="note">Ninguno sin resolver.</p>`;
 }
 
 async function loadDevices(b) {

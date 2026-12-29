@@ -136,6 +136,45 @@ button.it, a.it { cursor: pointer; text-decoration: none; }
 .grid3 + .note { margin-top: 12px; }
 .tip { background: var(--cd2); border-radius: 12px; padding: 10px 12px; font-size: 12.5px; color: var(--mu); margin-top: 10px; line-height: 1.45; overflow-wrap: anywhere; }
 
+/* ---------- Ficha del negocio (maqueta maq-negocio) ---------- */
+.bhead .fx { justify-content: flex-start; }
+.bhead .bn { font-size: 20px; font-weight: 900; line-height: 1.2; overflow-wrap: anywhere; }
+.bhead .contact { margin-top: 12px; grid-template-columns: 1fr 1fr auto; }
+.band { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-radius: 16px; padding: 13px 15px; margin-bottom: 12px; border: 1px solid var(--ln); background: var(--cd); }
+.band .t { flex: 1; min-width: 200px; }
+.band .t b { display: block; font-size: 16px; font-weight: 900; }
+.band .t span { display: block; font-size: 12.5px; color: var(--mu); margin-top: 2px; }
+.band .acts { flex: none; }
+.band.bad { background: var(--rs); border-color: rgba(255,107,107,.28); }
+.band.warn { background: var(--ws); border-color: rgba(243,180,74,.3); }
+.band.info { background: var(--bs); border-color: rgba(106,168,255,.28); }
+.band.ok { background: var(--gs); border-color: rgba(60,207,163,.28); }
+.alert { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--ws); border: 1px solid rgba(243,180,74,.3); border-radius: 14px; padding: 10px 13px; margin-bottom: 12px; font-size: 13px; }
+.alert .t { flex: 1; min-width: 200px; }
+.tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 4px; }
+.tile { background: var(--cd); border: 1px solid var(--ln); border-radius: 14px; padding: 10px 12px; min-width: 0; }
+.tile small { display: block; font-size: 12px; color: var(--mu); }
+.tile b { display: block; font-size: 16.5px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .bar { height: 5px; border-radius: 9px; background: var(--ms); margin-top: 6px; overflow: hidden; }
+.tile .bar i { display: block; height: 100%; background: var(--g); border-radius: 9px; }
+.tabs { display: flex; gap: 4px; margin: 16px 0 12px; border-bottom: 1px solid var(--ln); overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab { flex: none; border: 0; background: transparent; color: var(--mu); font-weight: 800; font-size: 14px; padding: 10px 13px; border-bottom: 3px solid transparent; margin-bottom: -1px; min-height: 44px; }
+.tab.on { color: var(--g); border-bottom-color: var(--g); }
+.ch { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 900; font-size: 14.5px; padding: 8px 0 6px; }
+.ch .linkbtn { font-size: 13px; }
+.cd.ls > .ch { padding-top: 10px; }
+.cd .ch + .kv { border-top: 1px solid var(--ln); }
+.danger-zone .acts { grid-template-columns: 1fr 1fr; }
+.cel-only { display: none; }
+@media (max-width: 899px) {
+  .tiles { grid-template-columns: 1fr 1fr; }
+  .tiles .tile:last-child { grid-column: span 2; }
+  .band .acts { width: 100%; }
+  .pc-only { display: none !important; }
+  .tab.cel-only { display: block; }
+}
+
 /* clave → valor */
 .kv { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13.5px; padding: 9px 0; border-top: 1px solid var(--ln); min-height: 40px; }
 .kv:first-child { border-top: 0; }

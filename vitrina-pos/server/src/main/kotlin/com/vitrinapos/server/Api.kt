@@ -104,6 +104,14 @@ open class ApiError(val status: HttpStatusCode, message: String, val code: Strin
     val fiscalOn: Boolean = false, val fiscalEnv: String = "", val ecfPending: Int = 0, val ecfRejected: Int = 0, val ecfAccepted: Int = 0,
     val certHolder: String = "", val certUntil: Long? = null,
 )
+/**
+ * Lo que la ficha del negocio en el panel carga aparte (no va en la lista de negocios): sus pagos, los errores de su app
+ * sin resolver y el plan al que baja el día que termina lo pagado (cambio programado; "" = ninguno).
+ */
+@Serializable data class AdminBusinessFile(
+    val payments: List<PaymentInfo>, val errors: List<AppErrorGroup>, val scheduledPlan: String = "", val scheduledFrom: Long? = null,
+)
+
 /** Facturación electrónica de un negocio, para el panel. */
 internal class AdminFiscal(val on: Boolean, val env: String, val pending: Int, val rejected: Int, val accepted: Int, val holder: String, val until: Long?) {
     companion object {
@@ -1741,6 +1749,13 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                     runCatching { s.backupsOrFail().testCloud() }.getOrElse { throw ApiError(HttpStatusCode.BadGateway, it.message ?: "Spaces no respondió") }
                 }
                 call.respond(Message(message = msg))
+            }
+            get("/negocios/{id}/ficha") {
+                s.requireAdmin(call)
+                val id = call.parameters["id"]!!.toLong()
+                val sub = s.control.subscription(id)
+                call.respond(AdminBusinessFile(s.control.paymentsOf(id, 24), s.control.appErrorGroupsOf(id),
+                    sub?.scheduledPlan.orEmpty(), sub?.scheduledPlan?.let { sub.paidUntil }))
             }
             get("/negocios/{id}/copias") {
                 s.requireAdmin(call)
