@@ -281,6 +281,40 @@ class FichaProductoShots {
         d.g.repo.close()
     }
 
+    /**
+     * El ITBIS: en un súper salen las tres tasas y "¿Cuál le toca?"; en una tienda de celulares solo la línea del 18 % con
+     * "Cambiar ›" (al tocarla salen las tres). Un producto que ya no va al 18 % las muestra siempre, para verlo y corregirlo.
+     */
+    @Test
+    fun lasTresTasasSoloDondeSeVendenAlimentos() = runDesktopComposeUiTest(412, 2600) {
+        val d = graph("ficha-itbis")
+        start(d.g) { it.open(Screen.ProductForm()) }
+        waitTag("itbis-cual")
+        waitText("Tasa reducida")
+        assertFalse(hasTag("itbis-cambiar"))
+        // Tienda de celulares: nuevo producto.
+        runBlocking { d.g.repo.updateSettings { it.copy(businessType = BusinessType.PHONES.name) } }
+        settle()
+        waitTag("itbis-cambiar")
+        assertFalse(has(hasText("Tasa reducida")))
+        assertFalse(hasTag("itbis-cual"))
+        waitText("Cambiar ›")
+        tap("itbis-cambiar")
+        waitText("Tasa reducida")
+        waitTag("itbis-cual")
+        d.g.repo.close()
+    }
+
+    @Test
+    fun enCelularesUnProductoAl16MuestraLasTasas() = runDesktopComposeUiTest(412, 2600) {
+        val d = graph("ficha-itbis-16")
+        runBlocking { d.g.repo.updateSettings { it.copy(businessType = BusinessType.PHONES.name) } }
+        start(d.g) { it.open(Screen.ProductForm(d.aceite)) }
+        waitText("Tasa reducida")
+        waitTag("itbis-cual")
+        d.g.repo.close()
+    }
+
     // ---------------- Capturas ----------------
 
     @OptIn(ExperimentalComposeUiApi::class)
@@ -324,6 +358,9 @@ class FichaProductoShots {
             app(g, "ficha-apagado-pc-oscuro", 1280, 1100) { it.open(Screen.ProductForm(funda)) }
             app(g, "ficha-nueva-pc-oscuro", 1280, 1150) { it.open(Screen.ProductForm()) }
             app(g, "ficha-nueva-celular-oscuro", 412, 2600) { it.open(Screen.ProductForm()) }
+            // En una tienda de celulares: sin las tres tasas, solo el 18 % con "Cambiar ›".
+            runBlocking { g.repo.updateSettings { it.copy(businessType = BusinessType.PHONES.name) } }
+            app(g, "ficha-nueva-celular-oscuro-celulares", 412, 2600) { it.open(Screen.ProductForm()) }
         } finally { g.repo.close() }
     }
 }

@@ -1,5 +1,6 @@
 package com.vitrinapos
 
+import com.vitrinapos.data.BusinessType
 import com.vitrinapos.data.CartLine
 import com.vitrinapos.data.ImportField
 import com.vitrinapos.data.Itbis
@@ -33,6 +34,14 @@ class ItbisTest {
     private val yogurt = LineInput(1.0, 18_500, true, 16.0)
     private val cafe = LineInput(1.0, 29_000, true, 16.0)
     private val arroz = LineInput(1.0, 21_000, false)
+
+    @Test
+    fun lasTresTasasSoloDondeSeVendenAlimentosOMedicinas() {
+        val conTasas = listOf(BusinessType.COLMADO, BusinessType.SUPER, BusinessType.PHARMACY, BusinessType.OTHER)
+        conTasas.forEach { assertTrue(com.vitrinapos.data.Itbis.mixedRates(it), it.name) }
+        (BusinessType.entries - conTasas.toSet()).forEach { assertFalse(com.vitrinapos.data.Itbis.mixedRates(it), it.name) }
+        assertTrue(com.vitrinapos.data.Itbis.mixedRates(null), "sin tipo elegido se muestran como antes")
+    }
 
     @Test
     fun totalesConVariasTasas() {

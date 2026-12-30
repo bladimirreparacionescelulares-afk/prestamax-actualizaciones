@@ -13,6 +13,14 @@ object Itbis {
     const val REDUCED = 16.0
 
     /** Las tres opciones que ve el dueño. */
+    /**
+     * Si el tipo de negocio vende productos con tasas distintas (16 % o exentos: alimentos, medicinas). Solo ahí la ficha
+     * del producto muestra las tres opciones y la guía "¿Cuál le toca?"; en los demás (celulares, ferretería, ropa...)
+     * queda el 18 % con un "Cambiar" para algún caso raro. Sin tipo elegido, se muestran (como antes).
+     */
+    fun mixedRates(type: BusinessType?): Boolean =
+        type == null || type == BusinessType.COLMADO || type == BusinessType.SUPER || type == BusinessType.PHARMACY || type == BusinessType.OTHER
+
     enum class Choice(val title: String, val hint: String) {
         NORMAL("18 %", "Normal"),
         REDUCED("16 %", "Tasa reducida"),

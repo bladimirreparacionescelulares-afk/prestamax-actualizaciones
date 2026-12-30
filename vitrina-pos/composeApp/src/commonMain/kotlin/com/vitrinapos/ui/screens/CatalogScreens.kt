@@ -410,8 +410,12 @@ fun ProductTaxSection(choice: com.vitrinapos.data.Itbis.Choice, onChange: (com.v
     val app = LocalAppState.current
     val s = app.settings
     var help by remember { mutableStateOf(false) }
+    // Las tres tasas y la guía solo en los negocios que venden alimentos o medicinas (o si el producto ya no va al 18 %).
+    var open by remember { mutableStateOf(false) }
+    val rates = open || choice != com.vitrinapos.data.Itbis.Choice.NORMAL ||
+        com.vitrinapos.data.Itbis.mixedRates(com.vitrinapos.data.BusinessType.of(s.businessType))
     Text(s.taxName, fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 4.dp))
-    TaxChoiceRow(choice, onChange)
+    if (rates) TaxChoiceRow(choice, onChange)
     val (taxable, rate) = com.vitrinapos.data.Itbis.draftOf(choice)
     val r = com.vitrinapos.data.Itbis.lineRate(taxable, rate, s.taxRate)
     val p = price?.takeIf { it > 0 }
@@ -434,13 +438,14 @@ fun ProductTaxSection(choice: com.vitrinapos.data.Itbis.Choice, onChange: (com.v
         androidx.compose.ui.text.buildAnnotatedString {
             append(note); append(" ")
             pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.ExtraBold))
-            append(if (help) "¿Cuál le toca? ▴" else "¿Cuál le toca? ›"); pop()
+            append(if (!rates) "Cambiar ›" else if (help) "¿Cuál le toca? ▴" else "¿Cuál le toca? ›"); pop()
         },
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(bg).clickable { help = !help }.testTag("itbis-cual")
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(bg)
+            .clickable { if (rates) help = !help else open = true }.testTag(if (rates) "itbis-cual" else "itbis-cambiar")
             .padding(horizontal = 14.dp, vertical = 10.dp),
         color = fg, fontSize = 13.sp, lineHeight = 18.sp,
     )
-    if (help) TaxGuideCard()
+    if (rates && help) TaxGuideCard()
 }
 
 /** Selector de 3 opciones: 18 % Normal, 16 % Tasa reducida, Exento Sin ITBIS. */
