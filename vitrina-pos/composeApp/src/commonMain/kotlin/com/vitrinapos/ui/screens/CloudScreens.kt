@@ -419,7 +419,20 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                 Button(onClick = { next() }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) {
                     Text(plan?.let { "Continuar con ${it.name}" } ?: "Continuar", fontSize = 16.sp)
                 }
-                if (o != null) TextButton(onClick = { showCompare = true }, Modifier.fillMaxWidth()) { Text(if (plansFor(type, o.plans).size == 3) "Comparar los 3 planes" else "Comparar todos los planes", fontWeight = FontWeight.Bold) }
+                if (o != null) TextButton(onClick = { showCompare = true }, Modifier.fillMaxWidth()) { Text("Compara los planes", fontWeight = FontWeight.Bold) }
+            }) else null,
+            // En la computadora, "Compara los planes" y el botón quedan abajo a la vista (los planes se deslizan).
+            wideBottom = if (id == "plan") ({
+                Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line),
+                    shadowElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (o != null) TextButton(onClick = { showCompare = true }) { Text("Compara los planes ›", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                        Spacer(Modifier.weight(1f))
+                        Button(onClick = { next() }, enabled = !busy, modifier = Modifier.height(52.dp).widthIn(min = 280.dp), shape = RoundedCornerShape(14.dp)) {
+                            Text(plan?.let { "Continuar con ${it.name} →" } ?: "Continuar", fontSize = 16.sp)
+                        }
+                    }
+                }
             }) else null,
         ) { wide ->
             when (id) {
@@ -440,21 +453,23 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                     }
                 }
                 "plan" -> {
-                    WizardTitle("Elige tu plan", if (rec != null && type != null) "Para ${business.trim().ifBlank { "tu negocio" }} te recomendamos el plan ${rec.name}." else "Toca un plan para ver lo que trae.", wide)
-                    type?.let { t -> BusinessTypeChip(t, business.trim(), Modifier.widthIn(max = 560.dp).padding(bottom = 12.dp)) { wStep = 0 } }
+                    WizardTitle("Elige tu plan", if (rec != null && type != null) "Para ${business.trim().ifBlank { "tu negocio" }} te recomendamos el plan ${rec.name}." +
+                        (if (wide) " Lo puedes cambiar cuando quieras." else "") else "Toca un plan para elegirlo.", wide)
+                    type?.let { t -> BusinessTypeChip(t, business.trim(), Modifier.padding(bottom = 12.dp)) { wStep = 0 } }
                     if (o == null) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 20.dp)) {
                         CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp); Spacer(Modifier.width(12.dp)); Text("Cargando los planes…", color = AppTheme.extra.muted)
                     } else {
-                        val anyYearly = mine.any { it.yearly > 0 }
+                        // Mensual / Anual solo si hay precio anual (con los meses gratis que salen de los precios).
+                        val free = planFreeMonths(mine)
                         @OptIn(ExperimentalLayoutApi::class)
-                        FlowRow(Modifier.padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (anyYearly) PeriodSwitch(annual, yearlySavingMonths(mine)) { annual = it }
-                            TrialBanner(o.trialDays, short = true)
+                        FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (free > 0) PeriodSwitch(annual, free) { annual = it }
+                            TrialBanner(o.trialDays, short = true, modifier = Modifier.align(Alignment.CenterVertically))
                         }
-                        Box(Modifier.widthIn(max = 1100.dp).padding(top = 8.dp)) {
-                            PlanPicker(mine, if (type != null) rec else null, planId, annual, o.trialDays, wide) { planId = it; planTouched = true }
+                        Box(Modifier.widthIn(max = 1100.dp).padding(top = 12.dp)) {
+                            PlanPicker(mine, type, if (type != null) rec else null, planId, annual && free > 0, o.trialDays, wide) { planId = it; planTouched = true }
                         }
-                        if (wide) TextButton(onClick = { showCompare = true }) { Text("Comparar todos los planes", fontWeight = FontWeight.Bold) }
                         planError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
                     }
                 }
@@ -506,7 +521,8 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                 }
             }
             Spacer(Modifier.height(20.dp))
-            if (wide) Row(Modifier.widthIn(max = if (id == "plan") 1100.dp else 760.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (wide && id == "plan") { /* El botón va abajo, siempre a la vista (wideBottom). */ }
+            else if (wide) Row(Modifier.widthIn(max = if (id == "plan") 1100.dp else 760.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (cur > 0) TextButton(onClick = { wStep = cur - 1; error = null; tried = false }, enabled = !busy) { Text("← Volver", color = AppTheme.extra.muted) }
                 else if (mode == CloudMode.SIGNUP) TextButton(onClick = { go(CloudMode.LOGIN) }, enabled = !busy) { Text("Ya tengo cuenta: entrar") }
                 Spacer(Modifier.weight(1f))
@@ -522,7 +538,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
             )
             Spacer(Modifier.height(24.dp))
         }
-        if (showCompare && o != null) ComparePlansDialog(plansFor(type, o.plans), annual) { showCompare = false }
+        if (showCompare && o != null) ComparePlansDialog(plansFor(type, o.plans), type, if (type != null) rec?.id else null) { showCompare = false }
     } else EntryFrame {
         Column(
             Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(22.dp),

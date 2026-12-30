@@ -31,19 +31,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Store
-import androidx.compose.material.icons.rounded.LocalCarWash
-import androidx.compose.material.icons.rounded.Spa
-import androidx.compose.material.icons.rounded.LocalPharmacy
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.RocketLaunch
-import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import com.vitrinapos.ui.components.Pill
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,10 +47,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +80,8 @@ fun WizardFrame(
     steps: List<WizardStep>, current: Int, onBack: (() -> Unit)?,
     /** En el celular: lo que queda fijo abajo (el botón de seguir), fuera de lo que se desliza. */
     phoneBottom: (@Composable ColumnScope.() -> Unit)? = null,
+    /** En la computadora: lo que queda siempre a la vista abajo (el plan: "Compara los planes" y seguir), fuera de lo que se desliza. */
+    wideBottom: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.(wide: Boolean) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -117,11 +117,17 @@ fun WizardFrame(
                 Spacer(Modifier.weight(1f))
                 Text("Funciona en celular, Windows y Mac. Si se va el internet, sigues vendiendo.", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
             }
-            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+            if (wideBottom == null) Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 36.dp, vertical = 28.dp).widthIn(max = 1100.dp)) {
                     if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.offset(x = (-12).dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver") }
                     content(true)
                 }
+            } else Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.weight(1f).fillMaxWidth().touchVerticalScroll(rememberScrollState()).padding(horizontal = 36.dp).padding(top = 28.dp, bottom = 8.dp).widthIn(max = 1100.dp)) {
+                    if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.offset(x = (-12).dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver") }
+                    content(true)
+                }
+                Column(Modifier.padding(horizontal = 36.dp).padding(top = 4.dp, bottom = 18.dp).widthIn(max = 1100.dp).fillMaxWidth(), content = wideBottom)
             }
         } else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)) {
@@ -242,62 +248,88 @@ fun plansFor(t: BusinessType?, plans: List<PublicPlan>): List<PublicPlan> {
     return plans.filter { it.kind == kind }.ifEmpty { plans.filter { it.kind == "GENERAL" } }.ifEmpty { plans }
 }
 
-/** Lo que trae un plan de farmacia, lavadero o masajes: el primero, lo básico del tipo; los demás, "Todo lo de …" y lo que suman. */
-private fun familyFeatures(p: PublicPlan, plans: List<PublicPlan>): List<String> {
-    val fam = plans.filter { it.kind == p.kind }
-    val i = fam.indexOfFirst { it.id == p.id }
-    if (i <= 0) return when (p.kind) {
-        "PHARMACY" -> listOf("Ventas y caja", "Lotes y vencimientos", "Libro de controlados", "Equivalentes")
-        "CARWASH" -> listOf("Turnos con ticket", "Lavadores y pagos", "Cobrar y caja", "Vehículos")
-        else -> listOf("Agenda y terapeutas", "Paquetes de sesiones", "Cabinas", "Ventas y caja")
-    } + p.modules.filter { it in setOf("seguros", "pedido", "reservas", "membresias", "pantalla", "comisiones", "facturacion", "escanear") }.mapNotNull { FAMILY_EXTRAS[it] }
-    val prev = fam[i - 1]
-    val added = p.modules.filter { it !in prev.modules }.sortedBy { FAMILY_ORDER.indexOf(it).let { x -> if (x < 0) 99 else x } }.mapNotNull { FAMILY_EXTRAS[it] }
-    val branches = if (p.maxBranches != prev.maxBranches && (p.maxBranches == 0 || p.maxBranches > 1)) listOf("+ Sucursales") else emptyList()
-    return listOf("Todo lo de ${prev.name}") + added.map { "+ $it" } + branches
-}
-
-private val FAMILY_EXTRAS = mapOf(
-    "seguros" to "Ventas con seguro (ARS)", "pedido" to "Pedido sugerido", "reservas" to "Reservas en línea", "membresias" to "Membresías",
-    "pantalla" to "Pantalla en la TV", "comisiones" to "Comisiones", "facturacion" to "Facturación electrónica", "actividad" to "Actividad",
-    "inventario" to "Inventario y compras", "cotizaciones" to "Cotizaciones", "multiequipo" to "Varios equipos",
-    // 1.87: módulos que separan los planes.
-    "escanear" to "Escanear y crear productos", "bancos" to "Caja y bancos", "areas" to "Áreas del negocio", "cobrarcaja" to "Vender y cobrar en caja",
-    "bascula" to "Báscula conectada", "ponchador" to "Ponchador en la entrada", "rrhh" to "Recursos Humanos y nómina",
-)
-private val FAMILY_ORDER = listOf("seguros", "pedido", "reservas", "membresias", "pantalla", "comisiones", "rrhh", "facturacion", "bancos", "cobrarcaja",
-    "areas", "ponchador", "bascula", "escanear", "inventario", "cotizaciones", "multiequipo", "actividad")
-
-/** Lo que trae cada módulo, como se lo decimos al cliente. */
-private val FEATURES = mapOf(
-    "ventas" to "Ventas y caja", "inventario" to "Inventario", "taller" to "Taller de reparación", "imei" to "IMEI y serie",
-    "variantes" to "Variantes", "cotizaciones" to "Cotizaciones", "etiquetas" to "Etiquetas", "facturacion" to "Facturación electrónica",
-    "actividad" to "Actividad", "multiequipo" to "Varios equipos", "spa" to "Paquetes y agenda", "carwash" to "Lavadero",
-    "farmacia" to "Lotes, vencimientos y controlados", "seguros" to "Ventas con seguro (ARS)",
-    "escanear" to "Escanear y crear productos", "bancos" to "Caja y bancos", "areas" to "Áreas del negocio", "cobrarcaja" to "Vender y cobrar en caja",
-    "bascula" to "Báscula conectada", "ponchador" to "Ponchador en la entrada", "rrhh" to "Recursos Humanos y nómina",
-)
-private val FEATURE_ORDER = listOf("ventas", "seguros", "farmacia", "spa", "carwash", "rrhh", "taller", "imei", "facturacion", "bancos", "cobrarcaja", "areas",
-    "ponchador", "bascula", "inventario", "cotizaciones", "escanear", "variantes", "multiequipo", "actividad", "etiquetas")
+/** Los planes del más barato al más caro (así se muestran, no el recomendado primero). */
+fun plansByPrice(plans: List<PublicPlan>): List<PublicPlan> = plans.sortedBy { it.monthly }
 
 /**
- * Qué trae el plan, sin repetir: "Todo lo de Esencial, más: …" (el plan anterior más grande que cabe en este).
- * Devuelve el plan de base (o null) y la lista de lo que agrega.
+ * Nombre corto del plan para su tarjeta: sin la palabra del tipo ("Farmacia Esencial" → "Esencial"). Si el nombre es solo
+ * esa palabra ("Farmacia"), queda tal cual. Mi plan, los recibos y lo demás siguen con el nombre completo.
  */
-fun planIncludes(p: PublicPlan, plans: List<PublicPlan>): Pair<PublicPlan?, List<String>> {
-    val before = plans.takeWhile { it.id != p.id }
-    val base = before.filter { b -> b.modules.isNotEmpty() && p.modules.containsAll(b.modules) && b.modules.size < p.modules.size }.maxByOrNull { it.modules.size }
-    // Solo lo que le corresponde al tipo de negocio del plan (los planes de masajes no nombran la báscula ni el taller).
-    val fits = com.vitrinapos.data.BusinessFeatures.planIncludes(com.vitrinapos.data.BusinessType.of(p.kind), p.modules)
-    val added = fits.filter { base == null || it !in base.modules }.sortedBy { FEATURE_ORDER.indexOf(it).let { i -> if (i < 0) 99 else i } }
-    val names = added.mapNotNull { FEATURES[it] ?: it }.toMutableList()
-    if (base == null && "ventas" in added) names.add(1.coerceAtMost(names.size), "Clientes y crédito")
-    return base to names
+fun planShortName(name: String): String {
+    val n = name.trim()
+    val word = listOf("Farmacia", "Masajes", "Lavadero").firstOrNull { n.startsWith("$it ", ignoreCase = true) } ?: return n
+    return n.substring(word.length).trim().ifEmpty { n }
 }
 
-/** Ahorro del pago anual en meses (el mayor de los planes), o 0. */
-fun yearlySavingMonths(plans: List<PublicPlan>): Int = plans.filter { it.monthly > 0 && it.yearly > 0 }
-    .maxOfOrNull { ((it.monthly * 12 - it.yearly).toDouble() / it.monthly).let { m -> kotlin.math.round(m).toInt() } }?.coerceAtLeast(0) ?: 0
+/** Los mismos nombres de cada módulo que la página de precios (sitio/precios.js, NAMES), para que se vea igual que en la web. */
+private val MODULE_NAMES = mapOf(
+    "ventas" to "Ventas, caja y reportes", "inventario" to "Inventario", "cotizaciones" to "Cotizaciones", "etiquetas" to "Etiquetas con código de barras",
+    "escanear" to "Escanear y crear productos", "facturacion" to "Facturación electrónica (e-CF)", "bancos" to "Caja y bancos", "areas" to "Áreas del negocio",
+    "cobrarcaja" to "Vender y cobrar en caja", "bascula" to "Báscula conectada", "variantes" to "Variantes (talla, color)", "multiequipo" to "Varios equipos",
+    "actividad" to "Actividad de empleados", "taller" to "Taller de reparación", "imei" to "IMEI y número de serie", "fiados" to "Fiados de equipos",
+    "spa" to "Agenda, paquetes y terapeutas", "carwash" to "Turnos, bahías y lavadores", "farmacia" to "Lotes, vencimientos y controlados",
+    "seguros" to "Ventas con seguro (ARS)", "pedido" to "Pedido sugerido", "reservas" to "Reservas en línea", "membresias" to "Membresías",
+    "pantalla" to "Pantalla en la TV", "comisiones" to "Comisiones", "ponchador" to "Ponchador en la entrada", "rrhh" to "Recursos Humanos y nómina",
+)
+
+/** El orden en que se nombran (como precios.js, ORDER). */
+private val MODULE_ORDER = listOf("ventas", "inventario", "cotizaciones", "etiquetas", "escanear", "variantes", "facturacion", "bancos", "areas", "cobrarcaja",
+    "bascula", "multiequipo", "farmacia", "seguros", "pedido", "spa", "carwash", "reservas", "membresias", "pantalla", "taller", "imei", "fiados",
+    "actividad", "comisiones", "ponchador", "rrhh")
+
+/** Grupo de la tabla para comparar: 0 vender y cobrar, 1 lo de su tipo de negocio, 2 empleados (como precios.js, GROUP). */
+private fun moduleGroup(k: String): Int = when (k) {
+    "farmacia", "seguros", "pedido", "spa", "carwash", "reservas", "membresias", "pantalla", "taller", "imei", "fiados" -> 1
+    "actividad", "comisiones", "ponchador", "rrhh" -> 2
+    else -> 0
+}
+
+private fun planModuleName(k: String): String = MODULE_NAMES[k] ?: k.replaceFirstChar { it.uppercase() }
+
+private fun sortedModules(keys: Collection<String>): List<String> =
+    keys.distinct().sortedBy { MODULE_ORDER.indexOf(it).let { i -> if (i < 0) 99 else i } }
+
+/** Los módulos del plan que le tocan a su tipo de negocio (una tienda de ropa no ve el taller ni el IMEI). */
+private fun planKeys(p: PublicPlan, type: BusinessType?): List<String> =
+    com.vitrinapos.data.BusinessFeatures.planIncludes(type ?: BusinessType.of(p.kind), p.modules).distinct()
+
+/**
+ * Lo que dice la lista de la tarjeta: [base] es el plan más barato que cabe entero en este ("Todo lo de Esencial, más:"),
+ * [adds] lo que trae (o lo que suma a la base) y [missing] hasta 3 cosas que traen los otros planes de la lista y este no.
+ */
+data class PlanList(val base: PublicPlan?, val adds: List<String>, val missing: List<String>)
+
+fun planList(p: PublicPlan, plans: List<PublicPlan>, type: BusinessType?): PlanList {
+    val keys = plans.associate { it.id to planKeys(it, type) }
+    val mine = keys[p.id] ?: planKeys(p, type)
+    val base = plans.filter { b ->
+        val bm = keys.getValue(b.id)
+        b.id != p.id && b.monthly < p.monthly && bm.isNotEmpty() && bm.size < mine.size && mine.containsAll(bm)
+    }.maxByOrNull { keys.getValue(it.id).size }
+    val own = sortedModules(mine)
+    val adds = if (base == null) own else own.filter { it !in keys.getValue(base.id) }
+    val missing = sortedModules(keys.values.flatten()).filter { it !in mine }.take(3)
+    return PlanList(base, adds.map(::planModuleName), missing.map(::planModuleName))
+}
+
+/** Meses gratis al pagar el año (el menor de los planes, 12 − anual/mensual), o 0 (sin precio anual no sale el selector). */
+fun planFreeMonths(plans: List<PublicPlan>): Int = plans.filter { it.monthly > 0 && it.yearly > 0 }
+    .minOfOrNull { kotlin.math.floor(12 - it.yearly.toDouble() / it.monthly + 0.5).toInt() }?.coerceAtLeast(0) ?: 0
+
+/** Pesos con comas y sin centavos si son redondos: 189000 → "1,890". */
+private fun pesos(cents: Long): String = Money.format(cents, "").removeSuffix(".00")
+
+/** Lo que sale al mes: con Anual, el año entre 12 en pesos redondos. */
+fun planPerMonth(p: PublicPlan, annual: Boolean): Long =
+    if (annual && p.yearly > 0) kotlin.math.floor(p.yearly / 1200.0 + 0.5).toLong() * 100 else p.monthly
+
+/** La línea debajo del precio: "o RD$18,900 al año" o, con Anual, "RD$18,900 al año" y lo que se ahorra. */
+fun planYearLine(p: PublicPlan, annual: Boolean): Pair<String, String?>? {
+    if (p.yearly <= 0) return null
+    val save = p.monthly * 12 - p.yearly
+    return if (annual) "RD$${pesos(p.yearly)} al año" to (if (save > 0) "ahorras RD$${pesos(save)}" else null)
+    else "o RD$${pesos(p.yearly)} al año" to null
+}
 
 @Composable
 fun TrialBanner(days: Int, short: Boolean = false, modifier: Modifier = Modifier) {
@@ -312,174 +344,246 @@ fun TrialBanner(days: Int, short: Boolean = false, modifier: Modifier = Modifier
     }
 }
 
-/** Mensual / Anual (solo si algún plan tiene precio anual). */
+/** Mensual / Anual, con la etiqueta amarilla "N meses gratis" (solo si algún plan tiene precio anual). */
 @Composable
-fun PeriodSwitch(annual: Boolean, savingMonths: Int, onChange: (Boolean) -> Unit) {
+fun PeriodSwitch(annual: Boolean, freeMonths: Int, onChange: (Boolean) -> Unit) {
     val ex = AppTheme.extra
-    Row(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+    val on = if (ex.isDark) MaterialTheme.colorScheme.primary else Color(0xFF0D3D33)
+    Row(
+        Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface).border(1.dp, ex.line, CircleShape).padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         listOf(false to "Mensual", true to "Anual").forEach { (v, label) ->
-            Surface(onClick = { onChange(v) }, shape = CircleShape, color = if (annual == v) MaterialTheme.colorScheme.surface else Color.Transparent, shadowElevation = if (annual == v) 1.dp else 0.dp) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (annual == v) MaterialTheme.colorScheme.onSurface else ex.muted)
-                    if (v && savingMonths > 0) Text("  −$savingMonths ${if (savingMonths == 1) "mes" else "meses"}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1, softWrap = false)
+            Surface(onClick = { onChange(v) }, shape = CircleShape, color = if (annual == v) on else Color.Transparent) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (annual == v) Color.White else ex.muted)
+                    if (v && freeMonths > 0) Text(
+                        if (freeMonths == 1) "1 mes gratis" else "$freeMonths meses gratis", fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF2B1D00), maxLines = 1, softWrap = false,
+                        modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFC83D)).padding(horizontal = 8.dp, vertical = 1.dp),
+                    )
                 }
             }
         }
     }
 }
 
-private fun priceText(p: PublicPlan, annual: Boolean): Pair<String, String>? {
-    val v = if (annual) p.yearly else p.monthly
-    return if (v <= 0) null else Money.format(v, "RD$").substringBeforeLast(".00") to (if (annual) "al año" else "al mes")
-}
+/** Equipos, usuarios o sucursales: "Sin límite" cuando es 0 o 99 o más. */
+private fun limitText(n: Int, one: String, many: String) = if (n == 0 || n >= 99) "Sin límite" else "$n ${if (n == 1) one else many}"
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RadioDot(selected: Boolean) {
-    val primary = MaterialTheme.colorScheme.primary
-    Box(
-        Modifier.size(22.dp).clip(CircleShape).background(if (selected) primary else Color.Transparent)
-            .border(2.dp, if (selected) primary else AppTheme.extra.muted.copy(alpha = 0.5f), CircleShape),
-        contentAlignment = Alignment.Center,
-    ) { if (selected) Box(Modifier.size(8.dp).clip(CircleShape).background(Color.White)) }
-}
-
-@Composable
-private fun Limits(p: PublicPlan, vertical: Boolean) {
-    val items = listOf(
-        Icons.Rounded.Devices to "${p.maxDevices} ${if (p.maxDevices == 1) "equipo" else "equipos"}",
-        Icons.Rounded.Group to (if (p.maxUsers <= 0) "Usuarios sin límite" else "${p.maxUsers} usuarios"),
-        Icons.Rounded.Store to (if (p.maxBranches <= 0) "Sucursales sin límite" else "${p.maxBranches} ${if (p.maxBranches == 1) "sucursal" else "sucursales"}"),
-    )
-    @Composable fun item(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) = Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = AppTheme.extra.muted, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)); Text(text, fontSize = 12.5.sp)
-    }
-    if (vertical) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { items.forEach { (i, t) -> item(i, t) } }
-    else Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { items.forEach { (i, t) -> item(i, t) } }
-}
-
-@Composable
-private fun Includes(p: PublicPlan, plans: List<PublicPlan>, columns: Int) {
-    val (base, names) = planIncludes(p, plans)
-    HorizontalDivider(color = AppTheme.extra.line, modifier = Modifier.padding(vertical = 10.dp))
-    Text(if (base != null) "Todo lo de ${base.name}, más:" else "Incluye:", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(bottom = 4.dp))
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        names.chunked(columns).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { n ->
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.Top) {
-                        Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp).padding(top = 1.dp))
-                        Spacer(Modifier.width(6.dp)); Text(n, fontSize = 13.sp)
-                    }
-                }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-    }
-}
-
-/** Tarjeta de un plan en el celular: el elegido se abre con lo que trae; los demás, cerrados. */
-@Composable
-fun PlanCard(p: PublicPlan, plans: List<PublicPlan>, selected: Boolean, ribbon: String?, annual: Boolean, onClick: () -> Unit) {
+private fun LimitPills(p: PublicPlan) {
     val ex = AppTheme.extra
-    val primary = MaterialTheme.colorScheme.primary
-    Box(Modifier.fillMaxWidth().padding(top = if (ribbon != null) 10.dp else 0.dp)) {
-        Surface(
-            onClick = onClick, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surface, border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) primary else ex.line),
-            shadowElevation = if (selected) 3.dp else 0.dp,
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 14.dp, bottom = 12.dp)) {
+        listOf(
+            Icons.Rounded.Devices to limitText(p.maxDevices, "equipo", "equipos"),
+            Icons.Rounded.Group to limitText(p.maxUsers, "usuario", "usuarios"),
+            Icons.Rounded.Store to limitText(p.maxBranches, "sucursal", "sucursales"),
+        ).forEach { (icon, text) ->
+            Row(
+                Modifier.clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow).border(1.dp, ex.line, RoundedCornerShape(9.dp))
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, null, tint = ex.muted, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(5.dp))
+                Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/** Una línea de la lista: ✓ verde (lo que trae) o ✕ gris (lo que no trae). */
+@Composable
+private fun PlanListItem(text: String, has: Boolean) {
+    val ex = AppTheme.extra
+    Row(verticalAlignment = Alignment.Top) {
+        Box(
+            Modifier.padding(top = 1.dp).size(18.dp).clip(CircleShape).background(if (has) MaterialTheme.colorScheme.primaryContainer else ex.line.copy(alpha = 0.7f)),
+            contentAlignment = Alignment.Center,
         ) {
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = if (ribbon != null) 18.dp else 14.dp, bottom = 14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioDot(selected); Spacer(Modifier.width(10.dp))
-                    Text(p.name, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                    priceText(p, annual)?.let { (v, per) ->
-                        Column(horizontalAlignment = Alignment.End) { Text(v, fontWeight = FontWeight.Bold, fontSize = 18.sp); Text(per, fontSize = 12.sp, color = ex.muted) }
-                    }
-                }
-                Column(Modifier.padding(start = 32.dp)) {
-                    if (p.description.isNotBlank()) Text(p.description, fontSize = 13.sp, color = ex.muted, modifier = Modifier.padding(top = 6.dp))
-                    if (selected) {
-                        Spacer(Modifier.height(8.dp)); Limits(p, vertical = false)
-                        Includes(p, plans, 2)
-                    }
-                }
-            }
+            Icon(if (has) Icons.Rounded.Check else Icons.Rounded.Close, null, modifier = Modifier.size(12.dp),
+                tint = if (has) MaterialTheme.colorScheme.primary else ex.muted.copy(alpha = 0.6f))
         }
-        if (ribbon != null) Text(
-            ribbon, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.offset(x = 14.dp, y = (-10).dp).clip(CircleShape).background(primary).padding(horizontal = 10.dp, vertical = 3.dp),
-        )
+        Spacer(Modifier.width(8.dp))
+        Text(text, fontSize = 13.5.sp, lineHeight = 18.sp, color = if (has) MaterialTheme.colorScheme.onSurface else ex.muted.copy(alpha = 0.65f))
     }
 }
 
-/** Columna de un plan en la computadora (todos abiertos, uno al lado del otro). */
+/**
+ * Tarjeta de un plan como en una página de precios: nombre corto, para quién es, precio grande, equipos/usuarios/sucursales,
+ * el botón ("Elegir Esencial" o, el marcado, "✓ Elegido") y lo que trae y lo que no. El recomendado lleva borde verde
+ * (la cinta "El más elegido" la pone [PlanPicker]).
+ */
 @Composable
-fun PlanColumn(p: PublicPlan, plans: List<PublicPlan>, selected: Boolean, recommended: Boolean, annual: Boolean, trialDays: Int, modifier: Modifier, onClick: () -> Unit) {
+fun PlanPriceCard(
+    p: PublicPlan, plans: List<PublicPlan>, type: BusinessType?, annual: Boolean, trialDays: Int, selected: Boolean, recommended: Boolean,
+    modifier: Modifier = Modifier,
+    /** Lado a lado: alto mínimo de la descripción (las líneas de la más larga) y cuántas líneas ocupó esta, para que los precios queden parejos. */
+    descMinLines: Int = 1, onDescLines: (Int) -> Unit = {}, onPick: () -> Unit,
+) {
     val ex = AppTheme.extra
-    val primary = MaterialTheme.colorScheme.primary
-    Box(modifier.padding(top = 10.dp)) {
-        Surface(
-            onClick = onClick, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.surface, border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) primary else ex.line),
-            shadowElevation = if (selected) 3.dp else 0.dp,
-        ) {
-            Column(Modifier.padding(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioDot(selected); Spacer(Modifier.width(10.dp))
-                    Text(p.name, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, lineHeight = 19.sp)
+    val c = MaterialTheme.colorScheme
+    val short = planShortName(p.name)
+    val list = planList(p, plans, type)
+    Surface(
+        onClick = onPick, shape = RoundedCornerShape(20.dp), color = c.surface, modifier = modifier,
+        border = BorderStroke(if (recommended) 2.dp else 1.dp, if (recommended) c.primary else ex.line), shadowElevation = if (recommended) 6.dp else 1.dp,
+    ) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 20.dp)) {
+            Text(short.uppercase(), color = c.primary, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+            Text(p.description, color = ex.muted, fontSize = 13.5.sp, lineHeight = 19.sp, minLines = descMinLines,
+                onTextLayout = { onDescLines(it.lineCount) }, modifier = Modifier.padding(top = 4.dp))
+            val per = planPerMonth(p, annual)
+            if (per > 0) Row(Modifier.padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
+                Text("RD$", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = ex.muted, modifier = Modifier.alignByBaseline())
+                Spacer(Modifier.width(4.dp))
+                // Alto justo del número (sin el aire de la letra) para que "o RD$… al año" quede pegado debajo.
+                Text(pesos(per), fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp, maxLines = 1, softWrap = false,
+                    style = androidx.compose.material3.LocalTextStyle.current.copy(lineHeight = 40.sp, lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                        androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.Both)),
+                    modifier = Modifier.alignByBaseline())
+                Spacer(Modifier.width(4.dp))
+                Text("/mes", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = ex.muted, modifier = Modifier.alignByBaseline())
+            } else Text("$trialDays días gratis", fontSize = 28.sp, fontWeight = FontWeight.Black, color = c.primary, modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
+            val year = planYearLine(p, annual)
+            Text(
+                if (year == null) AnnotatedString(" ") else buildAnnotatedString {
+                    append(year.first)
+                    year.second?.let { s -> append(" · "); withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = c.primary)) { append(s) } }
+                },
+                fontSize = 12.5.sp, color = ex.muted,
+            )
+            LimitPills(p)
+            Surface(
+                onClick = onPick, shape = RoundedCornerShape(12.dp), color = if (selected) c.primary else c.surface,
+                border = if (selected) null else BorderStroke(1.5.dp, c.primary), modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+            ) {
+                Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    if (selected) { Icon(Icons.Rounded.Check, null, tint = c.onPrimary, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
+                    Text(if (selected) "Elegido" else "Elegir $short", color = if (selected) c.onPrimary else c.primary, fontSize = 14.5.sp, fontWeight = FontWeight.ExtraBold)
                 }
-                val pt = priceText(p, annual)
-                Text(
-                    if (pt != null) buildAnnotatedString {
-                        append(pt.first)
-                        withStyle(SpanStyle(fontSize = 13.sp, fontWeight = FontWeight.Normal, color = ex.muted)) { append(if (annual) " /año" else " /mes") }
-                    } else buildAnnotatedString { append("$trialDays días gratis") },
-                    fontWeight = FontWeight.Bold, fontSize = if (pt != null) 24.sp else 20.sp, color = if (pt != null) MaterialTheme.colorScheme.onSurface else primary,
-                    maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
-                )
-                if (p.description.isNotBlank()) Text(p.description, fontSize = 13.sp, color = ex.muted, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
-                Limits(p, vertical = true)
-                Includes(p, plans, 1)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(list.base?.let { "Todo lo de ${planShortName(it.name)}, más:" } ?: "Incluye", fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(top = 2.dp))
+                list.adds.forEach { PlanListItem(it, true) }
+                list.missing.forEach { PlanListItem(it, false) }
             }
         }
-        if (recommended) Text(
-            "Recomendado", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.align(Alignment.TopCenter).offset(y = (-10).dp).clip(CircleShape).background(primary).padding(horizontal = 10.dp, vertical = 3.dp),
-        )
     }
 }
 
-/** Todos los planes lado a lado: límites y módulos. */
+/** La cinta "⭐ El más elegido" encima del recomendado. */
 @Composable
-fun ComparePlansDialog(plans: List<PublicPlan>, annual: Boolean, onDismiss: () -> Unit) {
+private fun PopularRibbon(modifier: Modifier) {
+    Row(
+        modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(horizontal = 14.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Star, null, tint = Color(0xFFFFC83D), modifier = Modifier.size(15.dp)); Spacer(Modifier.width(4.dp))
+        Text("El más elegido", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
+    }
+}
+
+/**
+ * El paso "Elige tu plan": los planes de su tipo del más barato al más caro. En la computadora, uno al lado del otro del
+ * mismo alto; en el celular, uno debajo del otro, completos.
+ */
+@Composable
+fun PlanPicker(plans: List<PublicPlan>, type: BusinessType?, rec: PublicPlan?, selectedId: String?, annual: Boolean, trialDays: Int, wide: Boolean, onPick: (String) -> Unit) {
+    val list = plansByPrice(plans)
+    var descLines by androidx.compose.runtime.remember(list) { androidx.compose.runtime.mutableIntStateOf(2) }
+    @Composable fun card(p: PublicPlan, m: Modifier) = Box(m) {
+        PlanPriceCard(p, list, type, annual, trialDays, selected = p.id == selectedId, recommended = p.id == rec?.id,
+            modifier = Modifier.padding(top = 14.dp).fillMaxSize(), descMinLines = if (wide) descLines else 1,
+            onDescLines = { n -> if (wide && n > descLines) descLines = n }) { onPick(p.id) }
+        if (p.id == rec?.id) PopularRibbon(Modifier.align(Alignment.TopCenter))
+    }
+    if (wide) Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        list.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                row.forEach { p -> card(p, Modifier.weight(1f).fillMaxHeight()) }
+                repeat(minOf(3, list.size) - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    } else Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        list.forEach { p -> card(p, Modifier.fillMaxWidth()) }
+    }
+}
+
+/** Los planes lado a lado: tamaño (equipos, usuarios, sucursales) y cada cosa con ✓ o —, agrupadas como en la página de precios. */
+@Composable
+fun ComparePlansDialog(plans: List<PublicPlan>, type: BusinessType?, recommendedId: String?, onDismiss: () -> Unit) {
     val ex = AppTheme.extra
-    val modules = FEATURE_ORDER.filter { m -> plans.any { m in it.modules } }
-    val rows: List<Pair<String, (PublicPlan) -> String>> = listOf<Pair<String, (PublicPlan) -> String>>(
-        (if (annual) "Precio al año" else "Precio al mes") to { p -> priceText(p, annual)?.first ?: "—" },
-        "Equipos" to { p -> "${p.maxDevices}" },
-        "Usuarios" to { p -> if (p.maxUsers <= 0) "Sin límite" else "${p.maxUsers}" },
-        "Sucursales" to { p -> if (p.maxBranches <= 0) "Sin límite" else "${p.maxBranches}" },
-    ) + modules.map { m -> (FEATURES[m] ?: m) to { p: PublicPlan -> if (m in p.modules) "✓" else "—" } }
+    val c = MaterialTheme.colorScheme
+    val list = plansByPrice(plans)
+    val keys = list.associate { it.id to planKeys(it, type) }
+    val all = sortedModules(keys.values.flatten())
+    val kindTitle = when (list.firstOrNull()?.kind) { "PHARMACY" -> "Tu farmacia"; "CARWASH" -> "Tu lavadero"; "SPA" -> "Tu centro de masajes"; else -> "Lo de tu negocio" }
+    val pop = c.primaryContainer.copy(alpha = 0.45f)
+    // Anchos de la tabla: los da el espacio que hay (en el celular caben los 3 planes sin deslizar de lado).
+    var labelW = 170.dp
+    var colW = 92.dp
+    var small = false
+    @Composable fun row(label: String, value: (PublicPlan) -> String) {
+        HorizontalDivider(color = ex.line)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.width(labelW).padding(vertical = 9.dp, horizontal = if (small) 4.dp else 8.dp), fontSize = if (small) 12.sp else 13.sp, lineHeight = 16.sp)
+            list.forEach { p ->
+                val v = value(p)
+                Box(Modifier.width(colW).background(if (p.id == recommendedId) pop else Color.Transparent).padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
+                    Text(v, textAlign = TextAlign.Center, fontSize = if (small) 12.sp else 13.sp, lineHeight = 15.sp,
+                        color = if (v == "✓") c.primary else if (v == "—") ex.muted.copy(alpha = 0.6f) else c.onSurface,
+                        fontWeight = if (v == "✓") FontWeight.Black else FontWeight.Normal)
+                }
+            }
+        }
+    }
+    @Composable fun group(t: String) {
+        HorizontalDivider(color = ex.line)
+        Text(t.uppercase(), fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp, color = ex.muted,
+            modifier = Modifier.width(labelW + colW * list.size).background(c.surfaceContainerLow).padding(horizontal = 8.dp, vertical = 8.dp))
+    }
     com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Comparar planes") },
-        text = {
+        title = {
+            Column {
+                Text("Compara los planes")
+                Text("Todo lo que trae cada uno, lado a lado", fontSize = 13.sp, color = ex.muted, fontWeight = FontWeight.Normal)
+            }
+        },
+        text = { BoxWithConstraints {
+            if (maxWidth < labelW + colW * list.size) {
+                small = true
+                colW = ((maxWidth - 100.dp) / list.size.coerceAtLeast(1)).coerceIn(54.dp, 92.dp)
+                labelW = (maxWidth - colW * list.size).coerceAtLeast(100.dp)
+            }
             Column(Modifier.touchHorizontalScroll(rememberScrollState()).touchVerticalScroll(rememberScrollState())) {
-                Row { Spacer(Modifier.width(150.dp)); plans.forEach { Text(it.name, Modifier.width(96.dp), fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = TextAlign.Center) } }
-                rows.forEach { (label, value) ->
-                    HorizontalDivider(color = ex.line, modifier = Modifier.padding(vertical = 6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, Modifier.width(150.dp), fontSize = 13.sp)
-                        plans.forEach { p ->
-                            val v = value(p)
-                            Text(v, Modifier.width(96.dp), textAlign = TextAlign.Center, fontSize = 13.sp,
-                                color = if (v == "✓") MaterialTheme.colorScheme.primary else if (v == "—") ex.muted else MaterialTheme.colorScheme.onSurface,
-                                fontWeight = if (v == "✓") FontWeight.Bold else FontWeight.Normal)
+                Row(Modifier.background(c.surfaceContainerLow), verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.width(labelW))
+                    list.forEach { p ->
+                        Row(Modifier.width(colW).background(if (p.id == recommendedId) c.primaryContainer else Color.Transparent).padding(vertical = 10.dp, horizontal = if (small) 1.dp else 4.dp),
+                            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            Text(planShortName(p.name), fontWeight = FontWeight.Bold, fontSize = if (small) 11.5.sp else 13.sp, textAlign = TextAlign.Center,
+                                color = if (p.id == recommendedId) c.onPrimaryContainer else c.onSurface)
+                            if (p.id == recommendedId && !small) { Spacer(Modifier.width(3.dp)); Icon(Icons.Rounded.Star, null, tint = Color(0xFFE0A100), modifier = Modifier.size(14.dp)) }
                         }
                     }
                 }
+                group("Tamaño")
+                row("Equipos") { limitText(it.maxDevices, "", "").trim() }
+                row("Usuarios") { limitText(it.maxUsers, "", "").trim() }
+                row("Sucursales") { limitText(it.maxBranches, "", "").trim() }
+                listOf(0 to "Vender y cobrar", 1 to kindTitle, 2 to "Empleados").forEach { (g, title) ->
+                    val ks = all.filter { moduleGroup(it) == g }
+                    if (ks.isNotEmpty()) {
+                        group(title)
+                        ks.forEach { k -> row(planModuleName(k)) { p -> if (k in keys.getValue(p.id)) "✓" else "—" } }
+                    }
+                }
             }
-        },
+        } },
         confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = onDismiss) { Text("Cerrar") } },
     )
 }
@@ -504,235 +608,3 @@ fun SignupSummary(type: BusinessType?, business: String, planName: String?, tria
     }
 }
 
-
-// ---------- Planes: rediseño (celular primero) ----------
-
-/** Plan para un tipo de negocio (masajes, lavadero); los demás son generales. */
-fun isSpecialized(p: PublicPlan) = "spa" in p.modules || "carwash" in p.modules || "farmacia" in p.modules
-
-/** Ícono y color de cada plan. */
-private fun planLook(p: PublicPlan): Pair<androidx.compose.ui.graphics.vector.ImageVector, Color> = when {
-    p.kind != "GENERAL" && "facturacion" in p.modules -> Icons.Rounded.RocketLaunch to (BusinessType.of(p.kind)?.colors()?.first ?: Color(0xFFE07B1F))
-    "carwash" in p.modules -> Icons.Rounded.LocalCarWash to Color(0xFF1E88C7)
-    "spa" in p.modules -> Icons.Rounded.Spa to Color(0xFFC2477E)
-    "farmacia" in p.modules -> Icons.Rounded.LocalPharmacy to Color(0xFF0D8F78)
-    "facturacion" in p.modules || "taller" in p.modules -> Icons.Rounded.RocketLaunch to Color(0xFFE07B1F)
-    "inventario" in p.modules -> Icons.Rounded.Inventory2 to Color(0xFF0E7C66)
-    else -> Icons.Rounded.Storefront to Color(0xFF3F6FD8)
-}
-
-/** Una frase corta para la fila cerrada. */
-private fun planShort(p: PublicPlan): String = when {
-    p.kind != "GENERAL" && p.description.isNotBlank() -> p.description
-    "carwash" in p.modules -> "Turnos, bahías y lavadores"
-    "spa" in p.modules -> "Paquetes, agenda y terapeutas"
-    "farmacia" in p.modules -> "Seguros (ARS), lotes y controlados"
-    "facturacion" in p.modules || "taller" in p.modules -> "Todo, con facturación DGII"
-    "inventario" in p.modules -> "Inventario y varios equipos"
-    p.maxDevices == 1 -> "Vender y cobrar en 1 equipo"
-    else -> p.description
-}
-
-/** Lo que trae el plan, como se lo decimos al cliente. */
-fun planFeatures(p: PublicPlan, plans: List<PublicPlan>): List<String> = when {
-    p.kind != "GENERAL" -> familyFeatures(p, plans)
-    "carwash" in p.modules -> listOf("Turnos y bahías", "Lavadores y comisiones", "Reservas en línea", "Membresías", "Pantalla de turnos", "Ventas, caja e inventario")
-    "spa" in p.modules -> listOf("Paquetes de sesiones", "Agenda y terapeutas", "Cabinas", "Comisiones", "Reservas en línea", "Ventas, caja e inventario")
-    "farmacia" in p.modules -> listOf("Ventas con seguro (ARS)", "Lotes y vencimientos", "Libro de controlados", "Equivalentes", "Pedido sugerido", "Facturación electrónica")
-    else -> planIncludes(p, plans).let { (base, names) -> listOfNotNull(base?.let { "Todo lo de ${it.name}" }) + names }
-}
-
-@Composable
-private fun PlanIcon(p: PublicPlan, size: androidx.compose.ui.unit.Dp = 44.dp, onDark: Boolean = false) {
-    val (icon, color) = planLook(p)
-    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(if (onDark) Color.White.copy(alpha = 0.18f) else color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = if (onDark) Color.White else color, modifier = Modifier.size(size * 0.52f))
-    }
-}
-
-@Composable
-private fun PriceLine(p: PublicPlan, annual: Boolean, trialDays: Int, big: Boolean) {
-    val pt = priceText(p, annual)
-    Text(
-        if (pt != null) buildAnnotatedString {
-            append(pt.first)
-            withStyle(SpanStyle(fontSize = 13.sp, fontWeight = FontWeight.Normal, color = AppTheme.extra.muted)) { append(if (annual) " /año" else " /mes") }
-        } else buildAnnotatedString { append("$trialDays días gratis") },
-        fontWeight = FontWeight.ExtraBold, fontSize = if (big) 28.sp else 22.sp, maxLines = 1, softWrap = false,
-    )
-}
-
-@Composable
-private fun LimitChips(p: PublicPlan) {
-    val items = listOf(
-        Icons.Rounded.Devices to "${p.maxDevices} ${if (p.maxDevices == 1) "equipo" else "equipos"}",
-        Icons.Rounded.Group to (if (p.maxUsers <= 0) "Usuarios sin límite" else "${p.maxUsers} usuarios"),
-        Icons.Rounded.Store to (if (p.maxBranches <= 0) "Sucursales sin límite" else "${p.maxBranches} ${if (p.maxBranches == 1) "sucursal" else "sucursales"}"),
-    )
-    @OptIn(ExperimentalLayoutApi::class)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 8.dp)) {
-        items.forEach { (i, t) ->
-            Row(Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(i, null, tint = AppTheme.extra.muted, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(5.dp)); Text(t, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-    }
-}
-
-@Composable
-private fun FeatureGrid(items: List<String>, columns: Int) {
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        items.chunked(columns).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { n ->
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.Top) {
-                        Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp).padding(top = 1.dp))
-                        Spacer(Modifier.width(5.dp)); Text(n, fontSize = 13.sp)
-                    }
-                }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-    }
-}
-
-/** Plan abierto (el elegido): con el recomendado, una franja verde arriba. */
-@Composable
-fun PlanOpenCard(p: PublicPlan, plans: List<PublicPlan>, annual: Boolean, trialDays: Int, recommended: Boolean, wide: Boolean = false, selected: Boolean = true,
-                 modifier: Modifier = Modifier.fillMaxWidth(), onClick: () -> Unit = {}) {
-    val primary = MaterialTheme.colorScheme.primary
-    Surface(onClick = onClick, shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) primary else AppTheme.extra.line), shadowElevation = if (selected) 4.dp else 0.dp, modifier = modifier) {
-        Column {
-            if (recommended && !wide) Row(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF0E7C66), Color(0xFF0A5E4E))))
-                .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                PlanIcon(p, 44.dp, onDark = true); Spacer(Modifier.width(12.dp))
-                Column {
-                    Text("RECOMENDADO PARA TU NEGOCIO", color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.4.sp)
-                    Text(p.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-                }
-            }
-            Column(Modifier.padding(16.dp)) {
-                if (wide) Text(if (recommended) "Recomendado" else if (selected) "Elegido" else " ", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 8.dp).clip(CircleShape).background(if (recommended || selected) primary else Color.Transparent).padding(horizontal = 10.dp, vertical = 3.dp))
-                if (!recommended || wide) Row(verticalAlignment = Alignment.CenterVertically) {
-                    PlanIcon(p, 44.dp); Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(p.name, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-                        if (!wide && selected) Text("Elegido", fontSize = 12.sp, color = primary, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                Spacer(Modifier.height(if (!recommended || wide) 8.dp else 0.dp))
-                PriceLine(p, annual, trialDays, big = true)
-                LimitChips(p)
-                FeatureGrid(planFeatures(p, plans), 2)
-            }
-        }
-    }
-}
-
-/** Plan cerrado: ícono, nombre, una frase y el precio. */
-@Composable
-fun PlanRow(p: PublicPlan, annual: Boolean, trialDays: Int, recommended: Boolean, onClick: () -> Unit) {
-    val ex = AppTheme.extra
-    Surface(onClick = onClick, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, ex.line), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            PlanIcon(p, 42.dp); Spacer(Modifier.width(11.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(p.name, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    if (recommended) { Spacer(Modifier.width(6.dp)); Pill("Recomendado", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer) }
-                }
-                Text(planShort(p), fontSize = 12.sp, color = ex.muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            }
-            Spacer(Modifier.width(8.dp))
-            val pt = priceText(p, annual)
-            Column(horizontalAlignment = Alignment.End) {
-                Text(pt?.first ?: "$trialDays días", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1)
-                Text(if (pt != null) (if (annual) "/año" else "/mes") else "gratis", fontSize = 11.sp, color = ex.muted)
-            }
-        }
-    }
-}
-
-/** Computadora: plan cerrado en su cuadro (nombre, precio y lo principal). */
-@Composable
-fun PlanMiniCard(p: PublicPlan, annual: Boolean, trialDays: Int, selected: Boolean, recommended: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val ex = AppTheme.extra
-    val primary = MaterialTheme.colorScheme.primary
-    Surface(onClick = onClick, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, modifier = modifier,
-        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) primary else ex.line), shadowElevation = if (selected) 3.dp else 0.dp) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PlanIcon(p, 34.dp); Spacer(Modifier.width(10.dp))
-                Text(p.name, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                if (recommended) Pill("Recomendado", Color.White, primary) else if (selected) Pill("Elegido", primary, MaterialTheme.colorScheme.primaryContainer)
-            }
-            Spacer(Modifier.height(8.dp))
-            PriceLine(p, annual, trialDays, big = false)
-            Text(p.description, fontSize = 13.sp, color = ex.muted, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
-        }
-    }
-}
-
-/** El paso "Elige tu plan", celular o computadora. */
-@Composable
-fun PlanPicker(plans: List<PublicPlan>, rec: PublicPlan?, selectedId: String?, annual: Boolean, trialDays: Int, wide: Boolean, onPick: (String) -> Unit) {
-    val ex = AppTheme.extra
-    val specialized = plans.filter { isSpecialized(it) }
-    val general = plans.filter { !isSpecialized(it) }
-    val recFirst = rec != null && isSpecialized(rec)
-    @Composable fun section(t: String) = Text(t, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = ex.muted, letterSpacing = 0.5.sp, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
-    // Solo los planes de su tipo de negocio: en su orden (Básico, el del medio, Pro), sin grupos.
-    if (plans.map { it.kind }.distinct().size == 1 && plans.first().kind != "GENERAL") {
-        if (!wide) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            plans.forEach { p ->
-                if (p.id == selectedId) PlanOpenCard(p, plans, annual, trialDays, recommended = p.id == rec?.id)
-                else PlanRow(p, annual, trialDays, recommended = p.id == rec?.id) { onPick(p.id) }
-            }
-        } else Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            plans.take(4).forEach { p ->
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    PlanOpenCard(p, plans, annual, trialDays, recommended = p.id == rec?.id, wide = true, selected = p.id == selectedId, modifier = Modifier.fillMaxSize()) { onPick(p.id) }
-                }
-            }
-        }
-        return
-    }
-    if (!wide) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        @Composable fun item(p: PublicPlan) {
-            if (p.id == selectedId) PlanOpenCard(p, plans, annual, trialDays, recommended = p.id == rec?.id)
-            else PlanRow(p, annual, trialDays, recommended = p.id == rec?.id) { onPick(p.id) }
-        }
-        if (recFirst) {
-            item(rec!!)
-            section("OTROS PLANES")
-            (general + specialized.filter { it.id != rec.id }).forEach { item(it) }
-        } else {
-            if (specialized.isNotEmpty()) section("PLANES GENERALES")
-            general.forEach { item(it) }
-            if (specialized.isNotEmpty()) { section("PARA TU TIPO DE NEGOCIO"); specialized.forEach { item(it) } }
-        }
-    } else Column {
-        // Primero el grupo del plan recomendado, abierto; el otro grupo, en cuadros cerrados.
-        val groups = if (recFirst) listOf("PARA TU TIPO DE NEGOCIO" to specialized, "PLANES GENERALES" to general)
-            else listOf("PLANES GENERALES" to general, "PARA TU TIPO DE NEGOCIO" to specialized)
-        groups.filter { it.second.isNotEmpty() }.forEachIndexed { gi, (title, list0) ->
-            section(title)
-            val list = list0.sortedBy { if (it.id == rec?.id) 0 else 1 }
-            val cols = if (gi == 0) list.size.coerceIn(1, 3) else list.size.coerceIn(1, 3)
-            list.chunked(cols).forEach { row ->
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    row.forEach { p ->
-                        Box(Modifier.weight(1f).fillMaxHeight()) {
-                            if (gi == 0 || p.id == selectedId) PlanOpenCard(p, plans, annual, trialDays, recommended = p.id == rec?.id, wide = true,
-                                selected = p.id == selectedId, modifier = Modifier.fillMaxSize()) { onPick(p.id) }
-                            else PlanMiniCard(p, annual, trialDays, false, p.id == rec?.id, Modifier.fillMaxSize()) { onPick(p.id) }
-                        }
-                    }
-                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-    }
-}

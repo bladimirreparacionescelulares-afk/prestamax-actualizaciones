@@ -161,6 +161,14 @@ class GuiaShots {
                 listOf("rrhh-nuevo-celular").forEach { n -> File(dir, "$n.webp").copyTo(File(keep, "$n.webp"), overwrite = true) }
                 dir = keep
             }
+            // Solo la captura de "Elige tu plan" (1.1): se pinta la creación de la cuenta aparte y se copia esa sola.
+            "plan" -> {
+                val keep = dir
+                dir = Files.createTempDirectory("guia-plan").toFile()
+                crearLaCuenta()
+                File(dir, "cuenta-plan-pc.webp").copyTo(File(keep, "cuenta-plan-pc.webp"), overwrite = true)
+                dir = keep
+            }
             // Solo la captura de Importar (4.4): la parte 4 se pinta aparte y se copia esa sola.
             "importar" -> {
                 val keep = dir
