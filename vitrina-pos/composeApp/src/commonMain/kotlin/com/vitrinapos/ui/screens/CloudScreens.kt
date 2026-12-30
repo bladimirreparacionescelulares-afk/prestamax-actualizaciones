@@ -417,7 +417,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
             // En el celular, el botón del plan queda fijo abajo (la lista de planes se desliza).
             phoneBottom = if (id == "plan") ({
                 Button(onClick = { next() }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) {
-                    Text(plan?.let { "Continuar con ${it.name}" } ?: "Continuar", fontSize = 16.sp)
+                    Text(plan?.let { "Continuar con ${planShortName(it.name)}" } ?: "Continuar", fontSize = 16.sp)
                 }
                 if (o != null) TextButton(onClick = { showCompare = true }, Modifier.fillMaxWidth()) { Text("Compara los planes", fontWeight = FontWeight.Bold) }
             }) else null,
@@ -429,7 +429,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                         if (o != null) TextButton(onClick = { showCompare = true }) { Text("Compara los planes ›", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                         Spacer(Modifier.weight(1f))
                         Button(onClick = { next() }, enabled = !busy, modifier = Modifier.height(52.dp).widthIn(min = 280.dp), shape = RoundedCornerShape(14.dp)) {
-                            Text(plan?.let { "Continuar con ${it.name} →" } ?: "Continuar", fontSize = 16.sp)
+                            Text(plan?.let { "Continuar con ${planShortName(it.name)} →" } ?: "Continuar", fontSize = 16.sp)
                         }
                     }
                 }
@@ -453,7 +453,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                     }
                 }
                 "plan" -> {
-                    WizardTitle("Elige tu plan", if (rec != null && type != null) "Para ${business.trim().ifBlank { "tu negocio" }} te recomendamos el plan ${rec.name}." +
+                    WizardTitle("Elige tu plan", if (rec != null && type != null) "Para ${business.trim().ifBlank { "tu negocio" }} te recomendamos el plan ${planShortName(rec.name)}." +
                         (if (wide) " Lo puedes cambiar cuando quieras." else "") else "Toca un plan para elegirlo.", wide)
                     type?.let { t -> BusinessTypeChip(t, business.trim(), Modifier.padding(bottom = 12.dp)) { wStep = 0 } }
                     if (o == null) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 20.dp)) {
@@ -509,7 +509,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
             }
             val label = when (id) {
                 "negocio" -> "Continuar"
-                "plan" -> plan?.let { "Continuar con ${it.name}" } ?: "Continuar"
+                "plan" -> plan?.let { "Continuar con ${planShortName(it.name)}" } ?: "Continuar"
                 else -> when (mode) { CloudMode.MIGRATE -> "Crear cuenta y subir mis datos"; CloudMode.NEW_BUSINESS -> "Crear negocio"; else -> "Crear cuenta y empezar" }
             }
             val button: @Composable (Modifier) -> Unit = { m ->
