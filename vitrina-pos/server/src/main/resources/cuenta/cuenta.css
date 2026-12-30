@@ -119,3 +119,14 @@ button{font-family:inherit}
 .rf{color:#6B7873;font-size:13px;margin-top:22px}
 .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
 @media print{.noprint{display:none!important}.rcb{background:#fff}.rc{border:0;margin:0;max-width:none;padding:0}}
+
+/* Cambiar de plan como página de precios (maqueta aprobada; las tarjetas salen de /sitio/a/precios.css). */
+.vp-head{text-align:center;margin:4px 0 6px}
+.vp-eye{display:inline-block;background:#E3F4EE;color:#0b5e4e;font-weight:800;font-size:12px;border-radius:20px;padding:4px 12px}
+.vp-head h1{margin:10px 0 6px;font-size:28px;letter-spacing:-.4px}
+.vp-head p{margin:0 auto 8px;color:#4b5a55;font-size:14px;max-width:720px}
+#vp-planes{text-align:center}
+.vp-dh{font-size:15px;margin-bottom:6px}
+.vp-faq{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px}
+.vp-fq{background:#fff;border:1px solid #E3E9E6;border-radius:14px;padding:14px}.vp-fq b{display:block;font-size:13.5px;margin-bottom:4px}.vp-fq span{color:#4b5a55;font-size:12.5px;line-height:1.45}
+@media (max-width:760px){.vp-faq{grid-template-columns:1fr}.vp-head h1{font-size:23px}}

@@ -148,7 +148,7 @@ object Sitio {
 <meta property="og:image:type" content="image/jpeg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Vitrina POS en la computadora y el celular">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="$origin/sitio/a/compartir.jpg?v=$ver">
 <link rel="apple-touch-icon" href="/sitio/a/icono.png?v=$ver"><link rel="icon" href="/sitio/a/icono.png?v=$ver" type="image/png" sizes="512x512">
-<link rel="stylesheet" href="/sitio/a/sitio.css?v=$ver">{{#ADS}}<script async src="${adsScript(ads)}"></script>{{/ADS}}</head><body class="${if (inner) "page" else "home"}"{{#ADS}} data-ads="{{ADS}}"{{/ADS}}>
+<link rel="stylesheet" href="/sitio/a/sitio.css?v=$ver"><link rel="stylesheet" href="/sitio/a/precios.css?v=$ver">{{#ADS}}<script async src="${adsScript(ads)}"></script>{{/ADS}}</head><body class="${if (inner) "page" else "home"}"{{#ADS}} data-ads="{{ADS}}"{{/ADS}}>
 <header class="top"><div class="in nav"><a class="logo" href="/sitio"><img src="/sitio/a/logo.svg?v=$ver" alt="" width="38" height="38">Vitrina POS</a>
 <nav class="links" id="links"><a href="/sitio#funciones">Funciones</a><a href="/sitio#para-quien">Para quién</a><a href="/sitio#planes-precios">Planes</a><a href="/sitio/plantillas"${if (name == "plantillas") " class=\"on\"" else ""}>Plantillas</a><a href="/sitio#preguntas">Preguntas</a>{{#CONTACTO}}<a href="/sitio#contacto">Contacto</a>{{/CONTACTO}}<a class="mc" href="/cuenta">Mi cuenta</a></nav>
 <a class="btn sm" href="/sitio#empezar">Prueba gratis</a><button class="menu" id="menu" aria-label="Menú">☰</button></div>$cover</header>
@@ -159,7 +159,7 @@ $main
 <div><b>Legal</b><a href="/sitio/terminos">Términos de uso</a><a href="/sitio/privacidad">Privacidad</a><a href="/sitio/reembolsos">Reembolsos y cancelación</a></div>
 {{#CONTACTO}}<div><b>Contacto</b>{{#WHATSAPP}}<a href="https://wa.me/{{WA}}">WhatsApp {{WHATSAPP}}</a>{{/WHATSAPP}}{{#CORREO}}<a href="mailto:{{CORREO}}">{{CORREO}}</a>{{/CORREO}}{{#HORARIO}}<span>{{HORARIO}}</span>{{/HORARIO}}</div>{{/CONTACTO}}
 </div><div class="copy">© 2026 {{NOMBRE}}. Todos los derechos reservados.</div></footer>
-<script src="/sitio/a/sitio.js?v=$ver"></script></body></html>"""
+<script src="/sitio/a/precios.js?v=$ver"></script><script src="/sitio/a/sitio.js?v=$ver"></script></body></html>"""
         return render(html.replace(".jpg\"", ".jpg?v=$ver\""), v)
     }
 

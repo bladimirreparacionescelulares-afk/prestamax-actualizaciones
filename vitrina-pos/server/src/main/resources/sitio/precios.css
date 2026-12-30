@@ -39,8 +39,15 @@
 .vp-cmp td{border-top:1px solid #E3E9E6;padding:10px 14px;text-align:center}.vp-cmp td:first-child{text-align:left;color:#33433f}
 .vp-cmp td.pop{background:#f3fbf8}
 .vp-cmp tr.grp td{background:#fbfcfc;font-weight:800;font-size:11.5px;letter-spacing:.8px;color:#6B7873;text-transform:uppercase}
-.vp-cmp .ok{color:#0E7C66;font-weight:900}.vp-cmp .no{color:#c3ccc8}
+.vp-cmp .vp-ok{color:#0E7C66;font-weight:900}.vp-cmp .vp-no{color:#c3ccc8}
+/* Página pública: elegir el tipo de negocio antes de ver sus planes. */
+.vp-types{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;max-width:1000px;margin:0 auto 18px}
+.vp-ty{background:#fff;border:2px solid #E3E9E6;border-radius:16px;padding:14px;display:flex;gap:12px;align-items:center;text-align:left;cursor:pointer;font:inherit;color:#13201C}
+.vp-ty .e{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:22px;flex:none}
+.vp-ty b{display:block;font-size:14.5px}.vp-ty small{color:#6B7873;font-size:12px;line-height:1.3;display:block}
+.vp-ty.on{border-color:#0E7C66;background:#f3fbf8;box-shadow:0 8px 20px #0b5e4e1f}.vp-ty.on b{color:#0b5e4e}
 @media (max-width:900px){
+  .vp-types{grid-template-columns:1fr 1fr;gap:8px}.vp-ty{padding:10px;gap:8px}.vp-ty .e{width:34px;height:34px;font-size:18px}.vp-ty small{display:none}
   .vp-plans,.vp-plans.vp-n2,.vp-plans.vp-n4{grid-template-columns:minmax(0,1fr)}
   .vp-pl.pop{transform:none;margin-top:10px}
   .vp-trust{grid-template-columns:1fr 1fr}

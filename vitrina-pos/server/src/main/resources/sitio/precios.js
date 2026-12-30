@@ -22,6 +22,8 @@
 
   function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
   function rd(c) { var v = Math.round(c) / 100; return v.toLocaleString('en-US', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }); }
+  /** El nombre corto del plan, sin su tipo: "Farmacia Esencial" → "Esencial" (en la página ya se eligió el tipo). */
+  function shortName(n) { var m = String(n || '').replace(/^(Farmacia|Masajes|Lavadero)\s+/i, ''); return m || n; }
   function name(k) { return NAMES[k] || (k.charAt(0).toUpperCase() + k.slice(1)); }
   function sorted(keys) { return keys.slice().sort(function (a, b) { var x = ORDER.indexOf(a), y = ORDER.indexOf(b); return (x < 0 ? 99 : x) - (y < 0 ? 99 : y); }); }
   function lim(n, one, many) { return n >= 99 || n === 0 ? 'Sin límite' : n + ' ' + (n === 1 ? one : many); }
@@ -45,6 +47,7 @@
    * recommended, mine }.
    */
   function render(box, o) {
+    var nm = function (p) { return o.short ? shortName(p.name) : p.name; };
     var plans = (o.plans || []).filter(function (p) { return p.monthly > 0 || p.mine; }).slice().sort(function (a, b) { return a.monthly - b.monthly; });
     var period = o.period === 'a' ? 'a' : 'm', free = freeMonths(plans), canYear = free > 0;
     if (!canYear) period = 'm';
@@ -63,14 +66,14 @@
       var c = o.cta ? o.cta(p, period) : null;
       return '<div class="vp-pl' + (p.recommended ? ' pop' : '') + '">' + (p.recommended ? '<span class="vp-rib">⭐ El más elegido</span>' : '') +
         (p.mine ? '<span class="vp-mine">Tu plan</span>' : '') +
-        '<div class="vp-nm">' + esc(p.name) + '</div><div class="vp-for">' + esc(p.description || '') + '</div>' +
+        '<div class="vp-nm">' + esc(nm(p)) + '</div><div class="vp-for">' + esc(p.description || '') + '</div>' +
         '<div class="vp-pr"><span class="cur">RD$</span><span class="n">' + rd(per) + '</span><span class="per">/mes</span></div>' +
         '<div class="vp-yr">' + (p.yearly > 0 ? (year ? 'RD$' + rd(p.yearly) + ' al año' + (save > 0 ? ' · <b>ahorras RD$' + rd(save) + '</b>' : '')
           : 'o RD$' + rd(p.yearly) + ' al año') : '&nbsp;') + '</div>' +
         '<div class="vp-lim"><span>💻 ' + lim(p.maxDevices, 'equipo', 'equipos') + '</span><span>👥 ' + lim(p.maxUsers, 'usuario', 'usuarios') + '</span><span>🏪 ' +
           (p.maxBranches === 0 ? 'Sin límite' : lim(p.maxBranches, 'sucursal', 'sucursales')) + '</span></div>' +
         (c ? '<a class="vp-cta ' + (c.cls || 'o') + '" ' + (c.attrs || 'href="#"') + '>' + esc(c.text) + '</a>' : '') +
-        '<ul class="vp-fl"><li class="t">' + (base ? 'Todo lo de ' + esc(base.name) + ', más:' : 'Incluye') + '</li>' +
+        '<ul class="vp-fl"><li class="t">' + (base ? 'Todo lo de ' + esc(nm(base)) + ', más:' : 'Incluye') + '</li>' +
         add.map(function (k) { return '<li><span class="y">✓</span>' + esc(name(k)) + '</li>'; }).join('') +
         miss.map(function (k) { return '<li class="off"><span class="x">✕</span>' + esc(name(k)) + '</li>'; }).join('') + '</ul></div>';
     }).join('') + '</div>';
@@ -80,10 +83,10 @@
         return '<div class="vp-tr"><span class="vp-ic ' + t[1] + '">' + t[0] + '</span><div><b>' + t[2] + '</b><small>' + t[3] + '</small></div></div>';
       }).join('') + '</div>';
     if (o.table !== false && plans.length > 1) {
-      var hd = '<tr><th></th>' + plans.map(function (p) { return '<th class="' + (p.recommended ? 'pop' : '') + '">' + esc(p.name) + (p.recommended ? ' ⭐' : '') + (p.mine ? '<small>tu plan</small>' : '') + '</th>'; }).join('') + '</tr>';
+      var hd = '<tr><th></th>' + plans.map(function (p) { return '<th class="' + (p.recommended ? 'pop' : '') + '">' + esc(nm(p)) + (p.recommended ? ' ⭐' : '') + (p.mine ? '<small>tu plan</small>' : '') + '</th>'; }).join('') + '</tr>';
       var row = function (label, f) { return '<tr><td>' + esc(label) + '</td>' + plans.map(function (p) { return '<td class="' + (p.recommended ? 'pop' : '') + '">' + f(p) + '</td>'; }).join('') + '</tr>'; };
       var grp = function (t) { return '<tr class="grp"><td colspan="' + (plans.length + 1) + '">' + esc(t) + '</td></tr>'; };
-      var has = function (k) { return function (p) { return (p.modules || []).indexOf(k) >= 0 ? '<span class="ok">✓</span>' : '<span class="no">—</span>'; }; };
+      var has = function (k) { return function (p) { return (p.modules || []).indexOf(k) >= 0 ? '<span class="vp-ok">✓</span>' : '<span class="vp-no">—</span>'; }; };
       var t = hd + grp('Tamaño') + row('Equipos', function (p) { return lim(p.maxDevices, '', ''); }) + row('Usuarios', function (p) { return lim(p.maxUsers, '', ''); }) +
         row('Sucursales', function (p) { return p.maxBranches === 0 ? 'Sin límite' : String(p.maxBranches); });
       [[0, 'Vender y cobrar'], [1, KIND_GROUP[o.kind] || KIND_GROUP.GENERAL], [2, 'Empleados']].forEach(function (g) {
@@ -98,5 +101,5 @@
     });
   }
 
-  window.VitrinaPrecios = { render: render, freeMonths: freeMonths, name: name };
+  window.VitrinaPrecios = { render: render, freeMonths: freeMonths, name: name, shortName: shortName };
 })();

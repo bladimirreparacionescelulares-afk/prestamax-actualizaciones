@@ -173,7 +173,7 @@ class CambioPlanTest {
         val q = c.quote(s, "spa")
         assertEquals(PlanChanges.UP, q.kind)
         assertEquals(199_000, q.price); assertEquals(60_000, q.credit); assertEquals(18, q.creditDays); assertEquals(139_000, q.toPay)
-        assertEquals("Masajes Básico", q.fromPlanName)
+        assertEquals("Masajes Esencial", q.fromPlanName)
         near(PlanChanges.plus(now, 1), q.until)
         assertEquals(1_990_000, c.quote(s, "spa", 12).price)
 
@@ -235,7 +235,7 @@ class CambioPlanTest {
         assertTrue(r.done); assertTrue("sin pagar nada hoy" in r.message, r.message)
         var e = ent(s.biz)
         assertEquals("spa", e.plan)
-        assertEquals("masajes-basico", e.scheduledPlan); assertEquals("Masajes Básico", e.scheduledPlanName); assertEquals(until, e.scheduledFrom)
+        assertEquals("masajes-basico", e.scheduledPlan); assertEquals("Masajes Esencial", e.scheduledPlanName); assertEquals(until, e.scheduledFrom)
         assertTrue(server.control.paymentsOf(s.biz).isEmpty())
 
         // Antes del día no cambia; el día que termina lo pagado (hora de RD), una sola vez.
@@ -246,7 +246,7 @@ class CambioPlanTest {
         e = ent(s.biz)
         assertEquals("masajes-basico", e.plan); assertEquals("", e.scheduledPlan)
         assertEquals(3, server.control.activeDeviceCount(s.biz))
-        assertTrue(mailer.sent.any { "Tu plan cambió a Masajes Básico" in it.second })
+        assertTrue(mailer.sent.any { "Tu plan cambió a Masajes Esencial" in it.second })
     }
 
     @Test

@@ -313,19 +313,20 @@
         function draw() {
           var q = quote();
           var pays = q && q.kind === 'subir' && q.toPay > 0;
-          var html = '<div class="mut" style="margin-bottom:10px">Tienes <b>' + esc(v.planName || 'sin plan') + '</b>' + (v.until ? (v.state === 'TRIAL' ? ' (prueba gratis hasta el ' : ' pagado hasta el ') + day(v.until, true) + (v.state === 'TRIAL' ? ')' : '') : '') + '.</div>';
-          if (v.scheduledPlan) html += '<div class="al g">🔁 Cambia a <b>' + esc(v.scheduledPlanName) + '</b> el ' + day(v.scheduledFrom, true) + '. <a href="#" id="cancelar-cambio">Cancelar</a></div>';
+          // Encabezado como una página de precios (maqueta aprobada): el tipo, el título y su plan de ahora (vencido, en prueba o pagado).
+          var KIND = { PHARMACY: ['💊', 'Planes para farmacias'], CARWASH: ['🚗', 'Planes para lavaderos'], SPA: ['💆', 'Planes para centros de masajes'] };
+          var kd = KIND[biz && biz.type] || ['🏪', 'Planes para tu negocio'];
+          var short = VitrinaPrecios.shortName;
+          var now = Date.now(), expired = v.until && v.until < now;
+          var html = '<div class="vp-head"><span class="vp-eye">' + kd[0] + ' ' + kd[1] + '</span><h1>El plan justo para tu negocio</h1><p>Tienes <b>' + esc(short(v.planName || 'sin plan')) + '</b>' +
+            (v.until ? (v.state === 'TRIAL' ? ', en prueba gratis hasta el ' : expired ? ', que venció el ' : ', pagado hasta el ') + day(v.until, true) : '') +
+            '. Al subir se te descuenta lo que te quede pagado; al bajar, el nuevo empieza cuando termine.</p></div>';
+          if (v.scheduledPlan) html += '<div class="al g">🔁 Cambia a <b>' + esc(short(v.scheduledPlanName)) + '</b> el ' + day(v.scheduledFrom, true) + '. <a href="#" id="cancelar-cambio">Cancelar</a></div>';
           if (v.blocked) { V.innerHTML = html + '<div class="al r">' + esc(v.blocked) + ' <a href="#ayuda">Ayuda</a></div>'; return bindCancel(); }
-          html += v.plans.map(function (x) {
-            var lim = [x.maxDevices ? plural(x.maxDevices, 'equipo', 'equipos') : 'Sin límite de equipos', x.maxUsers ? plural(x.maxUsers, 'usuario', 'usuarios') : 'Sin límite de usuarios',
-              x.maxBranches > 1 ? x.maxBranches + ' sucursales' : x.maxBranches === 0 ? 'Sucursales sin límite' : ''].filter(Boolean).join(' · ');
-            return '<button type="button" class="plan' + (x.id === sel.plan ? ' on' : '') + '" data-plan="' + esc(x.id) + '" style="width:100%;text-align:left"><div class="hd"><div><b>' + esc(x.name) + '</b> ' +
-              (x.current ? '<span class="chip">El tuyo</span>' : x.recommended ? '<span class="chip g">Recomendado</span>' : '') +
-              '<div class="mut">' + esc(lim) + '</div></div><div class="p">' + (x.monthly ? money(x.monthly) + '/mes' : '') + '</div></div>' +
-              (x.description ? '<div class="mut mt">' + esc(x.description) + '</div>' : '') + '</button>';
-          }).join('');
+          html += '<div id="vp-planes"></div>';
           var periods = [1, 3, 12].filter(function (m) { return v.quotes.some(function (k) { return k.plan === sel.plan && k.months === m; }); });
-          html += '<div class="card mt"><div class="k">Por cuánto tiempo</div><div class="opts">' + periods.map(function (m) {
+          var sp = v.plans.filter(function (x) { return x.id === sel.plan; })[0];
+          html += '<div class="card mt" id="detalle-cambio"><div class="vp-dh">' + (sp ? (sp.current ? 'Tu plan: ' : 'Cambiar a ') + '<b>' + esc(short(sp.name)) + '</b>' : '') + '</div><div class="k">Por cuánto tiempo</div><div class="opts">' + periods.map(function (m) {
             return '<button type="button" class="opt' + (m === sel.months ? ' on' : '') + '" data-m="' + m + '"><b>' + (m === 12 ? '1 año · 2 gratis' : months(m)) + '</b></button>';
           }).join('') + '</div>';
           if (!q) html += '<div class="al mt">Ese plan no está disponible para tu negocio. Escríbenos en <a href="#ayuda">Ayuda</a>.</div>';
@@ -353,8 +354,35 @@
               (q.kind === 'bajar' ? 'Programar el cambio' : !pays ? 'Cambiar ahora' : sel.method === 'transferencia' ? 'Enviar el comprobante y cambiar' : 'Pagar y cambiar') + '</button>' +
               (pays ? '<div class="mut mt">Tarjeta o PayPal: cambia al momento. Transferencia: cuando aprobemos el comprobante.</div>' : '');
           }
-          V.innerHTML = html + '</div>';
-          V.querySelectorAll('[data-plan]').forEach(function (b) { b.onclick = function () { sel.plan = b.getAttribute('data-plan'); if (!quote()) sel.months = 1; draw(); }; });
+          V.innerHTML = html + '</div>' +
+            '<h3 class="vp-h">Preguntas frecuentes</h3><div class="vp-faq">' +
+            [['¿Qué pasa con lo que ya pagué si subo de plan?', 'Se te descuenta: pagas solo la diferencia por los días que te quedan.'],
+              ['¿Y si bajo de plan?', 'Sigues con tu plan hasta que termine lo pagado; ese día empieza el nuevo.'],
+              ['¿Pierdo mis datos si cambio?', 'No. Tus ventas, productos y clientes se quedan igual en cualquier plan.'],
+              ['¿Cómo pago?', 'Con tarjeta o PayPal (al momento) o por transferencia subiendo el comprobante.']].map(function (f) {
+              return '<div class="vp-fq"><b>' + f[0] + '</b><span>' + f[1] + '</span></div>';
+            }).join('') + '</div>';
+          var mine2 = v.plans.filter(function (p) { return p.current; })[0];
+          VitrinaPrecios.render($('vp-planes'), {
+            plans: v.plans.map(function (p) { return { id: p.id, name: p.name, description: p.description, monthly: p.monthly, yearly: p.yearly, maxDevices: p.maxDevices,
+              maxUsers: p.maxUsers, maxBranches: p.maxBranches, modules: p.modules || [], recommended: p.recommended, mine: p.current }; }),
+            period: sel.months === 12 ? 'a' : 'm', kind: (biz && KIND[biz.type]) ? biz.type : 'GENERAL', short: true,
+            onPeriod: function (pv) { sel.months = pv === 'a' ? 12 : 1; if (!quote()) sel.months = 1; draw(); },
+            cta: function (p) {
+              var on = p.id === sel.plan;
+              var text = p.mine ? 'Renovar ' + short(p.name) : !mine2 || p.monthly > mine2.monthly ? 'Subir a ' + short(p.name) : 'Bajar a ' + short(p.name);
+              return { text: on && !p.mine ? '✓ ' + text : text, cls: p.mine ? 'y' : on ? 'g' : 'o', attrs: 'href="#" data-plan="' + esc(p.id) + '"' };
+            } });
+          V.querySelectorAll('[data-plan]').forEach(function (b) {
+            b.onclick = function (ev) {
+              ev.preventDefault();
+              var id = b.getAttribute('data-plan'), pl = v.plans.filter(function (p) { return p.id === id; })[0];
+              // "Renovar" el plan de ahora es pagarlo: eso está en Plan y pagar.
+              if (pl && pl.current) { location.hash = '#plan'; return; }
+              sel.plan = id; if (!quote()) sel.months = 1; draw();
+              var d = $('detalle-cambio'); if (d) d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            };
+          });
           V.querySelectorAll('[data-m]').forEach(function (b) { b.onclick = function () { sel.months = Number(b.getAttribute('data-m')); draw(); }; });
           V.querySelectorAll('[data-p]').forEach(function (b) { b.onclick = function () { sel.method = b.getAttribute('data-p'); draw(); }; });
           var go = $('cambiar-plan');
