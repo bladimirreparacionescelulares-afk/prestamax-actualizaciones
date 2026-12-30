@@ -336,7 +336,8 @@ fun Route.sitioRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
 
 private fun assets(name: String): ContentType? = when {
     name == "sitio.css" -> ContentType.Text.CSS
-    name == "sitio.js" -> ContentType.Application.JavaScript
+    name == "sitio.js" || name == "precios.js" -> ContentType.Application.JavaScript
+    name == "precios.css" -> ContentType.Text.CSS
     name == "logo.svg" -> ContentType.Image.SVG
     name == "icono.png" -> ContentType.Image.PNG
     Regex("[a-z]+\\.jpg").matches(name) -> ContentType.Image.JPEG

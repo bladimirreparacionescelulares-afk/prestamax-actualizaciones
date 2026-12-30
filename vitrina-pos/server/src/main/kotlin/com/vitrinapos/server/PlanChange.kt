@@ -82,7 +82,9 @@ class PlanChanges(private val s: VitrinaServer) {
         val biz = control.business(business)
         return PlanChangeView(
             e.plan, e.planName, e.state, e.until,
-            list.map { PlanOffer(it.id, it.name, it.description, it.monthly, it.yearly, it.maxDevices, it.maxUsers, it.maxBranches, it.modules - Modules.retired,
+            // Lo que trae cada plan: solo lo que le corresponde a su tipo de negocio (la regla única).
+            list.map { PlanOffer(it.id, it.name, it.description, it.monthly, it.yearly, it.maxDevices, it.maxUsers, it.maxBranches,
+                com.vitrinapos.data.BusinessFeatures.planIncludes(com.vitrinapos.data.BusinessType.of(biz?.type.orEmpty()), it.modules - Modules.retired),
                 current = it.id == current?.id, recommended = it.recommended) },
             quotes, e.scheduledPlan, e.scheduledPlanName, e.scheduledFrom,
             b.methods, b.accounts, b.rate, b.cardBy, b.autoAvailable,
