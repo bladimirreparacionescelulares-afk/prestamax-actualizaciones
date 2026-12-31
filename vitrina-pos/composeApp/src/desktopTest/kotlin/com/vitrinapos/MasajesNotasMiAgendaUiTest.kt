@@ -14,6 +14,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.percentOffset
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
@@ -173,7 +176,8 @@ class MasajesNotasMiAgendaUiTest {
         onNodeWithTag("mi-llego-${maria.id}").performClick(); settle()
         esperar("runBlocking { r.appointment(maria.id)!!.status } == AppointmentStatus.ARRIVED") { runBlocking { r.appointment(maria.id)!!.status } == AppointmentStatus.ARRIVED }
         // Tocar la cita abre el detalle en una hoja.
-        onNodeWithTag("mi-cita-${s.laura}").performClick(); settle()
+        // Se toca el nombre (arriba de la tarjeta): en el centro puede quedar el botón "Llegó" o "En cabina".
+        onNodeWithTag("mi-cita-${s.laura}").performTouchInput { click(percentOffset(0.5f, 0.12f)) }; settle()
         onNodeWithTag("mi-cita").assertExists()
         onNodeWithTag("mi-ultima-vez").assertExists()
         r.close()

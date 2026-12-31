@@ -14,7 +14,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 /** Colores extra que Material no trae: acción de cobrar, estados de stock. */
@@ -118,15 +120,34 @@ object AppTheme {
 }
 
 private val base = Typography()
+
+/** Cada texto centrado en su línea (sin el aire de arriba y de abajo del primer y el último renglón). */
+private val centered = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)
+
+/**
+ * El alto de línea en proporción a la letra (em) y no fijo: un texto de 12 o 13 que hereda el estilo base llevaba líneas de 24
+ * (las del texto de 16), así que en los círculos con número, las etiquetas y los botones quedaba más abajo del centro, y las
+ * tarjetas salían más gruesas. [ratio]: el de cada estilo (el mismo que Material) salvo el base, un poco más junto.
+ */
+private fun TextStyle.even(ratio: Float = lineHeight.value / fontSize.value): TextStyle = copy(lineHeight = ratio.em, lineHeightStyle = centered)
+
 private val AppTypography = Typography(
-    displaySmall = base.displaySmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-    headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-    headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
-    titleLarge = base.titleLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
-    titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-    titleSmall = base.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-    labelLarge = base.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-    labelMedium = base.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+    displayLarge = base.displayLarge.even(),
+    displayMedium = base.displayMedium.even(),
+    displaySmall = base.displaySmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp).even(),
+    headlineLarge = base.headlineLarge.even(),
+    headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp).even(),
+    headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp).even(),
+    titleLarge = base.titleLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp).even(),
+    titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold).even(),
+    titleSmall = base.titleSmall.copy(fontWeight = FontWeight.SemiBold).even(),
+    // El estilo base de todos los textos (y de lo que se escribe en los campos).
+    bodyLarge = base.bodyLarge.even(1.4f),
+    bodyMedium = base.bodyMedium.even(),
+    bodySmall = base.bodySmall.even(),
+    labelLarge = base.labelLarge.copy(fontWeight = FontWeight.SemiBold).even(),
+    labelMedium = base.labelMedium.copy(fontWeight = FontWeight.SemiBold).even(),
+    labelSmall = base.labelSmall.even(),
 )
 
 val MoneyStyle = TextStyle(fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
