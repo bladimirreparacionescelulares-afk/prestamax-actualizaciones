@@ -1622,7 +1622,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     /** Este equipo prepara pedidos para la caja (y quien entró tiene el permiso). */
     fun preparesOrders(s: AppSettings = settingsNow) = s.ordersOn && orderStation(s).sells && can(Permission.ORDER_PREPARE)
-    /** Este equipo cobra los pedidos (menú "Por cobrar"). */
+    /** Este equipo cobra los pedidos (menú "Pedidos en caja"; abajo, "En caja"). */
     fun chargesOrders(s: AppSettings = settingsNow) = s.ordersOn && orderStation(s).charges && can(Permission.ORDER_CHARGE)
     /** Despacho: este equipo entrega los pedidos pagados (menú "Por entregar"). */
     fun deliversOrders(s: AppSettings = settingsNow) = s.ordersOn && s.orderDispatch && orderStation(s).let { it.delivers || it.charges } && can(Permission.ORDER_DELIVER)

@@ -67,7 +67,7 @@ class DeudasTest {
         val juan = runBlocking { g.repo.clients.value.ifEmpty { g.repo.db.clientQueries.selectAll().executeAsList() }.first() }
         // "Agregar deuda": las opciones llevan directo al formulario (sin "Seguir" abajo).
         for (phone in listOf(false, true)) app(g, phone, { it.selectTab(Screen.More); it.open(Screen.Receivables) }) {
-            waitFor { has("Por cobrar") }
+            waitFor { has("Cuentas por cobrar") }
             onNode(hasTestTag("agregar-deuda")).tap(); settle()
             onNodeWithText("¿De dónde viene?", substring = true).assertExists()
             onNodeWithText("Me debía de antes").assertExists()
@@ -232,7 +232,7 @@ class DeudasTest {
         }
         assertEquals(300_000, runBlocking { g.repo.expectedCash(g.repo.db.cashSessionQueries.selectOpen(g.repo.deviceId).executeAsOne()) })
         app(g, false, { it.selectTab(Screen.More); it.open(Screen.Receivables) }, user = ana) {
-            waitFor { has("Por cobrar") }
+            waitFor { has("Cuentas por cobrar") }
             assertTrue(!has("Personales", substring = true))
             assertTrue(!has("Juan", substring = true))
         }
@@ -259,7 +259,7 @@ class DeudasTest {
             assertEquals(listOf(50_000L, 30_000L), pays.sortedBy { it.id }.map { it.amount }, "abono inicial y abono")
         }
         for (phone in listOf(false, true)) app(g, phone, { it.selectTab(Screen.More); it.open(Screen.Receivables) }) {
-            waitFor { has("Por cobrar") }
+            waitFor { has("Cuentas por cobrar") }
             waitFor { has("RD$300", substring = true) }
             assertTrue(!has("RD$800", substring = true), "el abono inicial no entra en Cobrado este mes")
             onNode(hasTestTag("cobrado-mes-tarjeta")).tap(); settle()

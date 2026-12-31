@@ -107,7 +107,7 @@ private data class NavItem(val screen: Screen, val label: String, val icon: Imag
 /**
  * La barra de abajo del celular y la tableta: siempre 5, con "Vender" justo al centro (maqueta maq-cuenta, B). A la izquierda
  * Inicio y Catálogo; a la derecha el cuarto lugar y Más. El cuarto lugar, en orden: "Por cobrar" (el celular que cobra los
- * pedidos), "Taller" (si el negocio lo tiene) y si no, "Ventas". Si a un usuario le falta permiso para alguno, entra el
+ * pedidos, que abajo se llama "En caja"), "Taller" (si el negocio lo tiene) y si no, "Ventas". Si a un usuario le falta permiso para alguno, entra el
  * siguiente que sí pueda ver (Clientes, Reportes…) para que Vender no se corra. Lo que no cabe sigue en Más.
  */
 private fun bottomNav(charges: Boolean, taller: Boolean, allowed: (Screen) -> Boolean): List<NavItem> {
@@ -115,7 +115,7 @@ private fun bottomNav(charges: Boolean, taller: Boolean, allowed: (Screen) -> Bo
     val more = NavItem(Screen.More, "Más", Icons.Rounded.MoreHoriz)
     val left = listOf(NavItem(Screen.Home, "Inicio", Icons.Rounded.Home), NavItem(Screen.Catalog, "Catálogo", Icons.Rounded.GridView))
     val fourth = listOfNotNull(
-        NavItem(Screen.OrdersToCharge, "Por cobrar", Icons.Rounded.ReceiptLong).takeIf { charges },
+        NavItem(Screen.OrdersToCharge, "En caja", Icons.Rounded.ReceiptLong).takeIf { charges },
         NavItem(Screen.Taller, "Taller", Icons.Rounded.Build).takeIf { taller },
         NavItem(Screen.SalesHistory, "Ventas", Icons.AutoMirrored.Rounded.ReceiptLong),
     )
@@ -138,7 +138,7 @@ private val sideItems = listOf(
     NavItem(Screen.Home, "Inicio", Icons.Rounded.Home),
     NavItem(Screen.Pos, "Vender", Icons.Rounded.ShoppingCart),
     // Vender y cobrar en caja: los pedidos que esperan en la caja y los pagados por entregar (solo con el modo encendido).
-    NavItem(Screen.OrdersToCharge, "Por cobrar", Icons.Rounded.ReceiptLong),
+    NavItem(Screen.OrdersToCharge, "Pedidos en caja", Icons.Rounded.ReceiptLong),
     NavItem(Screen.OrdersToDeliver, "Por entregar", Icons.Rounded.Inventory2),
     // Pedidos a domicilio (77): solo con el módulo encendido.
     NavItem(Screen.Deliveries, "A domicilio", Icons.Rounded.DeliveryDining),
@@ -155,7 +155,7 @@ private val sideItems = listOf(
     NavItem(Screen.Agenda, "Agenda", Icons.Rounded.CalendarMonth),
     NavItem(Screen.Spa, "Masajes", Icons.Rounded.Spa),
     NavItem(Screen.Memberships, "Membresías", Icons.Rounded.CardMembership),
-    NavItem(Screen.Receivables, "Por cobrar", Icons.Rounded.AccountBalanceWallet),
+    NavItem(Screen.Receivables, "Cuentas por cobrar", Icons.Rounded.AccountBalanceWallet),
     NavItem(Screen.Payables, "Por pagar", Icons.Rounded.ReceiptLong),
     NavItem(Screen.GiftCards, "Tarjetas de regalo", Icons.Rounded.CardGiftcard),
     NavItem(Screen.Reports, "Reportes", Icons.Rounded.BarChart),
@@ -787,8 +787,6 @@ private fun SideBar(app: AppState) {
             sideItems.filter { (app.sees(com.vitrinapos.data.Feature.TALLER, s) || it.screen != Screen.Taller) && (app.sees(com.vitrinapos.data.Feature.QUOTES, s) || it.screen != Screen.Quotes) && (app.sees(com.vitrinapos.data.Feature.LABELS, s) || it.screen != Screen.Labels) &&
                 (it.screen != Screen.OrdersToCharge || app.chargesOrders(s)) && (it.screen != Screen.OrdersToDeliver || app.deliversOrders(s)) &&
                 (it.screen != Screen.Deliveries || app.sees(com.vitrinapos.data.Feature.DELIVERY, s)) && !hiddenFor(s.businessType, it.screen) && app.allows(it.screen) }
-                // Con "Cobrar en caja", "Por cobrar" son los pedidos: las ventas a crédito pasan a llamarse "Ventas a crédito".
-                .map { if (it.screen == Screen.Receivables && app.chargesOrders(s)) it.copy(label = "Ventas a crédito") else it }
                 .forEach { item ->
                 val selected = app.tab == item.screen
                 val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else ex.muted

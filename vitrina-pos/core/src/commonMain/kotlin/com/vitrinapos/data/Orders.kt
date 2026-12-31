@@ -18,7 +18,7 @@ object OrderStatus {
     const val EXPIRED = "EXPIRED"
 
     fun label(s: String) = when (s) {
-        OPEN -> "Por cobrar"; PAID -> "Pagado"; DELIVERED -> "Entregado"; VOID -> "Anulado"; EXPIRED -> "Vencido"; else -> s
+        OPEN -> "Esperando pago"; PAID -> "Pagado"; DELIVERED -> "Entregado"; VOID -> "Anulado"; EXPIRED -> "Vencido"; else -> s
     }
 
     /** El estado del pedido como se dice: un pedido cobrado cuya venta se anuló es "Anulado (se anuló su venta)". */

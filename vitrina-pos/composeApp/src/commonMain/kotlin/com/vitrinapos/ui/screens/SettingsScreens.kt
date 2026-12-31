@@ -180,10 +180,10 @@ fun MoreScreen() {
         if (app.pharmaOn(s)) add(MoreItem(Icons.Rounded.PlaylistAdd, "Pedido sugerido", "Lo que hace falta pedir al proveedor", Screen.Reorder))
         if (app.insuranceOn(s)) add(MoreItem(Icons.Rounded.HealthAndSafety, "Seguros por cobrar", "Lo que te deben las ARS, reclamaciones y glosas", Screen.Insurance))
         if (s.modSpa) add(MoreItem(Icons.Rounded.Spa, "Masajes", "Agenda, paquetes, membresías y terapeutas", Screen.SpaHome))
-        // El celular que cobra los pedidos lleva "Por cobrar" en la barra de abajo en lugar de "Taller": el taller queda aquí. En
+        // El celular que cobra los pedidos lleva "En caja" en la barra de abajo en lugar de "Taller": el taller queda aquí. En
         // farmacia, lavadero y masajes (su menú no lo trae), aquí entra el taller comprado como extra o con órdenes viejas.
         if ((app.chargesOrders(s) || app.closedWorkspace(s) != null) && app.allows(Screen.Taller)) add(MoreItem(Icons.Rounded.Build, "Taller", "Órdenes de reparación", Screen.Taller))
-        if (app.chargesOrders(s)) add(MoreItem(Icons.Rounded.ReceiptLong, "Por cobrar", "${openOrders.count { it.branchId == app.repo.branchId }} pedidos esperando en la caja", Screen.OrdersToCharge))
+        if (app.chargesOrders(s)) add(MoreItem(Icons.Rounded.ReceiptLong, "Pedidos en caja", "${openOrders.count { it.branchId == app.repo.branchId }} pedidos esperando en la caja", Screen.OrdersToCharge))
         if (app.deliversOrders(s)) add(MoreItem(Icons.Rounded.Inventory2, "Por entregar", "Pedidos pagados para despachar", Screen.OrdersToDeliver))
         // Fiados de equipos (88): con el módulo encendido o si ya hay fiados (su configuración se lee arriba).
         if (app.fiadosShown()) add(MoreItem(Icons.Rounded.PhoneAndroid, "Fiados de equipos", "Celulares en cuotas: cobrar, recordar y contratos", Screen.Fiados))

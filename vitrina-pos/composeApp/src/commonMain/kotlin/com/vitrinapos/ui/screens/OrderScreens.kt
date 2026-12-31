@@ -356,7 +356,7 @@ fun OrdersToChargeScreen(wide: Boolean) {
     val shown = if (query.isBlank() || query.trim().startsWith(Orders.QR_PREFIX)) orders else orders.filter { Orders.matches(it, query) }
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.then(if (wide) Modifier.width(430.dp) else Modifier.weight(1f)).fillMaxHeight()) {
-            ScreenHeader("Por cobrar", subtitle = if (orders.isEmpty()) null else "${orders.size} ${if (orders.size == 1) "pedido" else "pedidos"} esperando")
+            ScreenHeader("Pedidos en caja", subtitle = if (orders.isEmpty()) null else "${orders.size} ${if (orders.size == 1) "pedido" else "pedidos"} esperando")
             if (app.turnCallOn(s)) TurnCallChip(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp))
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 SearchBox(query, { query = it }, "Número, nombre o escanea", Modifier.weight(1f),

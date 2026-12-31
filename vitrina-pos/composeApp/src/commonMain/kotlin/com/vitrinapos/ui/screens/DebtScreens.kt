@@ -280,7 +280,7 @@ fun ReceivablesScreen() {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
         Column(Modifier.fillMaxSize()) {
-            ScreenHeader("Por cobrar", subtitle = "Lo que te deben", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
+            ScreenHeader("Cuentas por cobrar", subtitle = "Lo que te deben", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
                 if (wide && canAdd) Button(onClick = { adding = true }, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(48.dp).testTag("agregar-deuda"),
                     contentPadding = PaddingValues(horizontal = 20.dp)) { Text("+ Agregar deuda", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp) }
             }

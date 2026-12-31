@@ -11,9 +11,9 @@ class BarraDeAbajoTest {
         assertEquals(listOf("Inicio", "Catálogo", "Vender", "Ventas", "Más"), bottomNavLabels(charges = false, taller = false))
         // Con taller: como antes.
         assertEquals(listOf("Inicio", "Catálogo", "Vender", "Taller", "Más"), bottomNavLabels(charges = false, taller = true))
-        // El celular que cobra los pedidos: Por cobrar (el taller pasa a Más).
-        assertEquals(listOf("Inicio", "Catálogo", "Vender", "Por cobrar", "Más"), bottomNavLabels(charges = true, taller = true))
-        assertEquals(listOf("Inicio", "Catálogo", "Vender", "Por cobrar", "Más"), bottomNavLabels(charges = true, taller = false))
+        // El celular que cobra los pedidos: En caja (el taller pasa a Más).
+        assertEquals(listOf("Inicio", "Catálogo", "Vender", "En caja", "Más"), bottomNavLabels(charges = true, taller = true))
+        assertEquals(listOf("Inicio", "Catálogo", "Vender", "En caja", "Más"), bottomNavLabels(charges = true, taller = false))
     }
 
     @Test
