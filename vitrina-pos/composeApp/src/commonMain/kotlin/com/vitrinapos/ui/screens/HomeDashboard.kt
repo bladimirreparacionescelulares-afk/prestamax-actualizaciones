@@ -468,9 +468,9 @@ internal fun CashBlock() {
             val line = if (open != null) {
                 "Desde ${if (open.openedAt >= Time.startOfDay()) "" else Time.relativeDay(open.openedAt).lowercase() + " "}${Time.time(open.openedAt)}" +
                     if (!blind && expected != null) " · en caja " else ""
-            } else lastClosed?.closedAt?.let { "Cerrada ${Time.relativeDay(it).lowercase()} ${Time.time(it)} · ábrela para vender" } ?: "Ábrela al empezar el día para cuadrar el efectivo"
+            } else lastClosed?.closedAt?.let { "Cerrada ${Time.relativeDay(it).lowercase()} ${Time.time(it)} · ábrela para vender" } ?: "Ábrela al empezar el día"
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(line, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = ex.muted, maxLines = 2, modifier = Modifier.weight(1f, fill = false))
+                Text(line, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = ex.muted, maxLines = 3, modifier = Modifier.weight(1f, fill = false))
                 if (open != null && !blind && expected != null) Text(Money.format(expected!!, s.currencySymbol), fontSize = 12.5.sp, fontWeight = FontWeight.Black, maxLines = 1)
             }
         }
@@ -719,7 +719,7 @@ internal fun HomeKpis(todaySales: List<Sale>, allSales: List<Sale>, wide: Boolea
     val greenBg = if (dark) Color(0xFF1F3A32) else Color(0xFFE6F3EF)
     val cards = buildList<@Composable (Modifier) -> Unit> {
         if (canReports) add { m ->
-            KpiCard(Icons.Rounded.Payments, greenBg, "Ganancia de hoy", Money.format(stats.profit, sym), {
+            KpiCard(Icons.Rounded.Payments, greenBg, if (wide) "Ganancia de hoy" else "Ganancia", if (wide) Money.format(stats.profit, sym) else Money.whole(stats.profit, sym), {
                 val p = if (stats.total > 0) Math.round(stats.profit * 100.0 / stats.total).toInt() else null
                 if (p != null) Row { Text("$p %", color = AppTheme.extra.ok, fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp); Text(" de lo vendido", color = AppTheme.extra.muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold) }
                 else Text("Sin ventas todavía", color = AppTheme.extra.muted, fontSize = 12.5.sp)
@@ -735,7 +735,7 @@ internal fun HomeKpis(todaySales: List<Sale>, allSales: List<Sale>, wide: Boolea
             val (cur, prev) = month
             val prevName = HomeStats.monthName(HomeStats.lastMonthToDate(now).first)
             KpiCard(Icons.Rounded.CalendarMonth, if (dark) Color(0xFF3A2418) else Color(0xFFFDEDE7), "Este mes", Money.whole(cur, sym), {
-                DeltaLine(HomeStats.pct(cur, prev), "vs. ${prevName.take(3)}. a la fecha", if (cur > 0) "El primero con ventas" else "Sin ventas todavía")
+                DeltaLine(HomeStats.pct(cur, prev), "vs. ${prevName.take(3)}. a la fecha", if (cur > 0) "Primer mes con ventas" else "Sin ventas todavía")
             }, m, onClick = if (canReports) ({ app.open(Screen.Reports) }) else null)
         }
     }

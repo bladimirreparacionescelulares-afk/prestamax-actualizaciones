@@ -222,3 +222,25 @@ SELECT last_insert_rowid();
 
 returnById:
 SELECT * FROM saleReturn WHERE id = ?;
+
+-- Proveedores (maqueta maq-modulos): de cada proveedor cuántas compras, cuánto este año y este mes, y la última.
+supplierTotals:
+SELECT supplierId, count(*) AS n, CAST(coalesce(sum(total), 0) AS INTEGER) AS amount,
+  CAST(coalesce(sum(CASE WHEN createdAt >= :yearStart THEN total ELSE 0 END), 0) AS INTEGER) AS year,
+  CAST(coalesce(sum(CASE WHEN createdAt >= :monthStart THEN total ELSE 0 END), 0) AS INTEGER) AS month,
+  CAST(sum(CASE WHEN createdAt >= :monthStart THEN 1 ELSE 0 END) AS INTEGER) AS monthCount,
+  CAST(max(createdAt) AS INTEGER) AS lastAt
+FROM purchase WHERE status = 'OK' AND supplierId IS NOT NULL GROUP BY supplierId;
+
+-- Las compras de un proveedor (la más nueva primero).
+purchasesOfSupplier:
+SELECT * FROM purchase WHERE supplierId = ? AND status = 'OK' ORDER BY createdAt DESC, id DESC LIMIT ?;
+
+-- Compras (maqueta maq-modulos): las del mes por la fecha de la factura, también las anuladas (salen marcadas).
+purchasesByDoc:
+SELECT * FROM purchase WHERE docDate >= ? AND docDate < ? ORDER BY docDate DESC, createdAt DESC, id DESC;
+
+-- Lo que llegó en esas compras (para contar productos y unidades y buscar por producto).
+purchaseItemsByDoc:
+SELECT pi.purchaseId, pi.productId, pi.name, pi.qty, pi.unitCost FROM purchaseItem pi JOIN purchase p ON p.id = pi.purchaseId
+WHERE p.docDate >= ? AND p.docDate < ? ORDER BY pi.id;

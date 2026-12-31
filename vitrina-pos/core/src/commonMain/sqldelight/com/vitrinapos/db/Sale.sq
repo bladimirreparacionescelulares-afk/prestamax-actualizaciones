@@ -223,3 +223,23 @@ SELECT s.id, s.number, s.paymentMethod, s.createdAt, s.userName, i.price, i.deta
 FROM saleItem i JOIN sale s ON s.id = i.saleId
 WHERE i.code = ? AND i.name = ? AND s.status = 'OK'
 ORDER BY s.createdAt, s.id;
+
+-- Ventas (maqueta maq-modulos): cuántas y cuánto por forma de pago en el periodo, con lo que queda por cobrar.
+boardTotals:
+SELECT paymentMethod, status, count(*) AS n, CAST(coalesce(sum(total - giftPaid), 0) AS INTEGER) AS amount,
+  CAST(coalesce(sum(balance), 0) AS INTEGER) AS owed, CAST(sum(CASE WHEN clientId IS NOT NULL THEN 1 ELSE 0 END) AS INTEGER) AS withClient
+FROM sale WHERE createdAt >= ? AND createdAt < ? GROUP BY paymentMethod, status;
+
+-- Ventas: la página de la lista con el filtro de forma de pago ('' = todas, 'VOID' = anuladas) y la búsqueda
+-- (número, cliente, cajero o un producto vendido).
+boardPage:
+SELECT * FROM sale
+WHERE createdAt >= :from AND createdAt < :to
+  AND (:method = ''
+    OR (:method = 'VOID' AND status = 'VOID')
+    OR (status = 'OK' AND :method = 'Crédito' AND (paymentMethod = 'Crédito' OR balance > 0))
+    OR (status = 'OK' AND :method = 'Efectivo' AND paymentMethod IN ('Efectivo', 'Efectivo · ya estaba en la caja'))
+    OR (status = 'OK' AND :method NOT IN ('VOID', 'Crédito', 'Efectivo') AND paymentMethod = :method))
+  AND (:q = '' OR CAST(number AS TEXT) = :q OR clientName LIKE '%' || :q || '%' OR userName LIKE '%' || :q || '%'
+    OR EXISTS (SELECT 1 FROM saleItem WHERE saleItem.saleId = sale.id AND saleItem.name LIKE '%' || :q || '%'))
+ORDER BY createdAt DESC, id DESC LIMIT :lim;

@@ -104,3 +104,13 @@ SELECT * FROM payable WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt,
 
 openAll:
 SELECT * FROM payable WHERE status = 'OPEN';
+
+-- Cuentas por pagar (maqueta maq-modulos): lo pagado en un rango con el área de su cuenta ("Pagado este mes").
+paidBetween:
+SELECT pp.amount, pp.createdAt, p.areaId FROM payablePayment pp JOIN payable p ON p.id = pp.payableId
+WHERE pp.createdAt >= ? AND pp.createdAt < ? AND pp.status = 'OK';
+
+-- Los pagos de una misma cuenta que se repite (la luz de cada mes): mismo proveedor, concepto y tipo.
+seriesPayments:
+SELECT pp.id, pp.payableId, pp.amount, pp.method, pp.note, pp.userName, pp.createdAt FROM payablePayment pp JOIN payable p ON p.id = pp.payableId
+WHERE p.supplierName = ? AND p.concept = ? AND p.kind = ? AND pp.status = 'OK' ORDER BY pp.createdAt DESC, pp.id DESC LIMIT 36;

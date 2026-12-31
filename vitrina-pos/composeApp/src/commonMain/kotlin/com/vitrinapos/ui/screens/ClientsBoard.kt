@@ -372,11 +372,11 @@ private fun ClientSidePanel(r: ClientBoard.Row, sym: String, modifier: Modifier)
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val number = whatsappNumber(c.phone, app.settings.whatsappCountry)
-                SideAction(Icons.Rounded.ShoppingCart, "Vender", main = true, Modifier.weight(1f).testTag("ficha-vender")) { app.cartClient = c; app.selectTab(Screen.Pos) }
-                SideAction(Icons.Rounded.Chat, "WhatsApp", main = false, Modifier.weight(1f), enabled = number != null) {
+                BoardAction(Icons.Rounded.ShoppingCart, "Vender", main = true, Modifier.weight(1f).testTag("ficha-vender")) { app.cartClient = c; app.selectTab(Screen.Pos) }
+                BoardAction(Icons.Rounded.Chat, "WhatsApp", main = false, Modifier.weight(1f), enabled = number != null) {
                     if (number != null && !app.platform.openUrl("https://wa.me/$number")) app.toast("No se pudo abrir WhatsApp")
                 }
-                SideAction(Icons.Rounded.Edit, "Editar", main = false, Modifier.weight(1f)) { app.open(Screen.ClientForm(c.id)) }
+                BoardAction(Icons.Rounded.Edit, "Editar", main = false, Modifier.weight(1f)) { app.open(Screen.ClientForm(c.id)) }
             }
             val owe = r.owe
             if (owe != null) {
@@ -398,11 +398,11 @@ private fun ClientSidePanel(r: ClientBoard.Row, sym: String, modifier: Modifier)
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumBox("Total comprado", Money.whole(r.total, sym), Modifier.weight(1f)); NumBox("Compras", r.buys.toString(), Modifier.weight(1f))
+                BoardNum("Total comprado", Money.whole(r.total, sym), Modifier.weight(1f)); BoardNum("Compras", r.buys.toString(), Modifier.weight(1f))
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumBox("Promedio", Money.whole(r.average, sym), Modifier.weight(1f)); NumBox("Saldo a favor", Money.whole(r.credit, sym), Modifier.weight(1f))
+                BoardNum("Promedio", Money.whole(r.average, sym), Modifier.weight(1f)); BoardNum("Saldo a favor", Money.whole(r.credit, sym), Modifier.weight(1f))
             }
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -422,40 +422,10 @@ private fun ClientSidePanel(r: ClientBoard.Row, sym: String, modifier: Modifier)
                 }
             }
             Spacer(Modifier.height(10.dp))
-            InfoLine(Icons.Rounded.Phone, c.phone.ifBlank { null })
-            InfoLine(Icons.Rounded.Badge, c.docId.takeIf { it.isNotBlank() }?.let { "Cédula o RNC $it" })
-            InfoLine(Icons.Rounded.LocationOn, c.address.ifBlank { null })
+            BoardInfo(Icons.Rounded.Phone, c.phone.ifBlank { null })
+            BoardInfo(Icons.Rounded.Badge, c.docId.takeIf { it.isNotBlank() }?.let { "Cédula o RNC $it" })
+            BoardInfo(Icons.Rounded.LocationOn, c.address.ifBlank { null })
         }
-    }
-}
-
-@Composable
-private fun SideAction(icon: ImageVector, label: String, main: Boolean, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    Surface(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(12.dp), color = if (main) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-        border = if (main) null else BorderStroke(1.dp, AppTheme.extra.line), modifier = modifier.height(64.dp)) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            val fg = if (main) MaterialTheme.colorScheme.onPrimary else if (enabled) MaterialTheme.colorScheme.onSurface else AppTheme.extra.muted
-            Icon(icon, null, Modifier.size(20.dp), tint = if (main) fg else if (enabled) MaterialTheme.colorScheme.primary else AppTheme.extra.muted)
-            Spacer(Modifier.height(3.dp))
-            Text(label, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = fg)
-        }
-    }
-}
-
-@Composable
-private fun NumBox(label: String, value: String, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(12.dp)).background(if (AppTheme.extra.isDark) Color(0xFF262B29) else Color(0xFFF3F5F4)).padding(horizontal = 12.dp, vertical = 10.dp)) {
-        Text(label, fontSize = 12.sp, color = AppTheme.extra.muted, fontWeight = FontWeight.Bold)
-        com.vitrinapos.ui.components.FitText(value, 18.sp, fontWeight = FontWeight.Black, minSize = 13.sp)
-    }
-}
-
-@Composable
-private fun InfoLine(icon: ImageVector, text: String?) {
-    if (text == null) return
-    Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(16.dp), tint = AppTheme.extra.muted); Spacer(Modifier.width(6.dp))
-        Text(text, fontSize = 13.5.sp, color = AppTheme.extra.muted, fontWeight = FontWeight.SemiBold)
     }
 }
 

@@ -121,34 +121,9 @@ fun QuoteRow(q: Quote, onClick: () -> Unit) {
     }
 }
 
+/** Cotizaciones: la pantalla nueva (maqueta aprobada maq-modulos) está en QuotesBoardScreen.kt. */
 @Composable
-fun QuotesScreen() {
-    val app = LocalAppState.current
-    val quotes by app.repo.quotes.collectAsState()
-    var status by rememberSaveable { mutableStateOf<String?>(null) }
-    val list = quotes.filter { status == null || it.status == status }
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            ScreenHeader("Cotizaciones", subtitle = "${quotes.count { it.status != QuoteStatus.SOLD }} pendientes", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
-            TouchLazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { CategoryChip("Todas", status == null) { status = null } }
-                items(QuoteStatus.all) { st -> CategoryChip(QuoteStatus.label(st) + " · " + quotes.count { it.status == st }, status == st) { status = if (status == st) null else st } }
-            }
-            if (quotes.isEmpty()) {
-                EmptyState(Icons.Rounded.Description, "Sin cotizaciones", "Crea una cotización con fotos de tus productos y envíala en PDF.")
-            }
-            TouchLazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(list, key = { it.id }) { q -> QuoteRow(q) { app.open(Screen.QuoteEditor(q.id)) } }
-            }
-        }
-        ExtendedFloatingActionButton(
-            onClick = { app.open(Screen.QuoteEditor()) },
-            containerColor = AppTheme.extra.cta, contentColor = AppTheme.extra.onCta, shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            icon = { Icon(Icons.Rounded.Add, null) }, text = { Text("Cotización", fontWeight = FontWeight.Bold) },
-        )
-    }
-}
+fun QuotesScreen() = QuotesBoardScreen()
 
 /** Genera el PDF A4 de la cotización y devuelve el archivo. */
 suspend fun AppState.quotePdf(quoteId: Long): File? {

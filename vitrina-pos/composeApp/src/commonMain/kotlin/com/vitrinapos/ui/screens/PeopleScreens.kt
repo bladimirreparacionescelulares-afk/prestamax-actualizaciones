@@ -462,62 +462,7 @@ fun StatCard(label: String, value: String, modifier: Modifier = Modifier, accent
 // ================= Proveedores =================
 
 @Composable
-fun SuppliersScreen() {
-    val app = LocalAppState.current
-    val suppliers by app.repo.suppliers.collectAsState()
-    val products by app.repo.products.collectAsState()
-    var query by rememberSaveable { mutableStateOf("") }
-    var selected by remember { mutableStateOf<Long?>(null) }
-    val list = suppliers.filter { s -> query.isBlank() || listOf(s.name, s.contact, s.phone).any { it.contains(query.trim(), true) } }
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Proveedores", subtitle = "${suppliers.size} registrados", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
-            // Envases retornables (74): cascos y botellas con depósito, el camión y el conteo.
-            if (app.extraShown(com.vitrinapos.data.ExtraModule.ENVASES)) TextButton(onClick = { app.open(Screen.Envases) }, modifier = Modifier.testTag("abrir-envases")) { Text("🍺 Envases", fontWeight = FontWeight.Bold) }
-            SquareIconButton(Icons.Rounded.Add, "Nuevo proveedor", primary = true) { app.open(Screen.SupplierForm()) }
-        }
-        SearchBox(query, { query = it }, "Buscar proveedor", Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-        if (suppliers.isEmpty()) {
-            EmptyState(Icons.Rounded.LocalShipping, "Sin proveedores", "Registra a quién le compras para saber qué te surte cada uno.") {
-                Button(onClick = { app.open(Screen.SupplierForm()) }) { Text("Nuevo proveedor") }
-            }
-        }
-        TouchLazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(list, key = { it.id }) { sup ->
-                val count = products.count { it.supplierId == sup.id }
-                if (selected == sup.id) {
-                    AppCard {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(sup.name, 44.dp, square = true)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(sup.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                Text(listOf(sup.contact, sup.phone).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Sin contacto" }, fontSize = 12.sp, color = AppTheme.extra.muted)
-                            }
-                            IconButton(onClick = { app.open(Screen.SupplierForm(sup.id)) }) { Icon(Icons.Rounded.Edit, "Editar") }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            StatCard("Productos", count.toString(), Modifier.weight(1f))
-                            StatCard("Documento", sup.docId.ifBlank { "—" }, Modifier.weight(1f))
-                        }
-                        if (sup.email.isNotBlank() || sup.address.isNotBlank() || sup.notes.isNotBlank()) {
-                            Spacer(Modifier.height(6.dp))
-                            if (sup.email.isNotBlank()) KeyValue("Correo", sup.email)
-                            if (sup.address.isNotBlank()) KeyValue("Dirección", sup.address)
-                            if (sup.notes.isNotBlank()) Text(sup.notes, color = AppTheme.extra.muted)
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedButton(onClick = { app.open(Screen.StockEntry(sup.id)) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                            Icon(Icons.Rounded.MoveToInbox, null); Spacer(Modifier.width(6.dp)); Text("Registrar entrada de mercancía")
-                        }
-                    }
-                } else {
-                    PersonRow(sup.name, listOf(sup.contact, "$count productos").filter { it.isNotBlank() }.joinToString(" · "), square = true) { selected = sup.id }
-                }
-            }
-        }
-    }
-}
+fun SuppliersScreen() = SuppliersBoardScreen()
 
 @Composable
 fun SupplierFormScreen(id: Long?) {

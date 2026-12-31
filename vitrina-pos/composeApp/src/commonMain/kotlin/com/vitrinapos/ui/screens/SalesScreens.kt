@@ -111,72 +111,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Historial =================
 
-private const val PAGE = 200
-
+/** Ventas: la pantalla nueva (maqueta aprobada maq-modulos) está en SalesBoardScreen.kt. */
 @Composable
-fun SalesHistoryScreen(initialRange: Int = 0) {
-    val app = LocalAppState.current
-    val recent by app.repo.recentSales.collectAsState()
-    var range by rememberSaveable { mutableIntStateOf(initialRange) }
-    val ranges = listOf("Hoy", "7 días", "30 días", "Todo")
-    val today = Time.startOfDay()
-    val from = when (range) { 0 -> today; 1 -> Time.addDays(today, -6); 2 -> Time.addDays(today, -29); else -> 0L }
-    // De a poco (2.7e): las primeras 200 y más al llegar al final; los totales los calcula la base.
-    var limit by rememberSaveable(range) { mutableIntStateOf(PAGE) }
-    val scope = com.vitrinapos.ui.components.rememberSafeScope()
-    var fetching by remember { mutableStateOf(false) }
-    var noMore by remember(range) { mutableStateOf(false) }
-    var cloudBefore by remember(range) { mutableStateOf<Long?>(null) }
-    val sales by produceState(emptyList<Sale>(), range, recent, limit) { value = app.repo.salesPage(from, limit) }
-    val summary by produceState(0L to 0L, range, recent) { value = app.repo.salesSummary(from) }
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Ventas", subtitle = "${summary.first} ventas · ${Money.format(summary.second, app.settings.currencySymbol)}",
-            onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
-            // Cambiar por otro producto (84): los vales de cambio (lo que está a favor de los clientes).
-            TextButton(onClick = { app.open(Screen.ChangeVouchers) }) { Text("Vales de cambio") }
-        }
-        TouchLazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(ranges.size) { i -> CategoryChip(ranges[i], range == i) { range = i } }
-        }
-        if (sales.isEmpty()) EmptyState(Icons.AutoMirrored.Rounded.ReceiptLong, "Sin ventas en este periodo", "Las ventas que cobres aparecerán aquí.")
-        TouchLazyColumn(contentPadding = PaddingValues(16.dp)) {
-            var lastDay = ""
-            sales.forEach { sale ->
-                val day = Time.relativeDay(sale.createdAt)
-                if (day != lastDay) {
-                    lastDay = day
-                    item(key = "d$day${sale.id}") { Text(day, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)) }
-                }
-                item(key = sale.id) {
-                    SaleRow(sale) { app.open(Screen.SaleDetail(sale.id)) }
-                    Divider()
-                }
-            }
-            if (sales.size >= limit) item(key = "más") {
-                LaunchedEffect(limit) { limit += PAGE }
-                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
-            } else if (range == 3 && app.repo.keepsRecentOnly) item(key = "nube") {
-                // 2.7f: este equipo guarda 90 días; lo anterior se trae de la nube (o del principal) por partes.
-                Column(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Este equipo guarda las ventas de los últimos ${com.vitrinapos.data.History.DAYS} días.", fontSize = 13.sp, color = AppTheme.extra.muted)
-                    if (noMore) Text("No hay ventas anteriores.", fontSize = 13.sp, color = AppTheme.extra.muted)
-                    else OutlinedButton(onClick = {
-                        scope.launch {
-                            fetching = true
-                            runCatching { app.repo.fetchOlderSales(cloudBefore ?: com.vitrinapos.data.History.cutoff()) }
-                                .onSuccess { (n, oldest) -> if (n == 0) noMore = true else { cloudBefore = oldest; limit = sales.size + n } }
-                                .onFailure { app.toast(it.message ?: "No se pudieron traer las ventas") }
-                            fetching = false
-                        }
-                    }, enabled = !fetching) {
-                        if (fetching) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
-                        Text(if (fetching) "Trayendo ventas…" else "Ver ventas anteriores")
-                    }
-                }
-            }
-        }
-    }
-}
+fun SalesHistoryScreen(initialRange: Int = 0) = SalesBoardScreen(initialRange)
 
 /** Genera la factura A4 de la venta (con su e-CF, si tiene) y devuelve el archivo. */
 suspend fun com.vitrinapos.AppState.salePdf(saleId: Long): java.io.File? {
