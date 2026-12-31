@@ -44,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -127,6 +128,9 @@ fun TallerScreen() {
     var tech by rememberSaveable { mutableStateOf<String?>(null) }
     var deliveredDays by rememberSaveable { mutableStateOf(RepairBoard.DELIVERED_DAYS) }
     var board by rememberSaveable { mutableStateOf(runCatching { app.repo.metaGet(VIEW_KEY) }.getOrNull() == "tablero") }
+    // Desde Inicio (En proceso, Atrasados, Listos): se abre con ese filtro, en lista.
+    val fromHome = TallerNav.chip
+    LaunchedEffect(fromHome) { if (fromHome != null) { chipId = fromHome; query = ""; board = false; TallerNav.chip = null } }
     var whatsappFor by remember { mutableStateOf<Pair<RepairOrder, String?>?>(null) }
     var viewerFor by remember { mutableStateOf<Pair<RepairOrder, Int>?>(null) }
     var readyPromptFor by remember { mutableStateOf<Long?>(null) }

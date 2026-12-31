@@ -145,6 +145,10 @@ SELECT * FROM sale WHERE createdAt >= ? ORDER BY createdAt DESC, id DESC LIMIT ?
 summarySince:
 SELECT count(*) AS n, CAST(coalesce(sum(total - giftPaid), 0) AS INTEGER) AS amount FROM sale WHERE status = 'OK' AND createdAt >= ?;
 
+-- Lo mismo entre dos fechas (Inicio: este mes y el mes pasado a la fecha).
+summaryBetween:
+SELECT count(*) AS n, CAST(coalesce(sum(total - giftPaid), 0) AS INTEGER) AS amount FROM sale WHERE status = 'OK' AND createdAt >= ? AND createdAt < ?;
+
 -- Más vendidos del periodo (y de una sucursal, si se elige): lo suma la base.
 topProducts:
 SELECT max(saleItem.name) AS name, CAST(sum(saleItem.qty) AS REAL) AS qty, CAST(sum(round(saleItem.qty * saleItem.price)) AS INTEGER) AS amount

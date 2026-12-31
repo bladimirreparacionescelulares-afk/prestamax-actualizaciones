@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -95,12 +96,31 @@ fun HomeScreen() {
     val yStats = statsOf(both.second)
     val low = products.filter { it.trackStock == 1L && it.stock <= it.minStock }.sortedBy { it.stock }
 
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Accesos según los permisos del usuario.
+    val spaHome = app.sees(com.vitrinapos.data.Feature.SPA, s) && s.businessType == com.vitrinapos.data.BusinessType.SPA.name
+    val quick = if (spaHome) listOf(
+        Triple(Icons.Rounded.CalendarMonth, "Nueva cita", Screen.AppointmentForm(day = today)),
+        Triple(Icons.Rounded.Spa, "Paquetes", Screen.Spa),
+        Triple(Icons.Rounded.People, "Clientes", Screen.Clients),
+        Triple(Icons.Rounded.PointOfSale, "Caja", Screen.Cash),
+    ).filter { app.allows(it.third) } else listOf(
+        Triple(Icons.Rounded.AddBox, "Nuevo producto", Screen.ProductForm()),
+        Triple(Icons.Rounded.Description, "Cotización", Screen.QuoteEditor()),
+        Triple(Icons.Rounded.Build, "Recibir equipo", Screen.RepairReceive()),
+        Triple(Icons.Rounded.BarChart, "Reportes", Screen.Reports),
+        Triple(Icons.Rounded.PointOfSale, "Caja", Screen.Cash),
+    ).filter { app.allows(it.third) }.take(4)
+    // En la computadora ancha, Vender y los accesos van en la cabecera (sin Reportes ni Caja: tienen su tarjeta).
+    val headerButtons = maxWidth >= 1100.dp
+    val headerItems = quick.filter { it.third != Screen.Reports && it.third != Screen.Cash }.take(3)
     Column(Modifier.fillMaxSize()) {
         val me = app.user
         val hello = Time.greeting() + (me?.let { ", ${it.name.substringBefore(' ')}" } ?: "")
         val onNet = { app.open(if (app.can(com.vitrinapos.data.Permission.NETWORK)) Screen.Network else Screen.More) }
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-            if (maxWidth >= 600.dp) ScreenHeader(s.businessName, subtitle = hello) {
+            if (maxWidth >= 600.dp) ScreenHeader(s.businessName, subtitle = if (headerButtons) "$hello · ${Time.dayInWords(Time.now())}" else hello) {
+                if (headerButtons) { HeaderActions(headerItems, app.allows(Screen.Pos)); Spacer(Modifier.width(8.dp)) }
                 BranchPill()
                 Spacer(Modifier.width(6.dp))
                 NetworkPill(onClick = onNet)
@@ -120,7 +140,7 @@ fun HomeScreen() {
         }
         Column(
             Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SuspendedHomeCard()
             OfflineBanner()
@@ -139,165 +159,84 @@ fun HomeScreen() {
             OverduePayablesCard()
             TodayAppointmentsCard()
             IncomingTransfersBanner()
-            // Resumen del día (solo para quien puede ver ventas o reportes)
-            val darkCard = AppTheme.extra.isDark
-            // Áreas del negocio: lo de hoy por área (todo el negocio, colmado, ferretería…) con su tabla.
-            if (app.areasOn(s) && (app.can(com.vitrinapos.data.Permission.SALES_HISTORY) || app.can(com.vitrinapos.data.Permission.REPORTS)))
-                AreasTodayPanel(today, Time.addDays(today, 1), reload = recent)
-            else if (app.can(com.vitrinapos.data.Permission.SALES_HISTORY) || app.can(com.vitrinapos.data.Permission.REPORTS)) Box(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-                    .then(
-                        if (darkCard) Modifier.background(Brush.verticalGradient(listOf(Color(0xFF2A2F2D), Color(0xFF202423))))
-                            .border(1.dp, Color(0xFF3A403E), RoundedCornerShape(22.dp))
-                        else Modifier.background(Brush.linearGradient(listOf(Color(0xFF0E7C66), Color(0xFF0A5E4E)))),
-                    )
-                    .clickable(enabled = app.can(com.vitrinapos.data.Permission.REPORTS)) { app.open(Screen.Reports) }
-                    .padding(18.dp),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (darkCard) { Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.primary)); Spacer(Modifier.width(8.dp)) }
-                        Text("Ventas de hoy", color = if (darkCard) AppTheme.extra.muted else Color.White.copy(alpha = 0.85f), modifier = Modifier.weight(1f))
-                        if (yStats.total > 0) {
-                            val pct = ((todayStats.total - yStats.total) * 100.0 / yStats.total).roundToInt()
-                            Text(
-                                (if (pct >= 0) "+" else "") + "$pct % vs ayer",
-                                color = if (darkCard) Color(0xFF7FE0C4) else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (darkCard) Color(0xFF1F3A32) else Color.White.copy(alpha = 0.18f)).padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                        }
-                    }
-                    Text(Money.format(todayStats.total, s.currencySymbol), color = if (darkCard) AppTheme.extra.ink else Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        HeroStat("Ventas", todayStats.count.toString(), Modifier.weight(1f))
-                        if (app.can(com.vitrinapos.data.Permission.REPORTS)) HeroStat("Ganancia", Money.format(todayStats.profit, s.currencySymbol), Modifier.weight(1f))
-                        else HeroStat("Ticket promedio", Money.format(if (todayStats.count == 0) 0 else todayStats.total / todayStats.count, s.currencySymbol), Modifier.weight(1f))
-                    }
-                }
-            }
-
-            // Sin usuarios, cualquiera que tome el equipo lo puede todo.
-            val users by app.repo.users.collectAsState()
-            if (com.vitrinapos.data.Hr.loginUsers(users).isEmpty()) {
-                AppCard(onClick = { app.open(Screen.Users) }, color = AppTheme.extra.warnSoft) {
-                    Text("Protege tu negocio", fontWeight = FontWeight.Bold, color = AppTheme.extra.warn)
-                    Text("Sin usuarios, cualquiera que tome este equipo puede anular ventas o cambiar precios. Crea el administrador con su PIN.", fontSize = 13.sp)
-                }
-            }
-
-            // Accesos rápidos
-            // Accesos según los permisos del usuario.
-            val spaHome = app.sees(com.vitrinapos.data.Feature.SPA, s) && s.businessType == com.vitrinapos.data.BusinessType.SPA.name
-            val quick = if (spaHome) listOf(
-                Triple(Icons.Rounded.CalendarMonth, "Nueva cita", Screen.AppointmentForm(day = today)),
-                Triple(Icons.Rounded.Spa, "Paquetes", Screen.Spa),
-                Triple(Icons.Rounded.People, "Clientes", Screen.Clients),
-                Triple(Icons.Rounded.PointOfSale, "Caja", Screen.Cash),
-            ).filter { app.allows(it.third) } else listOf(
-                Triple(Icons.Rounded.AddBox, "Nuevo producto", Screen.ProductForm()),
-                Triple(Icons.Rounded.Description, "Cotización", Screen.QuoteEditor()),
-                Triple(Icons.Rounded.Build, "Recibir equipo", Screen.RepairReceive()),
-                Triple(Icons.Rounded.BarChart, "Reportes", Screen.Reports),
-                Triple(Icons.Rounded.PointOfSale, "Caja", Screen.Cash),
-            ).filter { app.allows(it.third) }.take(4)
-            if (quick.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                quick.forEach { (icon, label, screen) -> QuickAction(icon, label, Modifier.weight(1f)) { app.open(screen) } }
-                repeat(4 - quick.size) { Spacer(Modifier.weight(1f)) }
-            }
-
-            // Caja
-            if (app.can(com.vitrinapos.data.Permission.CASH)) AppCard(onClick = { app.open(Screen.Cash) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    com.vitrinapos.ui.theme.AppIcon(Icons.Rounded.PointOfSale, null, 24.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(if (cash != null) "Caja abierta" else "Caja cerrada", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            cash?.let { "Desde ${Time.relativeDay(it.openedAt).lowercase()} a las ${Time.time(it.openedAt)} · inicial ${Money.format(it.openingAmount, s.currencySymbol)}" }
-                                ?: "Ábrela al empezar el día para cuadrar el efectivo",
-                            style = MaterialTheme.typography.bodySmall, color = AppTheme.extra.muted,
-                        )
-                    }
-                    Pill(if (cash != null) "Abierta" else "Abrir", if (cash != null) AppTheme.extra.ok else AppTheme.extra.cta,
-                        if (cash != null) AppTheme.extra.okSoft else AppTheme.extra.cta.copy(alpha = 0.12f))
-                }
-            }
-
-            // Taller
-            val repairs by app.repo.repairs.collectAsState()
-            val pendingRepairs = repairs.filter { com.vitrinapos.data.RepairStatus.isPending(it.status) }
-            val readyRepairs = repairs.filter { com.vitrinapos.data.RepairStatus.isReady(it.status) }
-            if ((pendingRepairs.isNotEmpty() || readyRepairs.isNotEmpty()) && app.allows(Screen.Taller)) {
-                val lateRepairs = pendingRepairs.count { it.daysLate() > 0 }
-                AppCard(onClick = { app.selectTab(Screen.Taller) }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        com.vitrinapos.ui.theme.AppIcon(Icons.Rounded.Build, null, 24.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Taller", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "${pendingRepairs.size} en proceso" + (if (lateRepairs > 0) " · $lateRepairs ${if (lateRepairs == 1) "atrasado" else "atrasados"}" else ""),
-                                style = MaterialTheme.typography.bodySmall, color = if (lateRepairs > 0) AppTheme.extra.danger else AppTheme.extra.muted,
-                            )
-                        }
-                        if (readyRepairs.isNotEmpty()) Pill(if (readyRepairs.size == 1) "1 listo" else "${readyRepairs.size} listos", AppTheme.extra.ok, AppTheme.extra.okSoft)
-                    }
-                }
-            }
-
-            if (products.isEmpty()) {
-                AppCard {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        com.vitrinapos.ui.theme.AppIcon(Icons.Rounded.Inventory2, null, 36.dp)
-                        Text("Agrega tu primer producto", style = MaterialTheme.typography.titleMedium)
-                        Text("Tómale una foto, ponle nombre y precio. En segundos ya lo puedes vender.", color = AppTheme.extra.muted, textAlign = TextAlign.Center)
-                        Button(onClick = { app.open(Screen.ProductForm()) }, shape = RoundedCornerShape(14.dp)) { Text("Nuevo producto") }
-                        // Catálogo listo: la lista de su tipo de negocio (y la de sus módulos) ya elegida.
-                        if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT) && app.planHas(com.vitrinapos.data.PlanModules.SCAN)) {
-                            val k = com.vitrinapos.data.ProductTemplates.forBusiness(app.settings.businessType)
-                            androidx.compose.material3.OutlinedButton(onClick = { app.open(Screen.LoadTemplate()) }, shape = RoundedCornerShape(14.dp)) {
-                                Text(if (k != null) "Catálogo listo · ${k.title}" else "Catálogo listo para tu negocio", textAlign = TextAlign.Center)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (low.isNotEmpty()) {
-                SectionTitle("Stock bajo · ${low.size}", action = "Ver todo") { app.catalogPreset = "low"; app.selectTab(Screen.Catalog) }
-                AppCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-                    low.take(4).forEachIndexed { i, p ->
-                        if (i > 0) Divider()
-                        Row(
-                            Modifier.fillMaxWidth().clickable { app.open(Screen.ProductForm(p.id)) }.padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ProductImage(p.imagePath, p.name, Modifier.size(44.dp), textSize = 14)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(p.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text(p.code.ifBlank { "Sin código" }, style = MaterialTheme.typography.bodySmall, color = AppTheme.extra.muted)
-                            }
-                            StockPill(p)
-                        }
-                    }
-                }
-            }
-
+            // El Inicio rediseñado (maqueta maq-inicio): tarjetas, gráfico en vivo, pagos y caja, taller, más vendido,
+            // por reponer, últimas ventas y "Para hoy". Lo que no aplica no sale.
+            val seeMoney = app.can(com.vitrinapos.data.Permission.SALES_HISTORY) || app.can(com.vitrinapos.data.Permission.REPORTS)
             val seeSales = app.can(com.vitrinapos.data.Permission.SALES_HISTORY)
-            if (seeSales) SectionTitle("Últimas ventas", action = "Historial") { app.open(Screen.SalesHistory) }
-            if (!seeSales) {
-            } else if (recent.isEmpty()) {
-                Text("Todavía no hay ventas. Toca Vender para hacer la primera.", color = AppTheme.extra.muted, style = MaterialTheme.typography.bodyMedium)
-            } else {
-                AppCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
-                    recent.take(5).forEachIndexed { i, sale ->
-                        if (i > 0) Divider()
-                        SaleRow(sale) { app.open(Screen.SaleDetail(sale.id)) }
+            val canCash = app.can(com.vitrinapos.data.Permission.CASH)
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val wide = maxWidth >= 840.dp
+                val mid = maxWidth >= 600.dp
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Áreas del negocio: lo de hoy por área (todo el negocio, colmado, ferretería…) con su tabla.
+                    if (app.areasOn(s) && seeMoney) AreasTodayPanel(today, Time.addDays(today, 1), reload = recent)
+                    else if (seeMoney) HomeKpis(both.first, both.first + both.second, wide, mid, recent)
+
+                    // Sin usuarios, cualquiera que tome el equipo lo puede todo.
+                    val users by app.repo.users.collectAsState()
+                    if (com.vitrinapos.data.Hr.loginUsers(users).isEmpty()) {
+                        AppCard(onClick = { app.open(Screen.Users) }, color = AppTheme.extra.warnSoft) {
+                            Text("Protege tu negocio", fontWeight = FontWeight.Bold, color = AppTheme.extra.warn)
+                            Text("Sin usuarios, cualquiera que tome este equipo puede anular ventas o cambiar precios. Crea el administrador con su PIN.", fontSize = 13.sp)
+                        }
+                    }
+
+                    // Accesos rápidos: en la computadora van arriba, junto a Vender; aquí, en cuadritos.
+                    if (!headerButtons && quick.isNotEmpty()) QuickTiles(quick)
+
+                    // Cómo va el día + cómo te pagaron y la caja.
+                    if (seeMoney && wide) Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SalesChartCard(Modifier.weight(2f).fillMaxHeight(), recent)
+                        PaymentsCard(Modifier.weight(1f).fillMaxHeight(), both.first, true, recent)
+                    } else {
+                        if (seeMoney) SalesChartCard(Modifier.fillMaxWidth(), recent)
+                        if (seeMoney || canCash) PaymentsCard(Modifier.fillMaxWidth(), both.first, seeMoney, recent)
+                    }
+
+                    if (products.isEmpty()) {
+                        AppCard {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                com.vitrinapos.ui.theme.AppIcon(Icons.Rounded.Inventory2, null, 36.dp)
+                                Text("Agrega tu primer producto", style = MaterialTheme.typography.titleMedium)
+                                Text("Tómale una foto, ponle nombre y precio. En segundos ya lo puedes vender.", color = AppTheme.extra.muted, textAlign = TextAlign.Center)
+                                Button(onClick = { app.open(Screen.ProductForm()) }, shape = RoundedCornerShape(14.dp)) { Text("Nuevo producto") }
+                                // Catálogo listo: la lista de su tipo de negocio (y la de sus módulos) ya elegida.
+                                if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT) && app.planHas(com.vitrinapos.data.PlanModules.SCAN)) {
+                                    val k = com.vitrinapos.data.ProductTemplates.forBusiness(app.settings.businessType)
+                                    androidx.compose.material3.OutlinedButton(onClick = { app.open(Screen.LoadTemplate()) }, shape = RoundedCornerShape(14.dp)) {
+                                        Text(if (k != null) "Catálogo listo · ${k.title}" else "Catálogo listo para tu negocio", textAlign = TextAlign.Center)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Taller · Lo más vendido hoy · Por reponer (de tres en fila en la computadora). Sin taller, "Para hoy"
+                    // toma su lugar.
+                    val todayItems = rememberTodayItems()
+                    val row3 = ArrayList<@Composable (Modifier) -> Unit>()
+                    if (app.allows(Screen.Taller)) row3 += { m -> TallerHomeCard(m) }
+                    if (seeMoney) row3 += { m -> TopSoldCard(m, recent) }
+                    if (low.isNotEmpty()) row3 += { m -> RestockCard(low, m, recent) }
+                    val todayUp = wide && row3.size < 3 && todayItems.isNotEmpty()
+                    if (todayUp) row3 += { m -> TodayCard(todayItems, m) }
+                    if (wide && row3.size > 1) Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row3.forEach { it(Modifier.weight(1f).fillMaxHeight()) }
+                    } else row3.forEach { it(Modifier.fillMaxWidth()) }
+
+                    // Últimas ventas · Para hoy.
+                    val showToday = !todayUp && todayItems.isNotEmpty()
+                    if (wide && seeSales && showToday) Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        RecentSalesCard(recent, true, Modifier.weight(2f).fillMaxHeight())
+                        TodayCard(todayItems, Modifier.weight(1f).fillMaxHeight())
+                    } else {
+                        if (seeSales) RecentSalesCard(recent, mid, Modifier.fillMaxWidth())
+                        if (showToday) TodayCard(todayItems, Modifier.fillMaxWidth())
                     }
                 }
             }
         }
+    }
     }
 }
 

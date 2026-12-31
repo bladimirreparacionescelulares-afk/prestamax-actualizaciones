@@ -8845,6 +8845,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Cantidad de ventas válidas y total vendido desde una fecha. */
     suspend fun salesSummary(from: Long): Pair<Long, Long> = withContext(io) { db.saleQueries.summarySince(from).executeAsOne().let { it.n to it.amount } }
 
+    /** Cantidad de ventas válidas y total vendido entre dos fechas. */
+    suspend fun salesSummary(from: Long, to: Long): Pair<Long, Long> = withContext(io) { db.saleQueries.summaryBetween(from, to).executeAsOne().let { it.n to it.amount } }
+
     /** Más vendidos: nombre, cantidad y monto, sumados por la base. */
     suspend fun topProducts(from: Long, to: Long, branch: Long?, limit: Int = 10, area: Long? = null): List<Triple<String, Double, Long>> = withContext(io) {
         if (area != null) {
