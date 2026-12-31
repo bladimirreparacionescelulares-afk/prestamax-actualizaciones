@@ -62,7 +62,7 @@ class SitioRegistroTest {
     }
 
     private val ok = WebSignup(name = "María Peña", business = "Colmado La Esquina", type = "COLMADO", whatsapp = "809-555-0123", email = "Maria@Correo.com",
-        password = "clave12345", pin = "1234", accept = true, ms = 20_000)
+        password = "mostrador12345", pin = "1234", accept = true, ms = 20_000)
 
     @Test
     fun creaLaCuentaConSuWhatsApp() = testApplication {
@@ -77,7 +77,7 @@ class SitioRegistroTest {
         assertEquals("COLMADO", biz.type)
         assertEquals("809-555-0123" to "web", server.control.businessContacts()[biz.id])
         // El dueño entra con esa cuenta desde la app (mismo correo y contraseña).
-        assertEquals(1, server.businessChoices(server.checkOwner("maria@correo.com", "clave12345")).size)
+        assertEquals(1, server.businessChoices(server.checkOwner("maria@correo.com", "mostrador12345")).size)
         // Correos: bienvenida a la persona y aviso al dueño de Vitrina (salen aparte).
         repeat(50) { if (mail.sent.size < 2) delay(100) }
         val welcome = mail.sent.first { it.first == "maria@correo.com" }

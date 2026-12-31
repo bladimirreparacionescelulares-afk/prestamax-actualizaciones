@@ -32,7 +32,8 @@ import kotlinx.serialization.Serializable
 /*
  * "Mi cuenta" en la página de Vitrina (maqueta aprobada): el dueño entra con el mismo correo y contraseña de la app para
  * manejar su cuenta: plan y pagos, recibos, equipos, usuarios, sus negocios, exportar sus datos, los datos para sus
- * recibos y su contraseña. No es para vender ni para ver ventas. Las páginas están en resources/cuenta/.
+ * recibos y su contraseña. No es para vender ni para ver el detalle de las ventas (solo totales: lo vendido en 30 días
+ * de cada negocio y la última venta de cada usuario). Las páginas están en resources/cuenta/.
  *
  * La sesión es una cookie HttpOnly, SameSite=Strict (y Secure fuera de esta máquina) con una ficha firmada con el mismo
  * secreto de siempre pero de otro tipo ("cuenta"): no sirve como ficha de equipo ni de dueño en /v1. Vence a los 30
@@ -65,19 +66,41 @@ internal data class CuentaCtx(val id: Long, val email: String, val name: String,
 @Serializable data class CuentaEntrar(val email: String = "", val password: String = "")
 @Serializable data class CuentaNegocio(val id: Long, val name: String, val type: String, val initials: String, val logo: Boolean, val plan: String, val state: String)
 @Serializable data class CuentaYo(val name: String, val email: String, val businesses: List<CuentaNegocio>, val support: String = "", val latest: String = "")
-@Serializable data class CuentaEquipo(val id: String, val name: String, val platform: String, val version: String, val lastUse: Long?, val created: Long, val personal: Boolean)
-@Serializable data class CuentaUsuario(val id: Long, val name: String, val role: String, val entersApp: Boolean, val email: String, val owner: Boolean, val canRemove: Boolean, val why: String = "")
+/** Un equipo con acceso. [user]: de quién es el celular personal de un empleado; [outdated]: tiene una versión más vieja que la publicada. */
+@Serializable data class CuentaEquipo(
+    val id: String, val name: String, val platform: String, val version: String, val lastUse: Long?, val created: Long, val personal: Boolean,
+    val user: String = "", val outdated: Boolean = false,
+)
+/**
+ * Un usuario del negocio. En Usuarios y accesos (lista completa) además: si sigue activo, cómo entra ([access]: dueño,
+ * correo, invitado, pin, sin-app o sin-acceso), su puesto y teléfono (los mismos que el dueño ve en la app), desde cuándo
+ * está, su última venta y cuántas lleva este mes, y desde cuándo no tiene acceso (de la actividad, si se sabe).
+ */
+@Serializable data class CuentaUsuario(
+    val id: Long, val name: String, val role: String, val entersApp: Boolean, val email: String, val owner: Boolean, val canRemove: Boolean, val why: String = "",
+    val active: Boolean = true, val access: String = "", val jobTitle: String = "", val phone: String = "", val since: Long = 0,
+    val lastSale: Long? = null, val salesMonth: Int = 0, val offSince: Long? = null,
+)
 @Serializable data class CuentaResumen(
     val business: CuentaNegocio, val planName: String, val state: String, val until: Long?, val trial: Boolean, val monthly: Long,
     val maxDevices: Int, val devices: List<CuentaEquipo>, val maxUsers: Int, val users: List<CuentaUsuario>,
     val lastPayment: com.vitrinapos.net.PaymentInfo? = null, val pending: Int = 0, val latest: String = "", val suspendedReason: String = "",
+    /** Primeros pasos: ya puso los datos para sus facturas. Y el nombre del plan del último pago (para su recibo de ejemplo). */
+    val billingDone: Boolean = false, val lastPaymentPlan: String = "",
 )
 @Serializable data class CuentaPlan(
     val id: String, val name: String, val description: String, val monthly: Long, val yearly: Long, val maxDevices: Int, val maxUsers: Int,
     val maxBranches: Int, val modules: List<String>, val mine: Boolean, val recommended: Boolean,
 )
 @Serializable data class CuentaPlanes(val current: String, val currentName: String, val until: Long?, val plans: List<CuentaPlan>)
-@Serializable data class CuentaPagos(val payments: List<com.vitrinapos.net.PaymentInfo>)
+/** Los pagos del plan, con el nombre de cada plan y hasta cuándo está pagado (sin la gracia). */
+@Serializable data class CuentaPagos(val payments: List<com.vitrinapos.net.PaymentInfo>, val planNames: Map<String, String> = emptyMap(), val paidUntil: Long? = null)
+/** Exportar mis datos: cuántos registros lleva cada hoja del Excel. */
+@Serializable data class CuentaConteos(val products: Long = 0, val clients: Long = 0, val sales: Long = 0)
+/** La tarjeta de cada negocio en Mis negocios: tipo, hasta cuándo, equipos, usuarios que entran, ventas de 30 días y último uso. */
+@Serializable data class CuentaNegocioDatos(
+    val id: Long, val typeName: String, val until: Long?, val devices: Int, val maxDevices: Int, val users: Int, val sales30: Long, val lastUse: Long?,
+)
 @Serializable data class CuentaFacturas(val name: String = "", val rnc: String = "", val note: String = "")
 @Serializable data class CuentaQuitarEquipo(val id: String = "")
 @Serializable data class CuentaQuitarUsuario(val id: Long = 0)
@@ -328,7 +351,7 @@ fun Route.cuentaRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
             s.planChanges.cancelScheduled(b.id)
             call.respond(s.planChanges.view(b.id))
         }
-        get("/negocio/{negocio}/pagos") { val me = call.me(); call.respond(CuentaPagos(s.control.paymentsOf(call.biz(me).id, 200))) }
+        get("/negocio/{negocio}/pagos") { val me = call.me(); call.respond(datos.payments(call.biz(me))) }
 
         // ---------- Equipos ----------
         get("/negocio/{negocio}/equipos") { val me = call.me(); call.respond(datos.devices(call.biz(me).id)) }
@@ -347,13 +370,17 @@ fun Route.cuentaRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
         }
 
         // ---------- Usuarios y accesos ----------
-        get("/negocio/{negocio}/usuarios") { val me = call.me(); call.respond(datos.users(call.biz(me).id)) }
+        get("/negocio/{negocio}/usuarios") { val me = call.me(); call.respond(datos.users(call.biz(me).id, full = true)) }
         post("/negocio/{negocio}/usuarios/quitar") {
             val me = call.me()
             val b = call.biz(me)
             datos.removeUser(b.id, call.receive<CuentaQuitarUsuario>().id)
-            call.respond(datos.users(b.id))
+            call.respond(datos.users(b.id, full = true))
         }
+
+        // ---------- Mis negocios y Exportar (solo los negocios de esta cuenta) ----------
+        get("/negocios") { val me = call.me(); call.respond(s.control.businessesOf(me.id).map { datos.businessCard(it) }) }
+        get("/negocio/{negocio}/conteos") { val me = call.me(); call.respond(datos.counts(call.biz(me).id)) }
 
         // ---------- Datos para mis facturas ----------
         get("/negocio/{negocio}/facturacion") { val me = call.me(); call.respond(datos.billingData(call.biz(me).id)) }

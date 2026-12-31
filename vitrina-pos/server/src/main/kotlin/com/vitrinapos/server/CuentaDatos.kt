@@ -35,12 +35,22 @@ internal class CuentaDatos(private val s: VitrinaServer) {
     /** "Cerrar Mi cuenta en todos los navegadores". */
     fun closeAll(accountId: Long) = control.txOwn { c -> c.u("UPDATE cuenta SET web_sesion = web_sesion + 1 WHERE id = ?", accountId) }
 
-    /** Los equipos con acceso (con la versión de la app y la última vez que se usaron). */
-    fun devices(businessId: Long): List<CuentaEquipo> = control.txOwn { c ->
-        c.q("SELECT id, nombre, plataforma, version, ultimo_uso, creado, miembro_usuario FROM equipo WHERE negocio_id = ? AND NOT revocado ORDER BY creado", businessId) {
-            it.getLong(7)
-            val member = !it.wasNull()
-            CuentaEquipo(it.getString(1), it.getString(2), it.getString(3).orEmpty(), it.getString(4).orEmpty(), it.getTimestamp(5)?.time, it.getTimestamp(6).time, member)
+    /**
+     * Los equipos con acceso (con la versión de la app y la última vez que se usaron). Si la versión es más vieja que la
+     * publicada, [CuentaEquipo.outdated]; el celular personal de un empleado lleva su nombre.
+     */
+    fun devices(businessId: Long): List<CuentaEquipo> {
+        val rows = control.txOwn { c ->
+            c.q("SELECT id, nombre, plataforma, version, ultimo_uso, creado, miembro_usuario FROM equipo WHERE negocio_id = ? AND NOT revocado ORDER BY creado", businessId) {
+                val user = it.getLong(7).takeIf { _ -> !it.wasNull() }
+                CuentaEquipo(it.getString(1), it.getString(2), it.getString(3).orEmpty(), it.getString(4).orEmpty(), it.getTimestamp(5)?.time, it.getTimestamp(6).time, user != null) to user
+            }
+        }
+        val latest = s.latestKnown().orEmpty()
+        val names = if (rows.any { it.second != null } && s.tenants.exists(businessId))
+            runCatching { s.tenants.repo(businessId).db.appUserQueries.selectAll().executeAsList().associate { it.id to it.name } }.getOrDefault(emptyMap()) else emptyMap()
+        return rows.map { (d, user) ->
+            d.copy(user = user?.let { names[it] }.orEmpty(), outdated = latest.isNotBlank() && d.version.isNotBlank() && com.vitrinapos.data.Updater.isNewer(latest, d.version))
         }
     }
 
@@ -90,9 +100,52 @@ internal class CuentaDatos(private val s: VitrinaServer) {
         val sub = control.subscription(b.id)
         val pays = control.paymentsOf(b.id, 24)
         val trial = sub != null && (sub.trialUntil ?: 0) > (sub.paidUntil ?: 0)
+        val last = pays.firstOrNull { it.state == "aprobado" }
         return CuentaResumen(negocio(b), e.planName, e.state, e.until, trial, runCatching { s.billing.amount(b.id, 1) }.getOrDefault(0),
-            e.maxDevices, devices(b.id), e.maxUsers, users(b.id), pays.firstOrNull { it.state == "aprobado" }, pays.count { it.state == "pendiente" },
-            s.latestKnown().orEmpty(), e.suspendedReason)
+            e.maxDevices, devices(b.id), e.maxUsers, users(b.id), last, pays.count { it.state == "pendiente" },
+            s.latestKnown().orEmpty(), e.suspendedReason, billingData(b.id).name.isNotBlank(), last?.let { control.plan(it.plan)?.name ?: it.plan }.orEmpty())
+    }
+
+    /** Pagos y recibos: los pagos del plan con el nombre de cada plan y hasta cuándo está pagado (sin la gracia). */
+    fun payments(b: Business): CuentaPagos {
+        val list = control.paymentsOf(b.id, 200)
+        val names = list.map { it.plan }.distinct().associateWith { id -> control.plan(id)?.name ?: id }
+        return CuentaPagos(list, names, control.subscription(b.id)?.paidUntil)
+    }
+
+    // ---------- Números de la base del negocio (Mis negocios, Usuarios y Exportar) ----------
+
+    /** Una consulta de solo lectura en la base del negocio; [row] lee cada fila. Sin base todavía: lista vacía. */
+    private fun <T> read(businessId: Long, sql: String, args: List<Any>, row: (SqlCursor) -> T): List<T> {
+        if (!s.tenants.exists(businessId)) return emptyList()
+        return s.tenants.use(businessId) { repo ->
+            repo.driver.executeQuery(null, sql, { c ->
+                val out = ArrayList<T>()
+                while (c.next().value) out += row(c)
+                QueryResult.Value(out)
+            }, args.size) {
+                args.forEachIndexed { i, a -> when (a) { is Long -> bindLong(i, a); is Int -> bindLong(i, a.toLong()); else -> bindString(i, a.toString()) } }
+            }.value
+        }
+    }
+
+    private fun number(businessId: Long, sql: String, vararg args: Any): Long = read(businessId, sql, args.toList()) { it.getLong(0) ?: 0L }.firstOrNull() ?: 0L
+
+    /** Exportar mis datos: cuántos productos, clientes y ventas lleva cada hoja (todas las filas, como el Excel). */
+    fun counts(businessId: Long) = CuentaConteos(
+        number(businessId, "SELECT count(*) FROM product"), number(businessId, "SELECT count(*) FROM client"), number(businessId, "SELECT count(*) FROM sale"),
+    )
+
+    /** La tarjeta de un negocio (ya revisado: es de la cuenta) en Mis negocios. */
+    fun businessCard(b: Business): CuentaNegocioDatos {
+        val e = runCatching { s.entitlements(b.id) }.getOrNull()
+        val devs = devices(b.id)
+        val since = System.currentTimeMillis() - 30L * 86_400_000
+        val users = if (s.tenants.exists(b.id)) runCatching { s.tenants.repo(b.id).db.appUserQueries.selectAll().executeAsList().count { Hr.canEnter(it) } }.getOrDefault(0) else 0
+        val type = runCatching { com.vitrinapos.data.BusinessType.valueOf(b.type).title }.getOrDefault("")
+        return CuentaNegocioDatos(b.id, type, e?.until, devs.size, e?.maxDevices ?: 0, users,
+            number(b.id, "SELECT COALESCE(SUM(total), 0) FROM sale WHERE status <> ? AND createdAt >= ?", com.vitrinapos.data.SaleStatus.VOID, since),
+            devs.mapNotNull { it.lastUse }.maxOrNull())
     }
 
     /**
@@ -114,18 +167,43 @@ internal class CuentaDatos(private val s: VitrinaServer) {
     /** El dueño en la base del negocio: el primer administrador (el que se creó con la cuenta). */
     private fun ownerUser(all: List<com.vitrinapos.db.AppUser>) = all.filter { it.role == Roles.ADMIN }.minByOrNull { it.id }?.id
 
-    /** Quién entra al negocio (los usuarios activos), con su correo si tiene acceso con correo. */
-    fun users(businessId: Long): List<CuentaUsuario> {
+    /**
+     * Quién entra al negocio (los usuarios activos), con su correo si tiene acceso con correo. Con [full] (Usuarios y
+     * accesos) también los que ya no tienen acceso, cómo entra cada uno, su puesto y teléfono, su última venta y cuántas
+     * lleva este mes, y desde cuándo no tiene acceso. Nunca su PIN, cédula, salario ni cuenta de banco.
+     */
+    fun users(businessId: Long, full: Boolean = false): List<CuentaUsuario> {
         val all = s.tenants.repo(businessId).db.appUserQueries.selectAll().executeAsList()
         val owner = ownerUser(all)
         val emails = control.members(businessId).associateBy { it.userId }
         val admins = all.count { it.role == Roles.ADMIN && Hr.canEnter(it) }
-        return all.filter { it.active == 1L }.sortedWith(compareBy({ it.id != owner }, { it.name.lowercase() })).map { u ->
+        val shown = if (full) all else all.filter { it.active == 1L }
+        // Última venta y ventas de este mes de cada uno (las anuladas no cuentan); desde cuándo no entra (de la actividad).
+        val month = java.time.LocalDate.now(Tenants.ZONE).withDayOfMonth(1).atStartOfDay(Tenants.ZONE).toInstant().toEpochMilli()
+        val sales = if (!full) emptyMap() else read(businessId,
+            "SELECT userId, MAX(createdAt), SUM(CASE WHEN createdAt >= ? THEN 1 ELSE 0 END) FROM sale WHERE status <> ? AND userId IS NOT NULL GROUP BY userId",
+            listOf(month, com.vitrinapos.data.SaleStatus.VOID)) { Triple(it.getLong(0) ?: 0L, it.getLong(1), (it.getLong(2) ?: 0L).toInt()) }.associateBy { it.first }
+        val offs = if (!full || shown.none { it.active != 1L }) emptyList() else
+            read(businessId, "SELECT detail, MAX(createdAt) FROM auditLog WHERE action = ? GROUP BY detail", listOf("Desactivó un usuario")) { (it.getString(0).orEmpty()) to (it.getLong(1) ?: 0L) }
+        val ownerEmail = if (full) control.business(businessId)?.let { account(it.accountId)?.email }.orEmpty() else ""
+        return shown.sortedWith(compareBy({ it.id != owner }, { it.active != 1L }, { !Hr.canEnter(it) }, { it.name.lowercase() })).map { u ->
             val isOwner = u.id == owner
+            val active = u.active == 1L
             val lastAdmin = u.role == Roles.ADMIN && Hr.canEnter(u) && admins <= 1
-            CuentaUsuario(u.id, u.name, if (isOwner) "Dueño" else Roles.label(u.role), Hr.canEnter(u),
-                emails[u.id]?.let { m -> if (m.status == "ACTIVO") m.email else "${m.email} (invitado)" }.orEmpty(),
-                isOwner, !isOwner && !lastAdmin, when { isOwner -> "Es el dueño"; lastAdmin -> "Es el único administrador"; else -> "" })
+            val m = emails[u.id]
+            val email = if (isOwner && ownerEmail.isNotBlank()) ownerEmail else m?.let { if (it.status == "ACTIVO") it.email else "${it.email} (invitado)" }.orEmpty()
+            val base = CuentaUsuario(u.id, u.name, if (isOwner) "Dueño" else Roles.label(u.role), Hr.canEnter(u), email,
+                isOwner, active && !isOwner && !lastAdmin, when { isOwner -> "Es el dueño"; lastAdmin -> "Es el único administrador"; !active -> "Se activa en la app"; else -> "" })
+            // El puesto ("Recepcionista") sale igual en el Resumen y en Usuarios.
+            if (!full) return@map base.copy(jobTitle = u.jobTitle.trim().take(60))
+            val access = when {
+                !active -> "sin-acceso"; isOwner -> "dueño"; u.usesApp != 1L -> "sin-app"
+                m?.status == "ACTIVO" -> "correo"; m != null -> "invitado"; else -> "pin"
+            }
+            val sale = sales[u.id]
+            base.copy(active = active, access = access, jobTitle = u.jobTitle.trim().take(60), phone = u.phone.trim().take(30),
+                since = if (u.hiredAt > 0) u.hiredAt else u.createdAt, lastSale = sale?.second, salesMonth = sale?.third ?: 0,
+                offSince = if (active) null else offs.filter { (d, _) -> d == u.name || d.startsWith(u.name + " · ") }.maxOfOrNull { it.second })
         }
     }
 

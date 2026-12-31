@@ -167,25 +167,84 @@
   }
   function nb() { return '/negocio/' + biz.id; }
 
-  /** Los avisos de arriba: equipos al límite, plan por vencer o vencido, suspendido y pagos por aprobar. */
+  // ---------- Piezas de las pantallas (maquetas A–L) ----------
+
+  var DAY = 86400000;
+  /** "12 dic" (con el año si no es este año); nunca "Hoy". */
+  function fecha(ms) { if (!ms) return ''; var d = new Date(ms); return d.getDate() + ' ' + MESES[d.getMonth()] + (d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''); }
+  function hm(d) { var h = d.getHours(), m = d.getMinutes(); return (h % 12 || 12) + ':' + (m < 10 ? '0' : '') + m + (h < 12 ? ' a. m.' : ' p. m.'); }
+  /** "hace 25 min", "hoy, 10:42 a. m.", "ayer, 6:10 p. m.", "hace 3 días" o "3 dic". */
+  function cuando(ms) {
+    if (!ms) return '';
+    var m = Math.round((Date.now() - ms) / 60000);
+    if (m < 2) return 'ahora mismo';
+    if (m < 60) return 'hace ' + m + ' min';
+    var d = new Date(ms), now = new Date(), y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    if (d.toDateString() === now.toDateString()) return 'hoy, ' + hm(d);
+    if (d.toDateString() === y.toDateString()) return 'ayer, ' + hm(d);
+    var days = Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / DAY);
+    return days < 7 ? 'hace ' + days + ' días' : fecha(ms);
+  }
+  function cap(t) { return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; }
+  /** "Pro" en vez de "Masajes Pro" (como en la página de precios). */
+  function short(n) { return window.VitrinaPrecios ? VitrinaPrecios.shortName(n) : n; }
+  function planTitle(n) { n = short(n || ''); return !n ? 'Sin plan' : /^plan\b/i.test(n) ? n : 'Plan ' + n; }
+  function lim(n, one, many) { return n >= 99 || n === 0 ? many.charAt(0).toUpperCase() + many.slice(1) + ' sin límite' : plural(n, one, many); }
+  function initials(n) { return String(n || '').split(/[\s-]+/).filter(Boolean).slice(0, 2).map(function (w) { return w.charAt(0).toUpperCase(); }).join('') || '·'; }
+  var COLORS = ['#6a5acd', '#d07a12', '#2d7fbf', '#b8457a', '#3f8f5a', '#8a5a2b', '#5b6bd6', '#c0392b'];
+  function badge(n) { $('n-pagos').textContent = n; $('n-pagos').hidden = !n; }
+  /** Un cuadrito de arriba: el ícono, el número, la palabra que lo acompaña y una línea chica (en el celular, solo número y palabra). */
+  function stat(ic, cls, n, w, small, extra, phoneOnly) {
+    return '<div class="stat' + (w ? ' hw' : '') + '"><div class="ic ' + cls + '">' + ic + '</div><div><b>' + n + (w ? '<em' + (phoneOnly ? ' class="po"' : '') + '> ' + w + '</em>' : '') + '</b>' +
+      (small ? '<small>' + small + '</small>' : '') + (extra || '') + '</div></div>';
+  }
+  function step(n, t, s) { return '<div class="step"><span class="num">' + n + '</span><div><b>' + t + '</b><small>' + s + '</small></div></div>'; }
+  function summary() { return sum ? Promise.resolve(sum) : api('GET', nb() + '/resumen').then(function (r) { sum = r; badge(r.pending); return r; }); }
+  function stateChip(state, until, trial) {
+    if (state === 'SUSPENDED') return '<span class="chip r">Suspendido</span>';
+    if (state === 'READ_ONLY' || state === 'GRACE') return '<span class="chip r">Vencido' + (until ? ' desde el ' + fecha(until) : '') + '</span>';
+    if (state === 'TRIAL' || trial) return '<span class="chip y">Prueba gratis' + (until ? ' hasta el ' + fecha(until) : '') + '</span>';
+    if (until && until - Date.now() < 7 * DAY) return '<span class="chip y">Vence el ' + fecha(until) + '</span>';
+    return '<span class="chip g">Al día' + (until ? ' hasta el ' + fecha(until) : '') + '</span>';
+  }
+  var DL = [['android', '🤖', 'g', 'Android', 'Celulares y tabletas'], ['windows', '🪟', 'b', 'Windows', 'Computadoras con Windows 10 u 11'],
+    ['mac-apple', '🍎', 'm', 'Mac (Apple)', 'Mac con chip M1, M2, M3 o más nuevo'], ['mac-intel', '🍏', 'm', 'Mac (Intel)', 'Mac más viejas, con Intel']];
+
+  /** Los avisos de arriba que no van en el saludo: equipos al límite y pagos por aprobar. */
   function alerts(r) {
-    var out = [], day7 = 7 * 86400000;
-    if (r.state === 'SUSPENDED') out.push(['r', r.suspendedReason === 'pago'
-      ? '⛔ Tu negocio está <b>suspendido por falta de pago</b>. Paga en <a href="#plan">Plan y pagar</a> y se reactiva solo.'
-      : '⛔ Tu negocio está <b>suspendido</b>. Escríbenos en <a href="#ayuda">Ayuda</a> para saber cómo reactivarlo.']);
-    else if (r.state === 'READ_ONLY' || r.state === 'GRACE') out.push(['r', '⚠️ Tu plan <b>venció' + (r.until ? ' el ' + day(r.until, true) : '') + '</b>' +
-      (r.state === 'GRACE' ? ': te quedan unos días para seguir vendiendo.' : ': puedes consultar, pero no vender.') + ' Págalo en <a href="#plan">Plan y pagar</a>.']);
-    else if (r.until && r.until - Date.now() < day7) out.push(['', '⏰ ' + (r.trial ? 'Tu prueba gratis' : 'Tu plan') + ' vence el <b>' + day(r.until, true) + '</b>. Págalo en <a href="#plan">Plan y pagar</a>.']);
+    var out = [];
     if (r.maxDevices > 0 && r.devices.length >= r.maxDevices) out.push(['', '⚠️ Tu plan permite <b>' + plural(r.maxDevices, 'equipo', 'equipos') + '</b> y ya ' +
       (r.maxDevices === 1 ? 'lo estás usando' : 'los estás usando') + '. Para entrar en otro, quita uno en <a href="#equipos">Equipos</a> o <a href="#cambiar">cambia de plan</a>.']);
     if (r.pending > 0) out.push(['g', '🧾 Tienes ' + (r.pending === 1 ? 'un pago' : r.pending + ' pagos') + ' <b>por aprobar</b>. Te avisamos por correo cuando lo aprobemos.']);
     return out.map(function (a) { return '<div class="al ' + a[0] + '">' + a[1] + '</div>'; }).join('');
   }
 
-  function deviceRow(d, small) {
-    var info = [d.platform, d.version].filter(Boolean).join(' · ');
-    return '<div class="dv"><span><b>' + esc(d.name) + '</b>' + (small ? ' · ' + esc(info) : '<small>' + esc(info + (info ? ' · ' : '') + ago(d.lastUse || d.created)) + (d.personal ? ' · celular personal de un empleado' : '') + '</small>') +
-      '</span><button class="q" type="button" data-quitar="' + esc(d.id) + '">Quitar</button></div>';
+  /** El saludo de Resumen con el estado del plan (vencido, suspendido, por vencer, en prueba o al día). */
+  function hero(r) {
+    var first = String(me.name || '').trim().split(/\s+/)[0];
+    var hi = 'Hola' + (first ? ', ' + esc(first) : '') + '. ', plan = 'plan ' + esc(short(r.planName || ''));
+    var u = r.until ? ' el ' + fecha(r.until) : '', h;
+    if (r.state === 'SUSPENDED') h = r.suspendedReason === 'pago'
+      ? ['r', '⛔', hi + 'Tu negocio está suspendido por falta de pago.', 'Puedes ver tus datos, pero no vender. Al pagar se reactiva solo.', '#plan', 'Pagar / renovar']
+      : ['r', '⛔', hi + 'Tu negocio está suspendido.', 'Escríbenos y te decimos cómo reactivarlo.', '#ayuda', 'Ayuda'];
+    else if (r.state === 'READ_ONLY') h = ['r', '⚠️', hi + 'Tu ' + plan + ' venció' + u + '.', 'Puedes ver tus datos, pero no vender. Al pagar se reactiva al momento.', '#plan', 'Pagar / renovar'];
+    else if (r.state === 'GRACE') h = ['r', '⚠️', hi + 'Tu ' + plan + ' venció.', 'Te quedan unos días para seguir vendiendo' + (r.until ? ' (hasta el ' + fecha(r.until) + ')' : '') + '. Págalo para no quedarte sin vender.', '#plan', 'Pagar / renovar'];
+    else if (r.until && r.until - Date.now() < 7 * DAY) h = ['y', '⏰', hi + (r.trial ? 'Tu prueba gratis' : 'Tu ' + plan) + ' vence' + u + '.', 'Págalo a tiempo y sigues vendiendo sin parar.', '#plan', 'Pagar / renovar'];
+    else if (r.trial) h = ['', '🎉', hi + 'Estás en la prueba gratis' + (r.until ? ' hasta el ' + fecha(r.until) : '') + '.', 'Puedes usar todo. Cuando quieras, elige tu plan y págalo aquí.', '#plan', 'Elegir y pagar'];
+    else h = ['', '✅', hi + 'Tu ' + plan + ' está al día' + (r.until ? ' hasta el ' + fecha(r.until) : '') + '.', 'Tus equipos venden sin problema. Puedes pagar por adelantado cuando quieras.', '#plan', 'Pagar / renovar'];
+    return '<div class="hero ' + h[0] + '"><div class="ic">' + h[1] + '</div><div><h3>' + h[2] + '</h3><p>' + h[3] + '</p></div><a class="bt" href="' + h[4] + '">' + h[5] + '</a></div>';
+  }
+
+  /** La tarjeta de un equipo (Equipos). */
+  function deviceCard(d) {
+    var phone = /android|iphone|ios/i.test(d.platform);
+    var sub = d.personal ? 'Celular de empleado' + (d.platform ? ' · ' + esc(d.platform) : '') : esc(d.platform || 'Equipo') + ' · desde el ' + fecha(d.created);
+    return '<div class="uc"><div class="uh"><div class="ic m">' + (phone || d.personal ? '📱' : '💻') + '</div><div><b title="' + esc(d.name) + '">' + esc(d.name) + '</b><small>' + sub + '</small></div></div>' +
+      '<div class="meta"><div>🕑 <span>Último uso: ' + (d.lastUse ? cuando(d.lastUse) : 'todavía no') + '</span></div>' +
+      (d.version ? '<div>📦 <span>Versión ' + esc(d.version) + ' ' + (d.outdated ? '<span class="chip y">Le falta actualizar</span>' : sum && sum.latest ? '<span class="chip g">Al día</span>' : '') + '</span></div>' : '') +
+      (d.personal ? '<div>👤 <span>Es el celular personal de ' + esc(d.user || 'un empleado') + '</span></div>' : '') + '</div>' +
+      '<div class="uf">' + (d.personal ? '<span class="chip b">Empleado</span>' : '<span class="chip g">Entra</span>') +
+      '<button class="ob r sm" type="button" data-quitar="' + esc(d.id) + '">Quitar</button></div></div>';
   }
 
   /** "Quitar" un equipo (en Resumen y en Equipos): lo mismo que "Cerrar sesión de la cuenta" en ese equipo. */
@@ -207,66 +266,97 @@
   }
 
   var VIEWS = {
+    // Resumen (maqueta D): el saludo con el estado del plan, cuatro cuadritos, Primeros pasos y lo de siempre abajo.
     resumen: function () {
       return api('GET', nb() + '/resumen').then(function (r) {
-        sum = r;
-        $('n-pagos').textContent = r.pending; $('n-pagos').hidden = !r.pending;
+        sum = r; badge(r.pending);
         var enters = r.users.filter(function (u) { return u.entersApp; });
         var lp = r.lastPayment;
-        var stateText = r.state === 'SUSPENDED' ? 'Suspendido' : r.state === 'READ_ONLY' || r.state === 'GRACE' ? 'Vencido' + (r.until ? ' desde el ' + day(r.until, true) : '')
-          : (r.trial ? 'Prueba gratis hasta el ' : 'Pagado hasta el ') + day(r.until, true);
-        V.innerHTML = alerts(r) + '<div class="grid">' +
-          '<div class="card"><div class="k">Tu plan</div><div class="v">' + esc(r.planName || 'Sin plan') + '</div><div class="mut">' + esc(stateText) + (r.monthly ? ' · ' + money(r.monthly) + '/mes' : '') + '</div>' +
-          '<div class="row mt"><a class="bt" href="#plan">Pagar / renovar</a><a class="ob" href="#cambiar">Cambiar de plan</a></div></div>' +
-          '<div class="card"><div class="k">Equipos · ' + r.devices.length + ' de ' + (r.maxDevices || '∞') + '</div>' +
-          (r.devices.length ? r.devices.map(function (d) { return deviceRow(d, true); }).join('') : '<div class="dv"><span class="mut">Ningún equipo entra todavía.</span></div>') +
-          '<div class="k mt">Usuarios · ' + enters.length + ' de ' + (r.maxUsers || '∞') + '</div>' +
-          r.users.slice(0, 5).map(function (u) { return '<div class="dv"><span>' + esc(u.name) + ' · ' + esc(u.role) + '</span><span class="chip ' + (u.entersApp ? 'g' : '') + '">' + (u.entersApp ? 'Entra' : 'No entra') + '</span></div>'; }).join('') +
-          (r.users.length > 5 ? '<div class="dv"><a href="#usuarios">Ver los ' + r.users.length + ' usuarios</a></div>' : '') + '</div>' +
-          '<div class="card"><div class="k">Último pago</div>' + (lp ? '<div class="dv first"><span>' + esc(day(lp.resolvedAt || lp.at) + ' · ' + months(lp.months) + ' · ' + method(lp.method)) + '</span><b>' + money(lp.amount) + '</b></div>' +
-            '<div class="mut"><a href="/cuenta/recibo/' + biz.id + '/' + lp.id + '" target="_blank" rel="noopener">Recibo listo para descargar.</a></div>' : '<div class="mut mt">Todavía no hay pagos.</div>') + '</div>' +
-          '<div class="card"><div class="k">La app</div><div class="mut" style="margin:6px 0 10px">' + (r.latest ? 'Versión más nueva: ' + esc(r.latest) + '. ' : '') + 'Tus equipos se actualizan solos.</div>' +
-          '<div class="row"><a class="ob" href="/sitio/descargar/android">Android</a><a class="ob" href="/sitio/descargar/windows">Windows</a><a class="ob" href="#descargar">Mac</a></div></div>' +
+        var unl = function (n) { return n >= 99 || n === 0; };
+        var steps = [[true, 'Crear tu cuenta', ''], [r.devices.length > 0, 'Descargar la app y entrar en un equipo', '<a class="ob sm" href="#descargar">Descargar</a>'],
+          [r.users.length > 1, 'Agregar a tus empleados', '<a class="ob sm" href="#usuarios">Cómo</a>'], [r.billingDone, 'Poner los datos para tus facturas', '<a class="ob sm" href="#facturas">Ponerlos</a>']];
+        var done = steps.filter(function (s) { return s[0]; }).length;
+        V.innerHTML = hero(r) + alerts(r) +
+          '<div class="stats s4">' +
+          stat('⭐', 'g', esc(short(r.planName || 'Sin plan')), '', r.monthly ? money(r.monthly) + '/mes' : esc(r.trial ? 'Prueba gratis' : '—')) +
+          stat('💻', 'b', r.devices.length + (unl(r.maxDevices) ? '' : ' de ' + r.maxDevices), '', 'equipos' + (unl(r.maxDevices) ? ' (sin límite)' : '')) +
+          stat('👥', 'p', String(enters.length), '', (enters.length === 1 ? 'usuario entra' : 'usuarios entran') + (unl(r.maxUsers) ? '' : ' · tu plan: ' + r.maxUsers)) +
+          stat('🧾', 'y', lp ? money(lp.amount) : '—', '', lp ? 'último pago · ' + esc(fecha(lp.resolvedAt || lp.at)) : 'todavía no hay pagos') +
+          '</div><div class="cards two">' +
+          '<div class="card"><p class="h3">🚀 Primeros pasos <span class="chip' + (done === steps.length ? ' g' : '') + '" style="margin-left:auto">' + done + ' de ' + steps.length + '</span></p>' +
+          steps.map(function (s, i) {
+            return '<div class="chk' + (i ? '' : ' first') + '"><span class="dot ' + (s[0] ? 'si' : 'no') + '"></span><span' + (s[0] ? ' style="font-weight:600"' : '') + '>' + s[1] + '</span>' +
+              (s[0] ? '<span class="mut">listo</span>' : s[2]) + '</div>';
+          }).join('') + '</div>' +
+          '<div class="card"><p class="h3">💻 Tus equipos y usuarios</p>' +
+          '<div class="k">Equipos · ' + r.devices.length + ' de ' + (unl(r.maxDevices) ? '∞' : r.maxDevices) + '</div>' +
+          (r.devices.length ? r.devices.map(function (d) {
+            return '<div class="dv"><span class="tx"><b>' + esc(d.name) + '</b> · ' + esc([d.platform, d.version].filter(Boolean).join(' · ')) + '</span><button class="q" type="button" data-quitar="' + esc(d.id) + '">Quitar</button></div>';
+          }).join('') : '<div class="dv"><span class="mut">Ningún equipo entra todavía.</span></div>') +
+          '<div class="k mt">Usuarios · ' + enters.length + ' de ' + (unl(r.maxUsers) ? '∞' : r.maxUsers) + '</div>' +
+          r.users.slice(0, 5).map(function (u) { return '<div class="dv"><span class="tx">' + esc(u.name) + ' · ' + esc(u.owner ? 'Dueño' : (u.jobTitle || u.role)) + '</span><span class="chip ' + (u.entersApp ? 'g' : '') + '">' + (u.entersApp ? 'Entra' : 'No entra') + '</span></div>'; }).join('') +
+          '<div class="mrow mt"><a class="ob sm" href="#equipos">Ver equipos</a><a class="ob sm" href="#usuarios">' + (r.users.length > 5 ? 'Ver los ' + r.users.length + ' usuarios' : 'Ver usuarios') + '</a></div></div>' +
+          '<div class="card"><p class="h3">🧾 Último pago</p>' + (lp ? '<div class="kv first"><span>' + esc(fecha(lp.resolvedAt || lp.at) + ' · ' + months(lp.months) + ' · ' + method(lp.method)) + '</span><b>' + money(lp.amount) + '</b></div>' +
+            '<div class="mrow mt"><a class="ob sm" href="/cuenta/recibo/' + biz.id + '/' + lp.id + '" target="_blank" rel="noopener">🧾 Ver el recibo</a><a class="ob sm" href="#pagos">Todos los pagos</a></div>'
+            : '<div class="mut">Todavía no hay pagos. Cuando pagues, aquí sale el último con su recibo.</div><div class="mrow mt"><a class="bt sm" href="#plan">Pagar ahora</a></div>') + '</div>' +
+          '<div class="card"><p class="h3">⬇️ La app</p><div class="mut">' + (r.latest ? 'Versión más nueva: <b>' + esc(r.latest) + '</b>. ' : '') + 'Tus equipos se actualizan solos.</div>' +
+          '<div class="mrow mt"><a class="ob sm" href="/sitio/descargar/android">Android</a><a class="ob sm" href="/sitio/descargar/windows">Windows</a><a class="ob sm" href="#descargar">Mac</a></div></div>' +
           '</div>';
         bindDevices(r.devices, show);
       });
     },
 
+    // Plan y pagar (maqueta E): lo que trae tu plan a la izquierda; el pago a la derecha, con el resumen.
     plan: function () {
-      return api('GET', nb() + '/cobro').then(function (v) {
+      return Promise.all([api('GET', nb() + '/cobro'), api('GET', nb() + '/planes').catch(function () { return null; })]).then(function (x) {
+        var v = x[0], pl = x[1];
+        var mine = pl && pl.plans.filter(function (p) { return p.mine; })[0];
         var sel = { months: (v.options[0] || {}).months || 1, method: v.methods[0] || '' };
-        var methodName = { tarjeta: 'Tarjeta', paypal: 'PayPal', transferencia: 'Transferencia' };
+        var METH = { tarjeta: ['💳', 'b', 'Tarjeta'], paypal: ['🅿️', 'b', 'PayPal'], transferencia: ['🏦', 'm', 'Transferencia'] };
         var susp = v.state === 'SUSPENDED' && v.entitlements && v.entitlements.suspendedReason !== 'pago';
         function draw() {
           var opt = v.options.filter(function (o) { return o.months === sel.months; })[0] || v.options[0];
           var a = v.autoRenew;
-          V.innerHTML = '<div class="card"><div class="k">Tu plan</div><div class="v">' + esc(v.planName || 'Sin plan') + '</div><div class="mut">' +
-            (v.state === 'SUSPENDED' ? 'Suspendido' : v.state === 'READ_ONLY' || v.state === 'GRACE' ? 'Vencido' : v.state === 'TRIAL' ? 'Prueba gratis' : 'Al día') +
-            (v.until ? (v.state === 'READ_ONLY' || v.state === 'GRACE' ? ' desde el ' : ' hasta el ') + day(v.until, true) : '') + (v.monthly ? ' · ' + money(v.monthly) + '/mes' : '') + '</div>' +
-            (v.extras && v.extras.length ? '<div class="mut">Incluye: ' + v.extras.map(function (x) { return esc(x.first) + ' (' + money(x.second) + '/mes)'; }).join(', ') + '</div>' : '') + '</div>' +
-            (susp ? '<div class="al r">Tu negocio está suspendido por Vitrina POS: no se puede pagar desde aquí para reactivarlo. Escríbenos en <a href="#ayuda">Ayuda</a>.</div>' :
-            !v.options.length || !v.methods.length ? '<div class="al">Ahora mismo no se puede pagar desde aquí. Escríbenos en <a href="#ayuda">Ayuda</a>.</div>' :
-            '<div class="card"><div class="k">¿Por cuánto tiempo?</div><div class="opts">' + v.options.map(function (o) {
-              return '<button type="button" class="opt' + (o.months === sel.months ? ' on' : '') + '" data-m="' + o.months + '"><b>' + months(o.months) + '</b><small>' + money(o.amount) +
-                (o.saving ? ' · ahorras ' + money(o.saving) : '') + '</small></button>';
+          var feats = [];
+          if (mine) {
+            feats.push(lim(mine.maxDevices, 'equipo', 'equipos'), lim(mine.maxUsers, 'usuario', 'usuarios'), mine.maxBranches === 0 ? 'Sucursales sin límite' : plural(mine.maxBranches, 'sucursal', 'sucursales'));
+            feats = feats.concat(mine.modules || []);
+          }
+          (v.extras || []).forEach(function (e) { if (feats.indexOf(e.first) < 0) feats.push(e.first); });
+          var left = '<div class="pc"><div class="uh"><div class="ic g">⭐</div><div><b style="font-size:18px">' + esc(planTitle(v.planName)) + '</b>' +
+            '<div class="mut">' + (v.monthly ? money(v.monthly) + '/mes · ' : '') + stateChip(v.state, v.until) + '</div></div></div>' +
+            (v.extras && v.extras.length ? '<div class="mut">Incluye: ' + v.extras.map(function (e) { return esc(e.first) + ' (' + money(e.second) + '/mes)'; }).join(', ') + '</div>' : '') +
+            (feats.length ? '<div class="k">Lo que trae</div><div class="feat">' + feats.map(function (f) { return '<div>' + esc(f) + '</div>'; }).join('') + '</div>' : '') +
+            '<div class="k" style="margin-top:auto">¿Te sobra o te falta algo? <a class="lk2" href="#cambiar">Cambiar de plan</a></div></div>';
+          var right;
+          if (susp) right = '<div class="pc"><div class="al r" style="margin:0">Tu negocio está suspendido por Vitrina POS: no se puede pagar desde aquí para reactivarlo. Escríbenos en <a href="#ayuda">Ayuda</a>.</div></div>';
+          else if (!v.options.length || !v.methods.length) right = '<div class="pc"><div class="al" style="margin:0">Ahora mismo no se puede pagar desde aquí. Escríbenos en <a href="#ayuda">Ayuda</a>.</div></div>';
+          else right = '<div class="pc"><div class="k">¿Por cuánto tiempo?</div><div class="mrow st">' + v.options.map(function (o) {
+              var free = o.saving && v.monthly ? Math.round(o.saving / v.monthly) : 0;
+              return '<button type="button" class="meth' + (o.months === sel.months ? ' on' : '') + '" data-m="' + o.months + '"><div><b>' + months(o.months) + '</b><small>' + money(o.amount) + '</small>' +
+                (o.saving ? '<small class="sv">' + (free >= 1 && Math.abs(free * v.monthly - o.saving) < 100 ? plural(free, 'mes gratis', 'meses gratis') : 'ahorras ' + money(o.saving)) + '</small>' : '') + '</div></button>';
             }).join('') + '</div>' +
-            '<div class="k mt">¿Cómo pagas?</div><div class="opts">' + v.methods.map(function (m) {
-              return '<button type="button" class="opt' + (m === sel.method ? ' on' : '') + '" data-p="' + m + '"><b>' + methodName[m] + '</b><small>' +
-                (m === 'tarjeta' ? 'Crédito o débito' : m === 'paypal' ? (opt && opt.usd ? usd(opt.usd) : 'En dólares') : 'Subes la foto del comprobante') + '</small></button>';
+            '<div class="k">¿Cómo pagas?</div><div class="mrow">' + v.methods.map(function (m) {
+              var k = METH[m] || ['💵', 'm', m];
+              return '<button type="button" class="meth' + (m === sel.method ? ' on' : '') + '" data-p="' + m + '"><span class="ic ' + k[1] + '">' + k[0] + '</span><div><b>' + k[2] + '</b><small>' +
+                (m === 'tarjeta' ? 'Crédito o débito · al momento' : m === 'paypal' ? (opt && opt.usd ? usd(opt.usd) : 'En dólares') + ' · al momento' : 'Subes el comprobante') + '</small></div></button>';
             }).join('') + '</div>' +
-            (sel.method === 'transferencia' ? '<div class="mut mt" style="white-space:pre-line">' + esc(v.accounts) + '</div>' +
-              '<label class="fl"><span>Número de referencia (si lo tiene)</span><input id="ref" maxlength="60"></label>' +
-              '<label class="fl"><span>Foto del comprobante</span><input id="foto" type="file" accept="image/*"></label>' : '') +
-            '<div class="dv mt"><span>Total' + (opt ? ' · queda pagado hasta el ' + day(opt.until, true) : '') + '</span><b>' + (opt ? money(opt.amount) : '') + '</b></div>' +
-            '<div class="err" id="e-pago" hidden></div>' +
-            '<button class="bt mt" type="button" id="pagar" style="width:100%">' + (sel.method === 'transferencia' ? 'Enviar el comprobante' : 'Pagar ' + (opt ? money(opt.amount) : '')) + '</button>' +
-            '<div class="mut mt">' + (sel.method === 'transferencia' ? 'Tu plan se extiende cuando aprobemos el comprobante (te avisamos por correo).' : 'Pagas en la página segura del banco' + (sel.method === 'paypal' ? ' o de PayPal' : '') + '. Tu plan se extiende al momento.') + '</div></div>') +
-            '<div class="card"><div class="k">Renovación automática</div>' + (a ? '<div class="dv first"><span>' + esc(a.brand + ' ••' + a.last4) + (a.expires ? '<small>Vence ' + esc(a.expires) + (a.expired ? ' · vencida' : '') + '</small>' : '') + '</span>' +
-              '<label class="sw"><input type="checkbox" id="auto"' + (a.on ? ' checked' : '') + '> Renovar sola</label></div>' +
+            (sel.method === 'transferencia' ? '<div class="sum" style="white-space:pre-line;padding:10px 12px;font-size:13.5px">' + esc(v.accounts) + '</div>' +
+              '<label class="fl" style="margin:0"><span>Número de referencia (si lo tiene)</span><input id="ref" maxlength="60"></label>' +
+              '<label class="fl" style="margin:0"><span>Foto del comprobante</span><input id="foto" type="file" accept="image/*"></label>' : '') +
+            '<div class="sum"><div class="kv first"><span>' + esc(planTitle(v.planName)) + (opt ? ' · ' + months(opt.months) : '') + '</span><b>' + (opt ? money(opt.amount) : '') + '</b></div>' +
+            (opt && opt.until ? '<div class="kv"><span>Queda pagado hasta</span><b>' + day(opt.until, true) + '</b></div>' : '') + '</div>' +
+            '<div class="err" id="e-pago" hidden style="margin:0"></div>' +
+            '<button class="bt" type="button" id="pagar" style="width:100%;padding:13px">' + (sel.method === 'transferencia' ? 'Enviar el comprobante' : 'Pagar ' + (opt ? money(opt.amount) : '')) + '</button>' +
+            '<div class="mut">' + (sel.method === 'transferencia' ? 'Tu plan se extiende cuando aprobemos el comprobante (te avisamos por correo).' : 'Pagas en la página segura del banco' + (sel.method === 'paypal' ? ' o de PayPal' : '') + '. Tu plan se extiende al momento.') + '</div>' +
+            '<div class="kv"><span style="color:#13201C;font-weight:700">🔁 Renovación automática</span></div>' +
+            (a ? '<label class="tg"><input type="checkbox" id="auto"' + (a.on ? ' checked' : '') + '><span><b>Renovar sola</b> · ' + esc(a.brand + ' ••' + a.last4) + (a.expires ? ' · vence ' + esc(a.expires) + (a.expired ? ' (vencida)' : '') : '') + '</span></label>' +
               (a.on && a.nextAt ? '<div class="mut">Próximo cobro: ' + day(a.nextAt, true) + (a.nextAmount ? ' · ' + money(a.nextAmount) : '') + '</div>' : '') +
-              (a.failed ? '<div class="al r mt">' + esc(a.failed) + '</div>' : '') +
-              '<div class="row mt">' + (v.cardChange === 'sin-cobro' ? '<button class="ob" type="button" id="cambiar-tarjeta">Cambiar tarjeta</button>' : '') + '<button class="ob" type="button" id="quitar-tarjeta">Quitar la tarjeta</button></div>'
-              : '<div class="mut mt">' + (v.autoAvailable ? 'Al pagar con tarjeta o PayPal puedes marcar <b>Guardar la tarjeta y renovar sola</b>: así no se te olvida.' : 'Por ahora no está disponible.') + '</div>') + '</div>';
+              (a.failed ? '<div class="al r" style="margin:0">' + esc(a.failed) + '</div>' : '') +
+              '<div class="mrow">' + (v.cardChange === 'sin-cobro' ? '<button class="ob sm" type="button" id="cambiar-tarjeta">Cambiar tarjeta</button>' : '') + '<button class="ob r sm" type="button" id="quitar-tarjeta">Quitar la tarjeta</button></div>'
+              : '<div class="mut">' + (v.autoAvailable ? 'Al pagar con tarjeta o PayPal puedes marcar <b>Guardar la tarjeta y renovar sola</b>: cada vez se cobra sola y no se te olvida.' : 'Por ahora no está disponible.') + '</div>') +
+            '</div>';
+          V.innerHTML = '<div class="cards pp" id="plan-pagar">' + left + right + '</div>';
           V.querySelectorAll('[data-m]').forEach(function (b) { b.onclick = function () { sel.months = Number(b.getAttribute('data-m')); draw(); }; });
           V.querySelectorAll('[data-p]').forEach(function (b) { b.onclick = function () { sel.method = b.getAttribute('data-p'); draw(); }; });
           var pb = $('pagar');
@@ -422,39 +512,105 @@
       });
     },
 
+    // Pagos y recibos (maqueta G): cuadritos con lo pagado, la lista con su recibo y, sin pagos, una tarjeta que lleva a pagar.
     pagos: function () {
       return api('GET', nb() + '/pagos').then(function (d) {
         var pend = d.payments.filter(function (p) { return p.state === 'pendiente'; }).length;
-        $('n-pagos').textContent = pend; $('n-pagos').hidden = !pend;
-        V.innerHTML = '<div class="card">' + (d.payments.length ? '<table class="tbl"><tr><th>Fecha</th><th>Forma de pago</th><th class="r">Monto</th></tr>' + d.payments.map(function (p) {
-          var st = p.state === 'aprobado' ? '<a href="/cuenta/recibo/' + biz.id + '/' + p.id + '" target="_blank" rel="noopener"><b>Recibo</b></a>'
-            : p.state === 'pendiente' ? '<span class="chip y">Por aprobar</span>' : '<span class="chip r">Rechazado</span>';
-          return '<tr><td>' + esc(day(p.resolvedAt || p.at)) + ' · ' + months(p.months) + (p.until && p.state === 'aprobado' ? '<div class="mut">hasta el ' + day(p.until, true) + '</div>' : '') + '</td>' +
-            '<td>' + esc(method(p.method)) + (p.card ? '<div class="mut">' + esc(p.card) + '</div>' : '') + (p.state === 'rechazado' && p.note ? '<div class="mut">' + esc(p.note) + '</div>' : '') + '</td>' +
-            '<td class="r"><b>' + money(p.amount) + '</b><div>' + st + '</div></td></tr>';
-        }).join('') + '</table>' : '<div class="mut">Todavía no hay pagos del plan.</div>') + '</div>' +
+        badge(pend);
+        var year = new Date().getFullYear();
+        var paid = d.payments.filter(function (p) { return p.state === 'aprobado' && new Date(p.resolvedAt || p.at).getFullYear() === year; })
+          .reduce(function (t, p) { return t + (p.amount || 0); }, 0);
+        var IC = function (m) { return m === 'paypal' ? ['🅿️', 'b'] : m === 'transferencia' ? ['🏦', 'm'] : /^tarjeta|azul|cardnet/.test(m || '') ? ['💳', 'b'] : ['🧾', 'g']; };
+        var head = '<div class="stats">' +
+          stat('💵', 'g', money(paid), '', 'pagado en ' + year) +
+          stat('📅', 'b', d.paidUntil ? esc(day(d.paidUntil, true)) : '—', '', d.paidUntil ? (d.paidUntil < Date.now() ? 'estaba pagado hasta (venció)' : 'pagado hasta') : 'todavía sin pagar') +
+          stat('⏳', 'y', String(pend), '', 'por revisar') + '</div>';
+        if (!d.payments.length) {
+          V.innerHTML = head + '<div class="dash wide"><div class="plus">🧾</div><div style="flex:1;min-width:0"><b>Todavía no hay pagos del plan</b><div class="mut">Cuando pagues, aquí sale cada pago con su recibo para imprimir o guardar en PDF.</div></div><a class="bt" href="#plan">Pagar ahora</a></div>';
+          return;
+        }
+        V.innerHTML = head + '<div class="card" style="padding:2px 16px">' + d.payments.map(function (p) {
+          var ic = IC(p.method), name = d.planNames && d.planNames[p.plan] ? short(d.planNames[p.plan]) : '';
+          var chip = p.state === 'aprobado' ? '<span class="chip g">Aprobado</span>' : p.state === 'pendiente' ? '<span class="chip y">Por aprobar</span>' : '<span class="chip r">Rechazado</span>';
+          var info = [day(p.resolvedAt || p.at, true), method(p.method) + (p.card ? ' ' + p.card : ''), p.reference ? 'ref. ' + p.reference : ''].filter(Boolean).join(' · ');
+          return '<div class="prow"><div class="pl"><div class="ic ' + ic[1] + '">' + ic[0] + '</div><div><b>' + money(p.amount) + ' · ' + esc((name ? name + ' ' : '') + months(p.months)) + '</b>' +
+            '<div class="mut">' + esc(info) + (p.until && p.state === 'aprobado' ? ' · hasta el ' + day(p.until, true) : '') + '</div>' +
+            (p.state === 'rechazado' && p.note ? '<div class="mut" style="color:#a3261a">' + esc(p.note) + '</div>' : '') + '</div></div>' +
+            '<div class="pr">' + chip + (p.state === 'aprobado' ? '<a class="ob sm" href="/cuenta/recibo/' + biz.id + '/' + p.id + '" target="_blank" rel="noopener">🧾 Recibo</a>' : '') + '</div></div>';
+        }).join('') + '</div>' +
           '<div class="mut">Cada pago aprobado tiene su recibo para imprimir o guardar en PDF, con los <a href="#facturas">datos para tus facturas</a>.</div>';
       });
     },
 
+    // Equipos (maqueta B): cuántos entran de los que permite el plan, cada uno en su tarjeta, cómo entrar en otro y el límite.
     equipos: function () {
-      return Promise.all([api('GET', nb() + '/equipos'), sum ? Promise.resolve(sum) : api('GET', nb() + '/resumen')]).then(function (x) {
-        var list = x[0], r = x[1]; sum = r;
-        V.innerHTML = '<div class="card"><div class="k">Equipos que entran · ' + list.length + ' de ' + (r.maxDevices || '∞') + '</div>' +
-          (list.length ? list.map(function (d) { return deviceRow(d, false); }).join('') : '<div class="mut mt">Ningún equipo entra todavía.</div>') + '</div>' +
-          '<div class="mut">Quita uno que ya no uses (o que se perdió) para entrar en otro. Quitar un equipo es lo mismo que tocar <b>Cerrar sesión de la cuenta</b> en ese equipo.</div>';
+      return Promise.all([api('GET', nb() + '/equipos'), summary()]).then(function (x) {
+        var list = x[0], r = x[1];
+        var unl = r.maxDevices >= 99 || r.maxDevices === 0;
+        var last = list.map(function (d) { return d.lastUse || 0; }).reduce(function (a, b) { return Math.max(a, b); }, 0);
+        var old = list.filter(function (d) { return d.outdated; }).length;
+        var pct = unl ? 0 : Math.min(100, Math.round(list.length * 100 / r.maxDevices));
+        var html = '<div class="stats">' +
+          stat('💻', 'g', unl ? String(list.length) : list.length + ' de ' + r.maxDevices, 'equipos', unl ? 'que entran (tu plan: sin límite)' : 'que entran',
+            unl ? '' : '<div class="bar' + (pct >= 100 ? ' full' : '') + '"><i style="width:' + pct + '%"></i></div>') +
+          stat('🟢', 'b', last ? esc(cap(cuando(last))) : '—', 'último uso', last ? 'la última vez que uno entró' : 'ninguno ha entrado todavía', '', true) +
+          (old ? stat('⬆️', 'y', String(old), 'por actualizar', 'se actualiza sola al abrirla') :
+            !list.length || !r.latest ? stat('📦', 'y', r.latest ? esc(r.latest) : '—', 'versión', r.latest ? 'la más nueva de la app' : 'se actualiza sola al abrirla', '', true) :
+            stat('✅', 'g', 'Al día', 'todos', 'todos tienen la versión ' + esc(r.latest), '', true)) +
+          '</div>';
+        html += list.length ? '<div class="cards">' + list.map(deviceCard).join('') + '</div>'
+          : '<div class="dash wide"><div class="plus">💻</div><div style="flex:1;min-width:0"><b>Todavía ningún equipo entra</b><div class="mut">Descarga la app en la computadora o el celular del negocio y entra con tu correo.</div></div><a class="bt g" href="#descargar">⬇️ Descargar la app</a></div>';
+        html += '<div class="cards two">' +
+          '<div class="card"><p class="h3">🔌 Entrar en otro equipo</p><div class="how">' +
+          step(1, 'Descarga la app', 'Android, Windows o Mac.') + step(2, 'Entra con tu correo', 'y tu contraseña de Vitrina.') +
+          step(3, 'Sale aquí', unl ? 'Tu plan no tiene límite de equipos.' : 'Ocupa uno de tus ' + r.maxDevices + '.') + '</div>' +
+          '<div class="mrow mt"><a class="ob sm" href="/sitio/descargar/android">⬇️ Android</a><a class="ob sm" href="/sitio/descargar/windows">⬇️ Windows</a><a class="ob sm" href="#descargar">⬇️ Mac</a></div></div>' +
+          '<div class="card"><p class="h3">🧹 ¿Llegaste al límite?</p><p class="mut" style="margin:0">Quita uno que ya no uses (o que se perdió) para entrar en otro. Quitar un equipo es lo mismo que tocar <b>Cerrar sesión de la cuenta</b> en ese equipo: sus datos están en la nube y no se pierde nada.</p>' +
+          '<p class="mut" style="margin:10px 0 0">¿Necesitas más equipos? <a class="lk2" href="#cambiar">Cambiar de plan</a></p></div></div>';
+        V.innerHTML = html;
         bindDevices(list, function () { sum = null; show(); });
       });
     },
 
+    // Usuarios y accesos (maqueta A): cuántos hay, cada uno en su tarjeta (cómo entra, su teléfono, su última venta) y cómo agregar.
     usuarios: function () {
-      return api('GET', nb() + '/usuarios').then(function (list) {
-        V.innerHTML = '<div class="card"><table class="tbl"><tr><th>Nombre</th><th>Entra al programa</th><th class="r"></th></tr>' + list.map(function (u) {
-          return '<tr><td><b>' + esc(u.name) + '</b><div class="mut">' + esc(u.role) + (u.email ? ' · ' + esc(u.email) : '') + '</div></td>' +
-            '<td><span class="chip ' + (u.entersApp ? 'g' : '') + '">' + (u.entersApp ? 'Entra' : 'No entra') + '</span></td>' +
-            '<td class="r">' + (u.canRemove ? '<button class="q" type="button" data-u="' + u.id + '">Quitar el acceso</button>' : '<span class="mut">' + esc(u.why) + '</span>') + '</td></tr>';
-        }).join('') + '</table></div>' +
-          '<div class="mut">¿Alguien ya no trabaja contigo o perdió su celular? <b>Quitar el acceso</b> hace que no entre en ningún equipo, ni con su PIN ni con su correo. Sus ventas y su historial se quedan. Para darle acceso otra vez, actívalo en la app, en Usuarios.</div>';
+      return Promise.all([api('GET', nb() + '/usuarios'), summary().catch(function () { return null; })]).then(function (x) {
+        var list = x[0], r = x[1];
+        var enters = list.filter(function (u) { return u.entersApp; }).length, off = list.filter(function (u) { return !u.active; }).length;
+        var maxU = r ? r.maxUsers : 0, unl = !maxU || maxU >= 99;
+        function card(u) {
+          var color = !u.active ? '#9aa5a1' : u.owner ? '#0E7C66' : COLORS[u.id % COLORS.length];
+          var title = u.owner ? 'Dueño' + (u.jobTitle ? ' · ' + u.jobTitle : '') : (u.jobTitle || u.role) +
+            (u.since && !u.owner ? ' · desde el ' + fecha(u.since) : '');
+          var mail = String(u.email || '').replace(/ \(invitado\)$/, '');
+          var meta = [];
+          if (!u.active) {
+            meta.push('⛔ <span>Sin acceso' + (u.offSince ? ' desde el ' + esc(fecha(u.offSince)) : '') + '</span>', '📁 <span>Sus ventas y su historial se quedan</span>');
+          } else {
+            if (u.access === 'dueño') meta.push('✉️ <span>' + esc(mail || me.email) + '</span>');
+            else if (u.access === 'correo') meta.push('✉️ <span>' + esc(mail) + ' · entra con su correo</span>');
+            else if (u.access === 'invitado') meta.push('✉️ <span>' + esc(mail) + ' · invitado, todavía no entra con su correo</span>');
+            else if (u.access === 'sin-app') meta.push('📋 <span>Está en Empleados, pero no usa la app</span>');
+            else meta.push('📱 <span>Entra con su PIN</span>');
+            meta.push('📞 <span>' + (u.phone ? esc(u.phone) : '—') + '</span>');
+            if (u.access !== 'sin-app') meta.push('🕑 <span>' + (u.lastSale ? 'Última venta: ' + esc(cuando(u.lastSale)) + (u.salesMonth ? ' · ' + u.salesMonth + ' este mes' : '') : 'Todavía no ha vendido') + '</span>');
+          }
+          var chip = !u.active ? '<span class="chip r">Sin acceso</span>' : u.entersApp ? '<span class="chip g">Entra</span>' : '<span class="chip">No entra</span>';
+          var act = u.canRemove ? '<button class="ob r sm" type="button" data-u="' + u.id + '">Quitar el acceso</button>' : '<span class="mut">' + (u.active ? '🔒 ' : '') + esc(u.why) + '</span>';
+          return '<div class="uc' + (u.active ? '' : ' off') + '"><div class="uh"><div class="av" style="background:' + color + '">' + esc(initials(u.name)) + '</div><div><b title="' + esc(u.name) + '">' + esc(u.name) + '</b><small title="' + esc(title) + '">' + esc(title) + '</small></div></div>' +
+            '<div class="meta">' + meta.map(function (m) { return '<div>' + m + '</div>'; }).join('') + '</div><div class="uf">' + chip + act + '</div></div>';
+        }
+        V.innerHTML = '<div class="stats">' +
+          stat('👥', 'g', String(list.length), list.length === 1 ? 'usuario' : 'usuarios', unl ? 'Tu plan: sin límite' : 'Tu plan: hasta ' + maxU + ' que entran') +
+          stat('✅', 'b', String(enters), 'entran', 'con su PIN o su correo') +
+          stat('⛔', 'r', String(off), 'sin acceso', off ? 'se le quitó la entrada' : 'nadie está sin acceso') + '</div>' +
+          // "¿Cómo agrego?" al lado de la última tarjeta si cabe (dos de las tres columnas), si no en su propia fila.
+          '<div class="cards">' + list.map(card).join('') +
+          '<div class="card ' + (list.length % 3 === 1 ? 'span2' : 'spanall') + '"><p class="h3">➕ ¿Cómo agrego un usuario?</p><div class="how">' +
+          step(1, 'Abre la app', 'En la computadora o el celular del negocio.') +
+          step(2, 'Más → Usuarios', 'Toca "＋ Nuevo usuario", ponle su nombre, su puesto y un PIN.') +
+          step(3, 'Listo', 'Sale aquí. Si perdió su celular o ya no trabaja contigo, le quitas el acceso.') + '</div></div></div>' +
+          '<div class="mut"><b>Quitar el acceso</b> hace que no entre en ningún equipo, ni con su PIN ni con su correo. Sus ventas y su historial se quedan. Para darle acceso otra vez, actívalo en la app, en Usuarios.</div>';
         V.querySelectorAll('[data-u]').forEach(function (b) {
           b.addEventListener('click', function () {
             var u = list.filter(function (x) { return String(x.id) === b.getAttribute('data-u'); })[0]; if (!u) return;
@@ -468,38 +624,76 @@
       });
     },
 
+    // Mis negocios (maqueta C): cada negocio en su tarjeta con su plan, equipos, usuarios y ventas; tocar uno lo abre aquí.
     negocios: function () {
       var many = me.businesses.length > 1;
-      V.innerHTML = me.businesses.map(function (b) {
-        return '<div class="card biz"><span class="lo">' + (b.logo ? '<img alt="" src="/cuenta/api/negocio/' + b.id + '/logo">' : esc(b.initials)) + '</span><div style="flex:1"><b>' + esc(b.name) + '</b><div class="mut">' +
-          esc(['Plan ' + (b.plan || '—'), { TRIAL: 'Prueba gratis', ACTIVE: 'Al día', GRACE: 'Vencido', READ_ONLY: 'Vencido', SUSPENDED: 'Suspendido' }[b.state] || ''].filter(Boolean).join(' · ')) + '</div></div>' +
-          (b.id === biz.id ? '<span class="chip g">Abierto</span>' : '<button class="ob" type="button" data-b="' + b.id + '">Abrir</button>') + '</div>';
-      }).join('') +
-        '<div class="card"><div class="k">Crear otro negocio</div><div class="mut mt">' + (many
-          ? 'Se crea en la app: entra con tu correo y, cuando te pregunte <b>¿Con qué negocio vas a trabajar?</b>, toca <b>Crear otro negocio con esta cuenta</b>. Tiene su propia prueba gratis.'
-          : 'Con tu misma cuenta puedes tener otro negocio, con su propia prueba gratis. Escríbenos en <a href="#ayuda">Ayuda</a> y te lo preparamos; después entras en la app con tu correo y eliges con cuál trabajar.') + '</div></div>';
-      V.querySelectorAll('[data-b]').forEach(function (b) { b.addEventListener('click', function () { pick(Number(b.getAttribute('data-b'))); }); });
+      var EMO = { PHONES: '📱', REPAIR: '🔧', COLMADO: '🛒', SUPER: '🛒', HARDWARE: '🔩', CLOTHES: '👕', PHARMACY: '💊', SPA: '💆', CARWASH: '🚗' };
+      return api('GET', '/negocios').then(function (rows) {
+        var by = {}; rows.forEach(function (x) { by[x.id] = x; });
+        V.innerHTML = '<p class="sub">Con tu misma cuenta manejas todos tus negocios. Toca uno para verlo aquí en Mi cuenta.</p><div class="cards">' + me.businesses.map(function (b) {
+          var x = by[b.id] || {}, here = b.id === biz.id, late = b.state === 'READ_ONLY' || b.state === 'GRACE' || b.state === 'SUSPENDED';
+          var unl = !x.maxDevices || x.maxDevices >= 99;
+          return '<div class="uc' + (here ? ' on' : '') + '"><div class="uh"><span class="lo">' + (b.logo ? '<img alt="" src="/cuenta/api/negocio/' + b.id + '/logo">' : esc(b.initials)) + '</span>' +
+            '<div><b title="' + esc(b.name) + '">' + esc(b.name) + '</b><small>' + (EMO[b.type] || '🏪') + ' ' + esc(x.typeName || 'Negocio') + '</small></div></div>' +
+            '<div class="mrow"><span class="chip">' + esc(planTitle(b.plan)) + '</span>' + stateChip(b.state, x.until) + '</div>' +
+            '<div class="mini"><div><b>' + (x.devices || 0) + (unl ? '' : '/' + x.maxDevices) + '</b><span>equipos</span></div><div><b>' + (x.users || 0) + '</b><span>usuarios</span></div>' +
+            '<div><b title="' + money(x.sales30) + '">' + money(x.sales30) + '</b><span>ventas (30 días)</span></div></div>' +
+            '<div class="uf">' + (here ? '<span class="chip g">Abierto aquí</span>' + (late ? '<a class="bt sm" href="#plan">Pagar / renovar</a>' : '<a class="ob sm" href="#plan">Plan y pagar</a>')
+              : '<span class="mut">Último uso: ' + (x.lastUse ? esc(cuando(x.lastUse)) : 'todavía no') + '</span><button class="ob sm" type="button" data-b="' + b.id + '">Abrir este</button>') + '</div></div>';
+        }).join('') +
+          '<div class="dash"><div class="plus">＋</div><b>Crear otro negocio</b><span class="mut">' + (many
+            ? 'Se crea en la app: entra con tu correo y, cuando te pregunte <b>¿Con qué negocio vas a trabajar?</b>, toca <b>Crear otro negocio con esta cuenta</b>. Tiene su propia prueba gratis.'
+            : 'Con su propia prueba gratis. Te lo preparamos y entras con tu mismo correo.') + '</span>' +
+          (me.support ? '<a class="bt g sm" href="' + esc(me.support) + '" target="_blank" rel="noopener">💬 Pedirlo por WhatsApp</a>' : '<a class="ob sm" href="#ayuda">Escríbenos</a>') + '</div></div>';
+        V.querySelectorAll('[data-b]').forEach(function (b) { b.addEventListener('click', function () { pick(Number(b.getAttribute('data-b'))); }); });
+      });
     },
 
+    // Exportar mis datos (maqueta H): cuántos registros tiene cada hoja y el botón grande.
     exportar: function () {
-      V.innerHTML = '<div class="card"><div class="v">Tus datos en Excel</div><div class="mut mt">Un archivo con tres hojas: <b>Productos</b> (código, precio, costo y existencia), <b>Clientes</b> y <b>Ventas</b> de ' + esc(biz.name) + '. ' +
-        'Si tienes muchas ventas, puede tardar un poco en bajar.</div><div class="row mt"><a class="bt g" id="exp" href="/cuenta/exportar/' + biz.id + '" download>📦 Descargar el Excel</a></div></div>' +
-        '<div class="mut">Tus datos son tuyos: si algún día cancelas, los puedes exportar durante 30 días.</div>';
-      $('exp').addEventListener('click', function () { toast('Preparando tu Excel… se descarga en un momento'); });
+      return api('GET', nb() + '/conteos').then(function (c) {
+        var n = function (v) { return (v || 0).toLocaleString('en-US'); };
+        V.innerHTML = '<div class="cards">' +
+          stat('📦', 'g', n(c.products), '', 'productos · código, precio, costo y existencia') +
+          stat('👤', 'b', n(c.clients), '', 'clientes · nombre, teléfono, correo y dirección') +
+          stat('🧾', 'y', n(c.sales), '', 'ventas · fecha, cliente, total y forma de pago') + '</div>' +
+          '<div class="card exp"><div class="ic g">📊</div><div style="flex:1;min-width:0"><b style="font-size:15.5px">Todo en un Excel</b><div class="mut">Un archivo con las tres hojas de ' + esc(biz.name) + '. Si tienes muchas ventas, puede tardar un poco en bajar.</div></div>' +
+          '<a class="bt g" id="exp" href="/cuenta/exportar/' + biz.id + '" download>⬇️ Descargar el Excel</a></div>' +
+          '<p class="mut">🔐 Tus datos son tuyos: si algún día cancelas, los puedes exportar durante 30 días.</p>';
+        $('exp').addEventListener('click', function () { toast('Preparando tu Excel… se descarga en un momento'); });
+      });
     },
 
+    // Datos para mis facturas (maqueta I): el formulario y, a la derecha, cómo sale el recibo con lo que escribes.
     facturas: function () {
-      return api('GET', nb() + '/facturacion').then(function (f) {
-        V.innerHTML = '<div class="card"><div class="mut">Salen en los recibos de Vitrina POS de <b>' + esc(biz.name) + '</b>. Si los dejas vacíos, el recibo sale con el nombre del negocio.</div>' +
+      return Promise.all([api('GET', nb() + '/facturacion'), summary().catch(function () { return null; })]).then(function (x) {
+        var f = x[0], r = x[1], lp = r && r.lastPayment;
+        V.innerHTML = '<div class="cards two">' +
+          '<div class="card"><p class="h3">🧾 Lo que sale en tus recibos de Vitrina POS</p><div class="mut">Para <b>' + esc(biz.name) + '</b>. Si los dejas vacíos, el recibo sale con el nombre del negocio.</div>' +
           '<form id="f-fac" novalidate><label class="fl"><span>Nombre o razón social</span><input name="name" maxlength="120" value="' + esc(f.name) + '"></label>' +
           '<label class="fl"><span>RNC o cédula</span><input name="rnc" inputmode="numeric" maxlength="13" value="' + esc(f.rnc) + '" placeholder="9 números (RNC) u 11 (cédula)"></label>' +
-          '<div class="err" id="e-fac" hidden></div><div class="ok" id="o-fac" hidden></div><button class="bt g mt" type="submit">Guardar</button></form></div>';
+          '<div class="err" id="e-fac" hidden></div><div class="ok" id="o-fac" hidden></div><button class="bt g mt" type="submit">Guardar</button></form></div>' +
+          '<div class="card" style="background:#F6F8F7"><div class="k" style="margin-bottom:8px">Así sale en tu recibo' + (lp ? '' : ' (ejemplo)') + '</div>' +
+          '<div class="rec"><div class="kv first"><b style="font-size:14.5px;text-align:left">Vitrina POS</b><span class="mut">Recibo N.º ' + (lp ? lp.id : '—') + '</span></div>' +
+          '<div class="mut" style="margin-top:8px">Recibido de</div><b id="pv-n" style="font-size:15px;display:block;overflow-wrap:anywhere"></b><div class="mut" id="pv-r"></div><div class="mut" id="pv-b"></div>' +
+          '<div class="kv mt"><span>' + esc(planTitle(lp ? r.lastPaymentPlan : r && r.planName)) + ' · ' + months(lp ? lp.months : 1) + '</span><b>' + money(lp ? lp.amount : r && r.monthly) + '</b></div>' +
+          '<div class="kv"><span>' + (lp ? 'Pagado con ' + esc(method(lp.method)) + ' · ' + esc(day(lp.resolvedAt || lp.at, true)) : 'Cuando pagues tu plan') + '</span>' + (lp ? '<span class="chip g">Pagado</span>' : '') + '</div></div>' +
+          (lp ? '<div class="mrow mt"><a class="ob sm" href="/cuenta/recibo/' + biz.id + '/' + lp.id + '" target="_blank" rel="noopener">🧾 Ver tu último recibo</a></div>' : '') + '</div></div>';
         var form = $('f-fac');
+        function fmt(d) { return d.length === 9 ? 'RNC ' + d.charAt(0) + '-' + d.substr(1, 2) + '-' + d.substr(3, 5) + '-' + d.charAt(8) : d.length === 11 ? 'Cédula ' + d.substr(0, 3) + '-' + d.substr(3, 7) + '-' + d.charAt(10) : d ? 'RNC o cédula: ' + d : ''; }
+        function preview() {
+          var n = form.elements.name.value.trim().replace(/\s+/g, ' '), d = form.elements.rnc.value.replace(/\D/g, '');
+          $('pv-n').textContent = n || biz.name; $('pv-r').textContent = fmt(d);
+          $('pv-b').textContent = n && n !== biz.name ? 'Negocio: ' + biz.name : '';
+        }
+        preview();
+        form.addEventListener('input', preview);
         form.addEventListener('submit', function (ev) {
           ev.preventDefault(); $('e-fac').hidden = true; $('o-fac').hidden = true;
           hold(form.querySelector('button'), 'Guardando…', function () {
             return api('POST', nb() + '/facturacion', { name: form.elements.name.value, rnc: form.elements.rnc.value }).then(function (d) {
-              form.elements.name.value = d.name; form.elements.rnc.value = d.rnc;
+              form.elements.name.value = d.name; form.elements.rnc.value = d.rnc; preview();
+              if (sum) sum.billingDone = !!d.name;
               var o = $('o-fac'); o.textContent = d.note ? 'Guardado. ' + d.note + '.' : 'Guardado'; o.hidden = false;
             }).catch(function (e) { fail(e, $('e-fac')); });
           });
@@ -507,22 +701,32 @@
       });
     },
 
+    // Descargar la app (maqueta J): una tarjeta por sistema con su botón; abajo Vitrina Pedidos.
     descargar: function () {
-      function dl(k, t, s) { return '<a class="card biz" style="text-decoration:none;color:inherit" href="/sitio/descargar/' + k + '"><span class="lo">⬇️</span><div><b>' + t + '</b><div class="mut">' + s + '</div></div></a>'; }
-      V.innerHTML = '<div class="mut" style="margin-bottom:10px">' + (me.latest ? 'Versión más nueva: <b>' + esc(me.latest) + '</b>. ' : '') + 'Instálala y entra con tu correo y tu contraseña. Después se actualiza sola.</div>' +
-        dl('android', 'Android', 'Celulares y tabletas') + dl('windows', 'Windows', 'Computadoras con Windows 10 u 11') +
-        dl('mac-apple', 'Mac (Apple)', 'Mac con chip M1, M2, M3 o más nuevo') + dl('mac-intel', 'Mac (Intel)', 'Mac más viejas, con Intel') +
-        dl('pedidos', 'Vitrina Pedidos', 'La app para que tus clientes te pidan (Android)');
+      V.innerHTML = '<p class="sub">Instálala y entra con tu correo y tu contraseña. Después se actualiza sola.' + (me.latest ? ' Versión de ahora: <b>' + esc(me.latest) + '</b>.' : '') + '</p>' +
+        '<div class="cards two">' + DL.map(function (d) {
+          return '<div class="app"><div class="ic ' + d[2] + '">' + d[1] + '</div><div><b>' + d[3] + '</b><div class="mut">' + d[4] + '</div></div><a class="bt g sm" href="/sitio/descargar/' + d[0] + '">Descargar</a></div>';
+        }).join('') + '</div>' +
+        '<div class="app y"><div class="ic y">🛍️</div><div><b>Vitrina Pedidos</b><div class="mut">La app para que tus clientes te pidan desde su celular (Android)</div></div>' +
+        '<div class="mrow"><a class="ob sm" href="/guia#2.14" target="_blank" rel="noopener">Ver cómo compartirla</a><a class="ob sm" href="/sitio/descargar/pedidos">Descargar</a></div></div>';
     },
 
+    // Seguridad (maqueta K): cambiar la contraseña, cómo cuidamos la cuenta y cerrar en todos los navegadores.
     seguridad: function () {
-      V.innerHTML = '<div class="card"><div class="v">Cambiar la contraseña</div><div class="mut">La misma con la que entras en la app en un equipo nuevo. Los equipos que ya entran siguen igual.</div>' +
+      V.innerHTML = '<div class="cards two">' +
+        '<div class="card"><p class="h3">🔑 Cambiar la contraseña</p><div class="mut">La misma con la que entras en la app en un equipo nuevo. Los equipos que ya entran siguen igual.</div>' +
         '<form id="f-clave" novalidate><label class="fl"><span>Contraseña actual</span><input name="current" type="password" autocomplete="current-password" maxlength="128"></label>' +
         '<label class="fl"><span>Contraseña nueva (8 o más, letras y números)</span><input name="password" type="password" autocomplete="new-password" maxlength="128"></label>' +
         '<label class="fl"><span>Repite la nueva</span><input name="password2" type="password" autocomplete="new-password" maxlength="128"></label>' +
         '<div class="err" id="e-clave" hidden></div><button class="bt g mt" type="submit">Cambiar la contraseña</button></form></div>' +
-        '<div class="card"><div class="v">Cerrar Mi cuenta en todos los navegadores</div><div class="mut">Si entraste en una computadora que no es tuya. Se cierra Mi cuenta en todos lados (también aquí). Tus equipos con la app no se tocan: para eso, usa <a href="#equipos">Equipos</a>.</div>' +
-        '<button class="ob mt" type="button" id="todos">Cerrar en todos los navegadores</button></div>';
+        '<div class="col"><div class="card"><p class="h3">🛡️ Cómo cuidamos tu cuenta</p><div class="kv first"><span>Mi cuenta se cierra sola</span><b>a los 30 min sin usar</b></div>' +
+        '<div class="kv"><span>Si cambias la contraseña</span><b>se cierra en los demás navegadores</b></div>' +
+        '<div class="kv"><span>Tus equipos con la app</span><b id="seg-eq">…</b></div></div>' +
+        '<div class="card"><p class="h3">🚪 ¿Entraste en una computadora que no es tuya?</p><div class="mut">Cierra Mi cuenta en todos los navegadores (también aquí). Tus equipos con la app siguen igual: para eso, usa <a href="#equipos">Equipos</a>.</div>' +
+        '<button class="ob mt" type="button" id="todos">Cerrar en todos los navegadores</button></div></div></div>';
+      summary().then(function (r) {
+        var el = $('seg-eq'); if (el) el.innerHTML = (r.devices.length ? plural(r.devices.length, 'entra', 'entran') : 'ninguno entra todavía') + ' · <a class="lk2" href="#equipos">ver</a>';
+      }).catch(function () { var el = $('seg-eq'); if (el) el.innerHTML = '<a class="lk2" href="#equipos">ver</a>'; });
       var form = $('f-clave');
       form.addEventListener('submit', function (ev) {
         ev.preventDefault(); var box = $('e-clave'); box.hidden = true;
@@ -540,10 +744,19 @@
       });
     },
 
+    // Ayuda (maqueta L): la guía, el WhatsApp y las preguntas de siempre.
     ayuda: function () {
-      V.innerHTML = '<a class="card biz" style="text-decoration:none;color:inherit" href="/guia" target="_blank" rel="noopener"><span class="lo">📖</span><div><b>Guía de uso</b><div class="mut">Cómo se hace cada cosa en Vitrina POS, paso a paso. <span style="white-space:nowrap">Mi cuenta: sección 1.12.</span></div></div></a>' +
-        (me.support ? '<a class="card biz" style="text-decoration:none;color:inherit" href="' + esc(me.support) + '" target="_blank" rel="noopener"><span class="lo">💬</span><div><b>Escribir a Vitrina POS</b><div class="mut">Por WhatsApp: te ayudamos con tu plan, tus pagos o la app.</div></div></a>'
-          : '<a class="card biz" style="text-decoration:none;color:inherit" href="/sitio#contacto"><span class="lo">💬</span><div><b>Escribir a Vitrina POS</b><div class="mut">Nuestros datos de contacto.</div></div></a>');
+      var faq = [['¿Cómo pago por transferencia?', 'En <a href="#plan">Plan y pagar</a> elige por cuánto tiempo, toca <b>Transferencia</b>, transfiere a la cuenta que sale ahí y sube la foto del comprobante. Tu plan se extiende cuando lo aprobemos (te avisamos por correo).'],
+        ['¿Qué pasa si se me vence el plan?', 'Te quedan unos días para seguir vendiendo. Después puedes ver tus datos, pero no vender. Al pagar se reactiva al momento y no pierdes nada.'],
+        ['Llegué al límite de equipos, ¿qué hago?', 'En <a href="#equipos">Equipos</a> quita uno que ya no uses (o que se perdió) y entra en el nuevo. Si necesitas más, <a href="#cambiar">cambia de plan</a>.'],
+        ['¿Cómo le quito el acceso a un empleado?', 'En <a href="#usuarios">Usuarios y accesos</a> toca <b>Quitar el acceso</b> en su tarjeta. Ya no entra con su PIN ni con su correo; sus ventas se quedan. Para devolvérselo, actívalo en la app, en Usuarios.']];
+      V.innerHTML = '<div class="cards two">' +
+        '<a class="app" href="/guia" target="_blank" rel="noopener"><div class="ic g">📖</div><div><b>Guía de uso</b><div class="mut">Cómo se hace cada cosa, paso a paso. <span style="white-space:nowrap">Mi cuenta: sección 1.12.</span></div></div><span class="ob sm">Abrir</span></a>' +
+        (me.support ? '<a class="app" href="' + esc(me.support) + '" target="_blank" rel="noopener"><div class="ic w">💬</div><div><b>Escríbenos por WhatsApp</b><div class="mut">Te ayudamos con tu plan, tus pagos o la app.</div></div><span class="bt g sm">Escribir</span></a>'
+          : '<a class="app" href="/sitio#contacto"><div class="ic w">💬</div><div><b>Escribir a Vitrina POS</b><div class="mut">Nuestros datos de contacto.</div></div><span class="bt g sm">Ver</span></a>') + '</div>' +
+        '<div class="card"><p class="h3">❓ Preguntas frecuentes</p>' + faq.map(function (q, i) {
+          return '<details class="faq' + (i ? '' : ' first') + '"><summary>' + q[0] + '</summary><p>' + q[1] + '</p></details>';
+        }).join('') + '</div>';
     },
   };
 

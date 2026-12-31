@@ -207,7 +207,7 @@ class CuentaTest {
         val cookie = assertNotNull(c.entrar("uno@correo.com").cookie())
         assertEquals(HttpStatusCode.OK, c.getC("/cuenta/api/negocio/${mine.businessId}/resumen", cookie).status)
         // Adivinar el número de otro negocio no sirve: como si no existiera.
-        for (p in listOf("resumen", "cobro", "planes", "pagos", "equipos", "usuarios", "facturacion"))
+        for (p in listOf("resumen", "cobro", "planes", "pagos", "equipos", "usuarios", "facturacion", "conteos"))
             assertEquals(HttpStatusCode.NotFound, c.getC("/cuenta/api/negocio/${other.businessId}/$p", cookie).status, p)
         assertEquals(HttpStatusCode.NotFound, c.postJson("/cuenta/api/negocio/${other.businessId}/equipos/quitar", CuentaQuitarEquipo(other.deviceId), cookie).status)
         assertEquals(HttpStatusCode.NotFound, c.postJson("/cuenta/api/negocio/${other.businessId}/pagar", com.vitrinapos.net.PlanPayRequest(1, "tarjeta"), cookie).status)
@@ -227,6 +227,71 @@ class CuentaTest {
         val r: CuentaResumen = c.getC("/cuenta/api/negocio/${me.businesses[1].id}/resumen", cookie).body()
         assertEquals("Ferretería Ñandú", r.business.name)
         assertEquals("PC 2", r.devices.single().name)
+    }
+
+    /** Lo que muestran las tarjetas nuevas (maquetas A–H): usuarios, equipos, Mis negocios, Exportar, Pagos y Primeros pasos. */
+    @Test
+    fun datosDeLasTarjetasNuevas() = testApplication {
+        val c = api()
+        val creds = signup("tarjetas@correo.com", "Daniel Comunicaciones", "PHONES")
+        val biz = creds.businessId
+        val repo = server.tenants.repo(biz)
+        server.latestSeen = "1.116.0"
+        server.control.setPlanLimits(server.control.subscription(biz)!!.planId, 5, 10, 1)
+        server.control.touchDevice(creds.deviceId, "1.113.0")
+        val ana = repo.saveUser(null, "Ana Pérez", "5678", Roles.SELLER, true)
+        repo.applyLocal(Op.SetUserProfile(ana, phone = "829-555-0177", cedula = "001-7654321-0", jobTitle = "Cajera"))
+        val luis = repo.saveUser(null, "Luis Gómez", "2468", Roles.TECH, true)
+        val inv = server.control.invite(biz, luis, "luis@correo.com")
+        server.control.activateMember(inv, server.control.createMemberAccount("luis@correo.com", Secure.hashPassword("Mostrador2026"), "Luis Gómez"))
+        val pedro = repo.saveUser(null, "Pedro Rosario", "1357", Roles.SELLER, true)
+        repo.applyLocal(Op.SetUserActive(pedro, false, "Dueño"), "Dueño", "Nube")
+        val cel = server.registerDevice(biz, "Celular de Ana", "Android", false, memberUser = ana)
+        // Dos ventas de Ana y una anulada que no cuenta; un cliente.
+        repeat(3) { i -> repo.applyLocal(Op.SaveProduct(ProductDraft(null, "Cargador $i", "C$i", null, null, 10_000, 25_000, 9.0, 0.0, "und", true, true, null, ""), "Dueño")) }
+        repo.applyLocal(Op.SaveClient(null, "José Núñez", "809-555-0101", "", "", "", ""))
+        val p = repo.db.productQueries.selectActive().executeAsList().first()
+        repo.applyLocal(Op.OpenCash(100_000, "x", "Caja"))
+        val now = System.currentTimeMillis()
+        repeat(2) { repo.applyLocal(Op.RecordSale(listOf(CartLine.of(p, 1.0)), null, "Consumidor final", 0, PaymentMethods.CASH, 25_000, null, "x", ana, "Ana Pérez", now)) }
+        val cookie = assertNotNull(c.entrar("tarjetas@correo.com").cookie())
+
+        val raw = c.getC("/cuenta/api/negocio/$biz/usuarios", cookie).bodyAsText()
+        assertFalse(raw.contains("001-7654321-0") || raw.contains("pinHash") || raw.contains("salary"), "nada de cédula, PIN ni salario")
+        val users = json.decodeFromString<List<CuentaUsuario>>(raw)
+        users.first().let { assertTrue(it.owner); assertEquals("dueño", it.access); assertEquals("tarjetas@correo.com", it.email) }
+        users.first { it.id == ana }.let { assertEquals("pin", it.access); assertEquals("829-555-0177", it.phone); assertEquals("Cajera", it.jobTitle); assertEquals(2, it.salesMonth); assertNotNull(it.lastSale); assertTrue(it.since > 0) }
+        users.first { it.id == luis }.let { assertEquals("correo", it.access); assertEquals("luis@correo.com", it.email); assertNull(it.lastSale) }
+        users.first { it.id == pedro }.let { assertFalse(it.active); assertFalse(it.entersApp); assertFalse(it.canRemove); assertEquals("sin-acceso", it.access); assertNotNull(it.offSince) }
+        assertEquals(pedro, users.last().id, "los que no tienen acceso, al final")
+
+        val devs: List<CuentaEquipo> = c.getC("/cuenta/api/negocio/$biz/equipos", cookie).body()
+        assertTrue(devs.first { it.id == creds.deviceId }.outdated, "1.113.0 es más vieja que 1.116.0")
+        devs.first { it.id == cel.deviceId }.let { assertTrue(it.personal); assertEquals("Ana Pérez", it.user); assertFalse(it.outdated) }
+
+        assertEquals(CuentaConteos(3, 1, 2), c.getC("/cuenta/api/negocio/$biz/conteos", cookie).body<CuentaConteos>())
+
+        var r: CuentaResumen = c.getC("/cuenta/api/negocio/$biz/resumen", cookie).body()
+        assertFalse(r.billingDone)
+        c.postJson("/cuenta/api/negocio/$biz/facturacion", CuentaFacturas("Daniel Comunicaciones SRL", ""), cookie)
+        r = c.getC("/cuenta/api/negocio/$biz/resumen", cookie).body()
+        assertTrue(r.billingDone)
+        val plan = server.control.subscription(biz)!!.planId
+        server.billing.approve(server.control.addPayment(biz, plan, 1, 100_000, "paypal", "", ""))
+        val pays: CuentaPagos = c.getC("/cuenta/api/negocio/$biz/pagos", cookie).body()
+        assertEquals(server.control.plan(plan)!!.name, pays.planNames[plan])
+        assertNotNull(pays.paidUntil)
+        assertEquals(server.control.plan(plan)!!.name, c.getC("/cuenta/api/negocio/$biz/resumen", cookie).body<CuentaResumen>().lastPaymentPlan)
+
+        val cards: List<CuentaNegocioDatos> = c.getC("/cuenta/api/negocios", cookie).body()
+        cards.single().let { assertEquals(biz, it.id); assertEquals(2, it.devices); assertEquals(50_000, it.sales30); assertEquals(3, it.users); assertEquals("Celulares y accesorios", it.typeName) }
+
+        // Otra cuenta: no ve nada de este negocio (como si no existiera) y en Mis negocios solo sale el suyo.
+        val other = signup("ajena@correo.com", "Otra Tienda", "COLMADO")
+        val cookie2 = assertNotNull(c.entrar("ajena@correo.com").cookie())
+        for (x in listOf("usuarios", "equipos", "conteos", "pagos", "resumen")) assertEquals(HttpStatusCode.NotFound, c.getC("/cuenta/api/negocio/$biz/$x", cookie2).status, x)
+        assertEquals(listOf(other.businessId), c.getC("/cuenta/api/negocios", cookie2).body<List<CuentaNegocioDatos>>().map { it.id })
+        assertEquals(HttpStatusCode.Unauthorized, c.getC("/cuenta/api/negocios", null).status)
     }
 
     @Test
@@ -317,7 +382,8 @@ class CuentaTest {
         val ok = c.postJson("/cuenta/api/negocio/$biz/usuarios/quitar", CuentaQuitarUsuario(ana), cookie)
         assertEquals(HttpStatusCode.OK, ok.status, ok.bodyAsText())
         assertFalse(Hr.canEnter(repo.db.appUserQueries.selectById(ana).executeAsOne()))
-        assertTrue(ok.body<List<CuentaUsuario>>().none { it.id == ana })
+        // Sigue en la lista, sin acceso (como en la maqueta): no se le puede volver a quitar y se activa en la app.
+        ok.body<List<CuentaUsuario>>().first { it.id == ana }.let { assertFalse(it.active); assertFalse(it.canRemove); assertEquals("sin-acceso", it.access); assertNotNull(it.offSince) }
         val ev = repo.db.auditQueries.between(0, Long.MAX_VALUE).executeAsList().first { it.action == "Desactivó un usuario" }
         assertTrue(ev.detail.contains("Ana Rosario")); assertEquals("Mi cuenta", ev.device)
         assertEquals(HttpStatusCode.NotFound, c.postJson("/cuenta/api/negocio/$biz/usuarios/quitar", CuentaQuitarUsuario(ana), cookie).status)
