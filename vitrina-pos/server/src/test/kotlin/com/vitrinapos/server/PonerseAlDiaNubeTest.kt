@@ -83,7 +83,7 @@ class PonerseAlDiaNubeTest {
 
     @Test
     fun soloLasTablasPedidasPorPaginasYElCelularSePoneAlDia(): Unit = runBlocking {
-        val creds = CloudClient.signup(url, SignupRequest("jefe@celulares.com", "Clave2026", "Bladimir", "Bladi Tech Celular", "PHONES", "1234", "Compu", "Mac"))
+        val creds = CloudClient.signup(url, SignupRequest("jefe@celulares.com", "Mostrador2026", "Bladimir", "Bladi Tech Celular", "PHONES", "1234", "Compu", "Mac"))
         val (a, ca) = device(creds)
         ca.pull()
         val admin = a.db.appUserQueries.selectAll().executeAsList().single()

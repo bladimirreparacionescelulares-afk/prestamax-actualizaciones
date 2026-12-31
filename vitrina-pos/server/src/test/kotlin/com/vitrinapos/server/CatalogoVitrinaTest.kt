@@ -97,7 +97,7 @@ class CatalogoVitrinaTest {
 
     /** Un negocio nuevo con su caja ya adentro (usuario con PIN). */
     private suspend fun shop(email: String, name: String): Shop {
-        val creds = CloudClient.signup(url, SignupRequest(email, "Clave2026", "Dueño", name, "COLMADO", "1234", "Caja 1", "Windows"))
+        val creds = CloudClient.signup(url, SignupRequest(email, "Mostrador2026", "Dueño", name, "COLMADO", "1234", "Caja 1", "Windows"))
         val dir = Files.createTempDirectory("equipo").toFile()
         Repository(ServerPlatform(dir, Secure.bytes(32))).apply { metaPut("deviceId", creds.deviceId); metaPut("role", "cloud"); close() }
         val repo = Repository(ServerPlatform(dir, Secure.bytes(32)))

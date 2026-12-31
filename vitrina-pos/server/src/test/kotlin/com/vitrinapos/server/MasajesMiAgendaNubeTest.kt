@@ -91,7 +91,7 @@ class MasajesMiAgendaNubeTest {
     @Test
     fun laTerapeutaSoloMarcaYAnotaLasSuyas() = testApplication {
         val c = api()
-        val cred: DeviceCredentials = c.postJson("/v1/cuentas", SignupRequest("spa@miagenda.com", "Clave2026", "Ana", "Spa Armonía", "SPA", "1234", "Tableta", "Windows")).body()
+        val cred: DeviceCredentials = c.postJson("/v1/cuentas", SignupRequest("spa@miagenda.com", "Mostrador2026", "Ana", "Spa Armonía", "SPA", "1234", "Tableta", "Windows")).body()
         val t: TokenResponse = c.postJson("/v1/sesion/ficha", TokenRequest(cred.deviceId, cred.deviceSecret)).body()
         val repo = server.tenants.repo(cred.businessId)
         val admin = repo.db.appUserQueries.selectAll().executeAsList().single()

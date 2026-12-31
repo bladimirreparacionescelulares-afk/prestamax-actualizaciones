@@ -161,7 +161,7 @@ class AvisosPushTest {
     private class Session(val biz: Long, val token: String, val user: String)
 
     private suspend fun HttpClient.business(): Session {
-        val c: DeviceCredentials = postJson("/v1/cuentas", SignupRequest("super@esquina.com", "Clave2026", "Bladimir", "Súper La Esquina", "SUPER", "1234", "Caja 1", "Android")).body()
+        val c: DeviceCredentials = postJson("/v1/cuentas", SignupRequest("super@esquina.com", "Mostrador2026", "Bladimir", "Súper La Esquina", "SUPER", "1234", "Caja 1", "Android")).body()
         val t: TokenResponse = postJson("/v1/sesion/ficha", TokenRequest(c.deviceId, c.deviceSecret)).body()
         val admin = server.tenants.repo(c.businessId).db.appUserQueries.selectAll().executeAsList().single()
         val u: UserTokenResponse = postJson("/v1/sesion/usuario", UserLoginRequest(admin.id, "1234"), t.token).body()
@@ -320,7 +320,7 @@ class AvisosPushTest {
     fun conCuentaTodosSusPedidosYAlSalirSeBorra() = testApplication {
         start()
         val c = api()
-        val ses: CliSession = c.postJson("/v1/clientes/registro", CliRegisterReq("Laura Méndez", "809-555-0142", "laura@correo.com", "Clave2026"), ip = "10.2.0.1").body()
+        val ses: CliSession = c.postJson("/v1/clientes/registro", CliRegisterReq("Laura Méndez", "809-555-0142", "laura@correo.com", "Mostrador2026"), ip = "10.2.0.1").body()
         val phone = Phone("cuenta")
         val r = c.postJson("/v1/avisos/suscribir", phone.req(), ses.token, ip = "10.2.0.1")
         assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())

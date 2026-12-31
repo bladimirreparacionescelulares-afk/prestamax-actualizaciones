@@ -72,7 +72,7 @@ class PanelEditarTest {
         put("/admin/v1$path") { contentType(ContentType.Application.Json); setBody(body); token?.let { header("Authorization", "Bearer $it") } }
 
     private fun create(email: String, name: String, type: String, plan: String): Long =
-        runBlocking { server.createFromSignup(SignupRequest(email, "Clave2026", "Dueño Uno", name, type, "1234", plan = plan)) }
+        runBlocking { server.createFromSignup(SignupRequest(email, "Mostrador2026", "Dueño Uno", name, type, "1234", plan = plan)) }
 
     /** Una consulta directa a la base central. */
     private fun <T> sql(q: String, vararg a: Any?, map: (java.sql.ResultSet) -> T): List<T> = DriverManager.getConnection(url).use { c ->
@@ -217,7 +217,7 @@ class PanelEditarTest {
         assertEquals(listOf("Dueño", "Correo", "WhatsApp", "Teléfono", "RNC"), res.body<BusinessEdited>().changed)
         // Cuenta: nombre y correo (entra con el nuevo; el código para recuperar que se mandó al de antes ya no sirve).
         assertEquals("Pedro Pérez" to "pedro@nuevo.do", sql("SELECT nombre, correo FROM cuenta WHERE id = ?", accId) { it.getString(1) to it.getString(2) }.single())
-        assertEquals(accId, server.checkOwner("pedro@nuevo.do", "Clave2026").id)
+        assertEquals(accId, server.checkOwner("pedro@nuevo.do", "Mostrador2026").id)
         assertNull(server.control.accountByEmail("dueno@uno.do"))
         assertEquals(0, sql("SELECT COUNT(*) FROM restablecimiento WHERE cuenta_id = ? AND NOT usado", accId) { it.getInt(1) }.single())
         assertTrue(mailer.sent.any { it.first == "dueno@uno.do" } && mailer.sent.any { it.first == "pedro@nuevo.do" }, "se avisa a los dos correos")

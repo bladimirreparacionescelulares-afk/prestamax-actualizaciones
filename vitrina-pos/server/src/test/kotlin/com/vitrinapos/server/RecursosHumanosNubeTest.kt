@@ -91,7 +91,7 @@ class RecursosHumanosNubeTest {
     @Test
     fun empleadosSinEntradaYVolantesPorCorreo() = testApplication {
         val c = api()
-        val cred: DeviceCredentials = c.postJson("/v1/cuentas", SignupRequest("rrhh@colmado.com", "Clave2026", "Bladimir", "Repuestos Sánchez", "COLMADO", "1234", "Caja 1", "Windows")).body()
+        val cred: DeviceCredentials = c.postJson("/v1/cuentas", SignupRequest("rrhh@colmado.com", "Mostrador2026", "Bladimir", "Repuestos Sánchez", "COLMADO", "1234", "Caja 1", "Windows")).body()
         val t: TokenResponse = c.postJson("/v1/sesion/ficha", TokenRequest(cred.deviceId, cred.deviceSecret)).body()
         val repo = server.tenants.repo(cred.businessId)
         val admin = repo.db.appUserQueries.selectAll().executeAsList().single()

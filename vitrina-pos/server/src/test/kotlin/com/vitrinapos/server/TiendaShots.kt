@@ -38,7 +38,7 @@ class TiendaShots {
         val port = 18097
         val engine = embeddedServer(Netty, port = port, host = "127.0.0.1") { vitrinaApi(server) }.start(false)
         try {
-            val creds = runBlocking { server.signup(SignupRequest("super@esquina.com", "Clave2026", "Bladimir", "Súper La Esquina", "SUPER", "1234", "Caja 1", "Windows")) }!!
+            val creds = runBlocking { server.signup(SignupRequest("super@esquina.com", "Mostrador2026", "Bladimir", "Súper La Esquina", "SUPER", "1234", "Caja 1", "Windows")) }!!
             val repo = server.tenants.repo(creds.businessId)
             fun cat(n: String) = repo.applyLocal(Op.SaveCategory(null, n, 0)).toString().toLong()
             val viveres = cat("Víveres"); val bebidas = cat("Bebidas"); val lacteos = cat("Lácteos"); val carnes = cat("Carnes")

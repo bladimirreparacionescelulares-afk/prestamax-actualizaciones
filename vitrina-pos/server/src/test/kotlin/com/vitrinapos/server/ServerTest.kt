@@ -81,7 +81,7 @@ class ServerTest {
         postJson("/v1/operaciones", OpRequest(opId, op), token, user)
 
     private suspend fun HttpClient.signup(email: String = "dueno@mitienda.com"): DeviceCredentials =
-        postJson("/v1/cuentas", SignupRequest(email, "Clave2026", "Bladimir", "Mi Tienda", "PHONES", "1234", "Caja 1", "Android")).body()
+        postJson("/v1/cuentas", SignupRequest(email, "Mostrador2026", "Bladimir", "Mi Tienda", "PHONES", "1234", "Caja 1", "Android")).body()
 
     private suspend fun HttpClient.deviceToken(c: DeviceCredentials): TokenResponse = postJson("/v1/sesion/ficha", TokenRequest(c.deviceId, c.deviceSecret)).body()
 
@@ -92,9 +92,9 @@ class ServerTest {
         val c = api()
         // Validaciones del alta.
         assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/cuentas", SignupRequest("x@y.com", "corta", "A", "B", "", "1234")).status)
-        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/cuentas", SignupRequest("no-es-correo", "Clave2026", "A", "B", "", "1234")).status)
+        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/cuentas", SignupRequest("no-es-correo", "Mostrador2026", "A", "B", "", "1234")).status)
         val creds = c.signup()
-        assertEquals(HttpStatusCode.Conflict, c.postJson("/v1/cuentas", SignupRequest("DUENO@mitienda.com", "Clave2026", "Otro", "Otra", "", "1111")).status)
+        assertEquals(HttpStatusCode.Conflict, c.postJson("/v1/cuentas", SignupRequest("DUENO@mitienda.com", "Mostrador2026", "Otro", "Otra", "", "1111")).status)
 
         // El equipo pide su ficha; con una llave equivocada, no.
         assertEquals(HttpStatusCode.Unauthorized, c.postJson("/v1/sesion/ficha", TokenRequest(creds.deviceId, "mala")).status)
@@ -160,7 +160,7 @@ class ServerTest {
         val buy = c.op(Op.SavePurchase(null, "", "", "", 0, listOf(PurchaseLine(1, 1.0, 100)), 0, "Contado", "", ""), t.token, ut.token)
         assertEquals(HttpStatusCode.Forbidden, buy.status)
         assertTrue(buy.bodyAsText().contains("módulo de Inventario"))
-        val second = c.postJson("/v1/sesion/equipo", LoginRequest("dueno@mitienda.com", "Clave2026", "Caja 2"))
+        val second = c.postJson("/v1/sesion/equipo", LoginRequest("dueno@mitienda.com", "Mostrador2026", "Caja 2"))
         assertEquals(HttpStatusCode.Forbidden, second.status)
         assertTrue(second.bodyAsText().contains("1 equipo"))
         // Un módulo suelto lo habilita.
@@ -209,7 +209,7 @@ class ServerTest {
         assertTrue("facturacion" in offer.plans.first { it.id == "farmacia-pro" }.modules && "facturacion" !in f.modules)
 
         // Una tienda en plan Negocio: aseguradoras y lotes, rechazados.
-        val shop = c.postJson("/v1/cuentas", SignupRequest("tienda@colmado.com", "Clave2026", "Ana", "Colmado Ana", "COLMADO", "1234", "Caja", "Android", plan = "negocio")).body<DeviceCredentials>()
+        val shop = c.postJson("/v1/cuentas", SignupRequest("tienda@colmado.com", "Mostrador2026", "Ana", "Colmado Ana", "COLMADO", "1234", "Caja", "Android", plan = "negocio")).body<DeviceCredentials>()
         val t = c.deviceToken(shop)
         val admin = server.tenants.repo(shop.businessId).db.appUserQueries.selectAll().executeAsList().single()
         val ut: UserTokenResponse = c.userToken(t.token, admin.id, "1234").body()
@@ -219,7 +219,7 @@ class ServerTest {
         assertEquals(HttpStatusCode.Forbidden, c.op(Op.SaveLot(null, 1, "L1", System.currentTimeMillis(), 1.0), t.token, ut.token).status)
 
         // Una farmacia con el plan Farmacia: llega con los dos módulos encendidos y puede registrar su ARS.
-        val ph = c.postJson("/v1/cuentas", SignupRequest("farmacia@angeles.com", "Clave2026", "Luis", "Farmacia Los Ángeles", "PHARMACY", "1234", "Caja", "Android", plan = "farmacia")).body<DeviceCredentials>()
+        val ph = c.postJson("/v1/cuentas", SignupRequest("farmacia@angeles.com", "Mostrador2026", "Luis", "Farmacia Los Ángeles", "PHARMACY", "1234", "Caja", "Android", plan = "farmacia")).body<DeviceCredentials>()
         val pt = c.deviceToken(ph)
         assertTrue("farmacia" in pt.entitlements.modules && "seguros" in pt.entitlements.modules)
         val st = server.tenants.repo(ph.businessId).settings.value
@@ -229,11 +229,11 @@ class ServerTest {
         assertEquals(HttpStatusCode.OK, c.op(Op.SaveInsurer(null, "ARS Humano", "", 80, 30), pt.token, put.token).status)
 
         // Una farmacia no puede registrarse con un plan general ni de otro tipo; sin elegir, entra al recomendado de farmacia.
-        val wrong = c.postJson("/v1/cuentas", SignupRequest("farmacia@sanrafael.com", "Clave2026", "Rosa", "Farmacia San Rafael", "PHARMACY", "1234", "Caja", "Android", plan = "negocio"))
+        val wrong = c.postJson("/v1/cuentas", SignupRequest("farmacia@sanrafael.com", "Mostrador2026", "Rosa", "Farmacia San Rafael", "PHARMACY", "1234", "Caja", "Android", plan = "negocio"))
         assertEquals(HttpStatusCode.BadRequest, wrong.status)
         assertTrue(wrong.bodyAsText().contains("no es para farmacia"))
-        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/cuentas", SignupRequest("farmacia@sanrafael.com", "Clave2026", "Rosa", "Farmacia San Rafael", "PHARMACY", "1234", plan = "lavadero")).status)
-        val ph2 = c.postJson("/v1/cuentas", SignupRequest("farmacia@sanrafael.com", "Clave2026", "Rosa", "Farmacia San Rafael", "PHARMACY", "1234", "Caja", "Android")).body<DeviceCredentials>()
+        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/cuentas", SignupRequest("farmacia@sanrafael.com", "Mostrador2026", "Rosa", "Farmacia San Rafael", "PHARMACY", "1234", plan = "lavadero")).status)
+        val ph2 = c.postJson("/v1/cuentas", SignupRequest("farmacia@sanrafael.com", "Mostrador2026", "Rosa", "Farmacia San Rafael", "PHARMACY", "1234", "Caja", "Android")).body<DeviceCredentials>()
         assertEquals("farmacia", server.control.subscription(ph2.businessId)!!.planId)
         assertTrue(server.control.extraModules(ph2.businessId).isEmpty())
 
@@ -269,17 +269,17 @@ class ServerTest {
         assertTrue(offer.plans.all { it.description.isNotBlank() })
 
         // El cliente elige el plan al crear la cuenta: un centro de masajes llega con su plan y el módulo encendido.
-        val spa = c.postJson("/v1/cuentas", SignupRequest("spa@armonia.com", "Clave2026", "Laura", "Spa Armonía", "SPA", "1234", "Caja", "Android", plan = "spa", period = "anual")).body<DeviceCredentials>()
+        val spa = c.postJson("/v1/cuentas", SignupRequest("spa@armonia.com", "Mostrador2026", "Laura", "Spa Armonía", "SPA", "1234", "Caja", "Android", plan = "spa", period = "anual")).body<DeviceCredentials>()
         assertEquals("anual", server.control.subscription(spa.businessId)!!.period)
         val t = c.deviceToken(spa)
         assertEquals("spa", t.entitlements.plan)
         assertTrue("spa" in t.entitlements.modules)
         assertTrue(server.tenants.repo(spa.businessId).settings.value.modSpa)
         // Un plan que no existe u oculto no se puede elegir.
-        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/cuentas", SignupRequest("x@otro.com", "Clave2026", "A", "B", "COLMADO", "1234", plan = "nada")).status)
+        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/cuentas", SignupRequest("x@otro.com", "Mostrador2026", "A", "B", "COLMADO", "1234", plan = "nada")).status)
 
         // Una tienda en plan Negocio no tiene masajes; el administrador se lo vende aparte y le aparece encendido.
-        val shop = c.postJson("/v1/cuentas", SignupRequest("tienda@ropa.com", "Clave2026", "Ana", "Boutique", "CLOTHES", "1234", "Caja", "Windows", plan = "negocio")).body<DeviceCredentials>()
+        val shop = c.postJson("/v1/cuentas", SignupRequest("tienda@ropa.com", "Mostrador2026", "Ana", "Boutique", "CLOTHES", "1234", "Caja", "Windows", plan = "negocio")).body<DeviceCredentials>()
         assertTrue("spa" !in c.deviceToken(shop).entitlements.modules)
         assertTrue(!server.tenants.repo(shop.businessId).settings.value.modSpa)
         c.postJson("/admin/v1/negocios/${shop.businessId}/modulos", ModuleChange("spa", true, 150000), adminToken)
@@ -426,12 +426,17 @@ class ServerTest {
     fun contrasenaPanelYEquipos() = testApplication {
         val c = api()
         val creds = c.signup()
+        // Una sesión del dueño abierta antes de recuperar la contraseña (como la de un ladrón que la sabía).
+        val before = c.postJson("/v1/sesion/dueno", OwnerLoginRequest("dueno@mitienda.com", "Mostrador2026")).body<OwnerTokenResponse>()
+        assertEquals(HttpStatusCode.OK, c.get("/v1/equipos") { header("Authorization", "Bearer ${before.token}") }.status)
         // Recuperar la contraseña con el código del correo.
         c.postJson("/v1/contrasena/olvide", ForgotRequest("dueno@mitienda.com"))
         val code = Regex("\\d{6}").find(mailer.sent.last().second)!!.value
         assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/contrasena/restablecer", ResetRequest("dueno@mitienda.com", "000000", "Nueva2026")).status)
         assertEquals(HttpStatusCode.OK, c.postJson("/v1/contrasena/restablecer", ResetRequest("dueno@mitienda.com", code, "Nueva2026")).status)
         assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/contrasena/restablecer", ResetRequest("dueno@mitienda.com", code, "Otra2026x")).status) // ya se usó
+        // La sesión de antes ya no vale: la contraseña cambió.
+        assertEquals(HttpStatusCode.Unauthorized, c.get("/v1/equipos") { header("Authorization", "Bearer ${before.token}") }.status)
         // Pedir un código para un correo que no existe responde igual (no revela cuentas).
         assertEquals(HttpStatusCode.OK, c.postJson("/v1/contrasena/olvide", ForgotRequest("nadie@x.com")).status)
 

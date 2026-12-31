@@ -738,7 +738,7 @@ fun Route.pantallaApi(s: VitrinaServer, tv: PantallaTv) {
     /** Quien cambia la pantalla: el dueño con su correo o un usuario con permiso de Configuración. Negocio, nombre, equipo y sucursal. */
     suspend fun ApplicationCall.manager(): Triple<Long, String, Pair<String, Long>> {
         val c = bearer()?.let { Secure.verify(s.config.tokenSecret, it) } ?: throw ApiError(HttpStatusCode.Unauthorized, "Entra de nuevo")
-        if (c.kind == "dueño") { tv.requirePlan(c.business); return Triple(c.business, "Dueño", "Nube" to com.vitrinapos.data.MAIN_BRANCH) }
+        if (c.kind == "dueño") { if (!s.ownerValid(c)) throw ApiError(HttpStatusCode.Unauthorized, "Entra de nuevo"); tv.requirePlan(c.business); return Triple(c.business, "Dueño", "Nube" to com.vitrinapos.data.MAIN_BRANCH) }
         val ctx = s.device(this)
         val repo = s.tenants.repo(ctx.claims.business)
         val users = com.vitrinapos.data.Hr.loginUsers(repo.db.appUserQueries.selectAll().executeAsList())

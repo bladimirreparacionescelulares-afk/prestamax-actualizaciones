@@ -85,7 +85,7 @@ class SalidasTest {
     fun unCorreoLentoNoDetieneLaRespuesta() = testApplication {
         val resend = FakeResend().apply { hold = CountDownLatch(1) }
         val server = newServer(resend)
-        server.control.createAccount("dueno@tienda.do", "Clave2026", "Dueña", "Tienda", "", "pro", 14)
+        server.control.createAccount("dueno@tienda.do", "Mostrador2026", "Dueña", "Tienda", "", "pro", 14)
         application { vitrinaApi(server) }
         val c = createClient { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } }
         // Resend se queda callado (hasta 10 s): "Olvidé mi contraseña" contesta igual enseguida.
@@ -222,7 +222,7 @@ class SalidasTest {
         val e = assertFailsWith<OutboundInTransaction> { server.control.tx { server.pay.paypalTest(keys) } }
         assertTrue(e.message!!.contains("transacción"), e.message)
         // Con el candado de escritura de la base de un negocio, tampoco.
-        val (_, biz) = server.control.createAccount("candado@tienda.do", "Clave2026", "Ana", "Tienda", "", "pro", 14)
+        val (_, biz) = server.control.createAccount("candado@tienda.do", "Mostrador2026", "Ana", "Tienda", "", "pro", 14)
         val repo = server.tenants.repo(biz)
         assertFailsWith<OutboundInTransaction> { synchronized(repo.writeLock) { server.pay.paypalTest(keys) } }
         assertEquals(1, calls.get())

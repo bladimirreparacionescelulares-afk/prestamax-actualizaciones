@@ -89,7 +89,7 @@ class EstabilidadTest {
 
     /** Un negocio con su equipo autorizado: devuelve la ficha del equipo. */
     private fun deviceToken(server: VitrinaServer, port: Int): Pair<Long, String> {
-        val creds = runBlocking { server.signup(SignupRequest("dueno${Secure.digits(5)}@mitienda.com", "Clave2026", "Ana", "Mi Tienda", "PHONES", "1234", "Caja 1", "Android")) }!!
+        val creds = runBlocking { server.signup(SignupRequest("dueno${Secure.digits(5)}@mitienda.com", "Mostrador2026", "Ana", "Mi Tienda", "PHONES", "1234", "Caja 1", "Android")) }!!
         val body = json.encodeToString(TokenRequest.serializer(), TokenRequest(creds.deviceId, creds.deviceSecret))
         val r = http.send(req(port, "/v1/sesion/ficha", null, 10).header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
             HttpResponse.BodyHandlers.ofString())

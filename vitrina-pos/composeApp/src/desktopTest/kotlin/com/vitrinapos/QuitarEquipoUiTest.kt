@@ -127,7 +127,7 @@ class QuitarEquipoUiTest {
             }
             val fields = onAllNodes(hasSetTextAction())
             fields[0].performTextReplacement("morontad01@correo.com")
-            fields[1].performTextReplacement("Clave2026")
+            fields[1].performTextReplacement("Mostrador2026")
             onNodeWithText("Entrar").performClick()
             // El mensaje sigue igual; "cambia de plan" es un enlace y debajo, "Quitar un equipo".
             until("el límite de equipos") { has(hasTestTag("limite-equipos")) }
@@ -137,12 +137,12 @@ class QuitarEquipoUiTest {
             onNodeWithTag("quitar-un-equipo").performClick()
             until("la lista de equipos") { has(hasText("DESKTOP-IHV6BPR")) }
             assertTrue(has(hasText("¿Cuál equipo quitas?")) && has(hasText("Windows · 1.111.1 · usado hace 3 días")))
-            assertEquals(LoginDevicesRequest("morontad01@correo.com", "Clave2026", 7), cloud.listAsked)
+            assertEquals(LoginDevicesRequest("morontad01@correo.com", "Mostrador2026", 7), cloud.listAsked)
             shot("frame-c-$name-2-cual-quitas")
             onNodeWithTag("quitar-eq_viejo").performClick()
             // Quita el equipo viejo y vuelve a entrar sola en el mismo negocio.
             until("entró", 15_000) { closed }
-            assertEquals(RemoveLoginDeviceRequest("morontad01@correo.com", "Clave2026", 7, "eq_viejo", "Laptop nueva"), cloud.removed)
+            assertEquals(RemoveLoginDeviceRequest("morontad01@correo.com", "Mostrador2026", 7, "eq_viejo", "Laptop nueva"), cloud.removed)
             assertEquals(2, cloud.logins)
             assertEquals("eq_nuevo", g.repo.metaGet("cloud.device"))
             opened += changePlanUrl(cloud.url, "MorontaD01@correo.com")
@@ -166,7 +166,7 @@ class QuitarEquipoUiTest {
             }
             val fields = onAllNodes(hasSetTextAction())
             fields[0].performTextReplacement("ana@correo.com")
-            fields[1].performTextReplacement("Clave2026")
+            fields[1].performTextReplacement("Mostrador2026")
             onNodeWithText("Entrar").performClick()
             until("el límite de equipos") { has(hasTestTag("quitar-un-equipo")) }
             onNodeWithTag("quitar-un-equipo").performClick()

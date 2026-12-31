@@ -80,7 +80,7 @@ class CloudEndToEndTest {
 
     @Test
     fun sucursalesEnLaNube(): Unit = runBlocking {
-        val creds = CloudClient.signup(url, SignupRequest("suc@tienda.com", "Clave2026", "Bladimir", "Repuestos Sánchez", "PHONES", "1234", "Caja Principal", "Android"))
+        val creds = CloudClient.signup(url, SignupRequest("suc@tienda.com", "Mostrador2026", "Bladimir", "Repuestos Sánchez", "PHONES", "1234", "Caja Principal", "Android"))
         val (a, ca) = device(creds)
         ca.pull()
         val admin = a.db.appUserQueries.selectAll().executeAsList().single()
@@ -94,8 +94,8 @@ class CloudEndToEndTest {
         ca.pull()
         assertEquals(setOf("Principal", "Sucursal Norte"), a.branches.value.map { it.name }.toSet().ifEmpty { a.db.branchQueries.selectAll().executeAsList().map { it.name }.toSet() })
         // Un equipo nuevo entra eligiendo la sucursal Norte.
-        assertEquals(listOf("Principal", "Sucursal Norte"), CloudClient.branches(url, "suc@tienda.com", "Clave2026", creds.businessId).map { it.name })
-        val credsB = CloudClient.login(url, LoginRequest("suc@tienda.com", "Clave2026", "Caja Norte", "Windows", creds.businessId, norte))
+        assertEquals(listOf("Principal", "Sucursal Norte"), CloudClient.branches(url, "suc@tienda.com", "Mostrador2026", creds.businessId).map { it.name })
+        val credsB = CloudClient.login(url, LoginRequest("suc@tienda.com", "Mostrador2026", "Caja Norte", "Windows", creds.businessId, norte))
         val (b, cb) = device(credsB)
         cb.pull()
         assertEquals(norte, b.branchId, "el equipo sabe en qué sucursal está")
@@ -135,7 +135,7 @@ class CloudEndToEndTest {
 
     @Test
     fun empleadoConSuPropioCorreo(): Unit = runBlocking {
-        val creds = CloudClient.signup(url, SignupRequest("jefe@tienda.com", "Clave2026", "Bladimir", "Repuestos Sánchez", "PHONES", "1234", "Caja 1", "Android"))
+        val creds = CloudClient.signup(url, SignupRequest("jefe@tienda.com", "Mostrador2026", "Bladimir", "Repuestos Sánchez", "PHONES", "1234", "Caja 1", "Android"))
         val (a, ca) = device(creds)
         ca.pull()
         val admin = a.db.appUserQueries.selectAll().executeAsList().single()
@@ -191,7 +191,7 @@ class CloudEndToEndTest {
         assertTrue(bad is HttpStatusException && bad.code == 401)
         fun admin(method: String, path: String, body: String? = null) =
             String(CloudClient.http(url, method, "/admin/v1$path", body?.toByteArray(), "application/json", "admin-x", null, 10_000))
-        val creds = CloudClient.signup(url, SignupRequest("panel@tienda.com", "Clave2026", "Bladimir", "Tienda Panel", "COLMADO", "1234", "Caja", "Android"))
+        val creds = CloudClient.signup(url, SignupRequest("panel@tienda.com", "Mostrador2026", "Bladimir", "Tienda Panel", "COLMADO", "1234", "Caja", "Android"))
         val (a, ca) = device(creds)
         ca.pull()
         a.currentUser.value = a.db.appUserQueries.selectAll().executeAsList().single()
@@ -224,7 +224,7 @@ class CloudEndToEndTest {
      */
     @Test
     fun historialRecienteYVentasViejas(): Unit = runBlocking {
-        val owner = CloudClient.signup(url, SignupRequest("historial@tienda.com", "Clave2026", "Ana", "Tienda Vieja", "COLMADO", "1234", "PC", "Windows"))
+        val owner = CloudClient.signup(url, SignupRequest("historial@tienda.com", "Mostrador2026", "Ana", "Tienda Vieja", "COLMADO", "1234", "PC", "Windows"))
         val cloud = server.tenants.repo(owner.businessId)
         val day = 86_400_000L
         val now = System.currentTimeMillis()
@@ -249,7 +249,7 @@ class CloudEndToEndTest {
         assertEquals(before, cloud.changesSince(0, 10_000).map { it.tbl to it.rowKey }.toSet())
 
         // Equipo nuevo: solo lo reciente y lo que falta por cobrar.
-        val creds = CloudClient.login(url, LoginRequest("historial@tienda.com", "Clave2026", "Celular", "Android"))
+        val creds = CloudClient.login(url, LoginRequest("historial@tienda.com", "Mostrador2026", "Celular", "Android"))
         val (d, cd) = device(creds)
         cd.pull()
         assertEquals(setOf(ids[3], ids[4]), d.db.saleQueries.selectRecent(100).executeAsList().map { it.id }.toSet())
@@ -280,26 +280,26 @@ class CloudEndToEndTest {
 
     @Test
     fun variosNegociosYCerrarSesionDeLaCuenta(): Unit = runBlocking {
-        val first = CloudClient.signup(url, SignupRequest("multi@tienda.com", "Clave2026", "Bladimir", "Repuestos Sánchez", "PHONES", "1234", "Caja 1", "Android"))
-        assertEquals(listOf("Repuestos Sánchez"), CloudClient.businesses(url, "multi@tienda.com", "Clave2026").map { it.name })
+        val first = CloudClient.signup(url, SignupRequest("multi@tienda.com", "Mostrador2026", "Bladimir", "Repuestos Sánchez", "PHONES", "1234", "Caja 1", "Android"))
+        assertEquals(listOf("Repuestos Sánchez"), CloudClient.businesses(url, "multi@tienda.com", "Mostrador2026").map { it.name })
         // Contraseña mala: no muestra los negocios.
         val bad = runCatching { CloudClient.businesses(url, "multi@tienda.com", "otra-2026") }.exceptionOrNull()
         assertTrue(bad is HttpStatusException && bad.code == 401)
         // Otro negocio con la misma cuenta: con su administrador y este equipo autorizado.
-        val second = CloudClient.newBusiness(url, com.vitrinapos.net.NewBusinessRequest("multi@tienda.com", "Clave2026", "Colmado La Esquina", "COLMADO", "Bladimir", "5678", "PC", "Windows"))
+        val second = CloudClient.newBusiness(url, com.vitrinapos.net.NewBusinessRequest("multi@tienda.com", "Mostrador2026", "Colmado La Esquina", "COLMADO", "Bladimir", "5678", "PC", "Windows"))
         assertEquals("Colmado La Esquina", second.businessName)
-        val list = CloudClient.businesses(url, "multi@tienda.com", "Clave2026")
+        val list = CloudClient.businesses(url, "multi@tienda.com", "Mostrador2026")
         assertEquals(setOf("Repuestos Sánchez", "Colmado La Esquina"), list.map { it.name }.toSet())
         assertTrue(list.all { it.planName.isNotBlank() && it.devices == 1 })
         // Un equipo nuevo entra eligiendo el segundo negocio y recibe sus datos (no los del primero).
-        val creds = CloudClient.login(url, LoginRequest("multi@tienda.com", "Clave2026", "Celular", "Android", second.businessId))
+        val creds = CloudClient.login(url, LoginRequest("multi@tienda.com", "Mostrador2026", "Celular", "Android", second.businessId))
         val (d, cd) = device(creds)
         cd.pull()
         assertEquals("Colmado La Esquina", d.db.settingQueries.selectAll().executeAsList().first { it.key == "businessName" }.content.trim('"'))
         assertEquals("Bladimir", d.db.appUserQueries.selectAll().executeAsList().single().name)
         // "Cerrar sesión de la cuenta": el equipo se da de baja y ya no cuenta en el plan.
         cd.leave()
-        val after = CloudClient.businesses(url, "multi@tienda.com", "Clave2026").first { it.id == second.businessId }
+        val after = CloudClient.businesses(url, "multi@tienda.com", "Mostrador2026").first { it.id == second.businessId }
         assertEquals(1, after.devices)
         val denied = runCatching { CloudClient(d, url, creds.deviceId, creds.deviceSecret).ensureDeviceToken() }.exceptionOrNull()
         assertTrue(denied is HttpStatusException && denied.code == 401)
@@ -308,7 +308,7 @@ class CloudEndToEndTest {
 
     @Test
     fun dosEquiposVentaSinConexionYMigracion(): Unit = runBlocking {
-        val creds = CloudClient.signup(url, SignupRequest("dueno@tienda.com", "Clave2026", "Bladimir", "Mi Tienda", "PHONES", "1234", "Caja 1", "Android"))
+        val creds = CloudClient.signup(url, SignupRequest("dueno@tienda.com", "Mostrador2026", "Bladimir", "Mi Tienda", "PHONES", "1234", "Caja 1", "Android"))
         val (a, ca) = device(creds)
         ca.pull()
         assertEquals("pro", ca.plan.value?.plan)
@@ -332,7 +332,7 @@ class CloudEndToEndTest {
         assertEquals(8.0, server.tenants.repo(creds.businessId).db.productQueries.selectById(pid).executeAsOne().stock)
 
         // Caja 2: el dueño la autoriza con su correo; recibe todo.
-        val creds2 = CloudClient.login(url, LoginRequest("dueno@tienda.com", "Clave2026", "Caja 2", "Windows"))
+        val creds2 = CloudClient.login(url, LoginRequest("dueno@tienda.com", "Mostrador2026", "Caja 2", "Windows"))
         val (b, cb) = device(creds2)
         cb.start()
         waitFor("la caja 2 recibe la venta y el stock") {
@@ -357,7 +357,7 @@ class CloudEndToEndTest {
         assertTrue(server.tenants.repo(creds.businessId).activity(0, Long.MAX_VALUE).any { it.action == "Abrió la caja" && it.device == "Caja 2" })
 
         // El dueño quita la caja 2: deja de tener acceso.
-        val ownerTok = CloudClient.ownerLogin(url, OwnerLoginRequest("dueno@tienda.com", "Clave2026")).token
+        val ownerTok = CloudClient.ownerLogin(url, OwnerLoginRequest("dueno@tienda.com", "Mostrador2026")).token
         CloudClient.http(url, "POST", "/v1/equipos/${creds2.deviceId}/quitar", "{}".toByteArray(), "application/json", ownerTok, null, 10_000)
         val denied = runCatching { CloudClient(b, url, creds2.deviceId, creds2.deviceSecret).ensureDeviceToken() }.exceptionOrNull()
         assertTrue(denied is HttpStatusException && denied.code == 401)
@@ -370,8 +370,8 @@ class CloudEndToEndTest {
         local.saveUser(null, "Ana", "4321", com.vitrinapos.data.Roles.ADMIN, true)
         local.checkpoint()
         val dbFile = File(localDir, "negocio.db")
-        val creds3 = CloudClient.signup(url, SignupRequest("tienda2@x.com", "Clave2026", "Ana", "Tienda Dos", "COLMADO", "4321", "Celular", "Android"))
-        val owner2 = CloudClient.ownerLogin(url, OwnerLoginRequest("tienda2@x.com", "Clave2026"))
+        val creds3 = CloudClient.signup(url, SignupRequest("tienda2@x.com", "Mostrador2026", "Ana", "Tienda Dos", "COLMADO", "4321", "Celular", "Android"))
+        val owner2 = CloudClient.ownerLogin(url, OwnerLoginRequest("tienda2@x.com", "Mostrador2026"))
         CloudClient.uploadDatabase(url, owner2.token, dbFile)
         // Una segunda subida ya no se acepta (no pisa datos de la nube).
         val again = runCatching { CloudClient.uploadDatabase(url, owner2.token, dbFile) }.exceptionOrNull()
@@ -472,7 +472,7 @@ class CloudEndToEndTest {
     fun facturacionElectronicaEnLaNube(): Unit = runBlocking {
         val dgii = FakeDgii()
         server.tenants.onOpen = { _, r -> r.fiscal.http = dgii }
-        val creds = CloudClient.signup(url, SignupRequest("fe@tienda.com", "Clave2026", "Bladimir", "Repuestos Sánchez", "PHONES", "1234", "Caja 1", "Android"))
+        val creds = CloudClient.signup(url, SignupRequest("fe@tienda.com", "Mostrador2026", "Bladimir", "Repuestos Sánchez", "PHONES", "1234", "Caja 1", "Android"))
         val (a, ca) = device(creds)
         a.fiscal.copyFetcher = { ca.certificateCopy() }
         ca.pull()
@@ -599,8 +599,8 @@ class CloudEndToEndTest {
         assertEquals("E320000000001", local.ecfForSale(ls).single().encf)
         local.checkpoint()
         val raw = local.fiscal.certificateForDevices()!!
-        val creds3 = CloudClient.signup(url, SignupRequest("fe2@x.com", "Clave2026", "Ana", "Tienda FE", "PHONES", "4321", "Celular", "Android"))
-        val owner = CloudClient.ownerLogin(url, OwnerLoginRequest("fe2@x.com", "Clave2026"))
+        val creds3 = CloudClient.signup(url, SignupRequest("fe2@x.com", "Mostrador2026", "Ana", "Tienda FE", "PHONES", "4321", "Celular", "Android"))
+        val owner = CloudClient.ownerLogin(url, OwnerLoginRequest("fe2@x.com", "Mostrador2026"))
         CloudClient.uploadDatabase(url, owner.token, File(localDir, "negocio.db"))
         val split = raw.indexOf(0)
         CloudClient.uploadCertificateAsOwner(url, owner.token, raw.copyOfRange(split + 1, raw.size), String(raw, 0, split, Charsets.UTF_8))
@@ -638,7 +638,7 @@ class CloudEndToEndTest {
     private suspend fun receptor(authority: File) {
         val dgii = FakeDgii()
         server.tenants.onOpen = { _, r -> r.fiscal.http = dgii }
-        val creds = CloudClient.signup(url, SignupRequest("rec@tienda.com", "Clave2026", "Bladimir", "Repuestos Sánchez", "PHONES", "1234", "Caja 1", "Android"))
+        val creds = CloudClient.signup(url, SignupRequest("rec@tienda.com", "Mostrador2026", "Bladimir", "Repuestos Sánchez", "PHONES", "1234", "Caja 1", "Android"))
         val (a, ca) = device(creds)
         ca.pull()
         val admin = a.db.appUserQueries.selectAll().executeAsList().single()
@@ -776,7 +776,7 @@ class CloudEndToEndTest {
         assertEquals("REJECTED", doc.buyerApproval); assertEquals("Falta la orden de compra", doc.buyerApprovalNote)
 
         // Otro negocio no puede usar el mismo RNC.
-        val creds2 = CloudClient.signup(url, SignupRequest("otro@tienda.com", "Clave2026", "Ana", "Otra", "PHONES", "4321", "PC", "Windows"))
+        val creds2 = CloudClient.signup(url, SignupRequest("otro@tienda.com", "Mostrador2026", "Ana", "Otra", "PHONES", "4321", "PC", "Windows"))
         val (b, cb) = device(creds2)
         cb.pull()
         b.currentUser.value = b.db.appUserQueries.selectAll().executeAsList().single()
@@ -793,7 +793,7 @@ class CloudEndToEndTest {
         val customer = com.vitrinapos.fiscal.FiscalCertificate.load(java.io.ByteArrayInputStream(makeP12("CN=JUAN DIAZ, SERIALNUMBER=00100000001, C=DO")), certPw.toCharArray())
         dgii.ackSigner = { customer.sign(it).xml }
         server.tenants.onOpen = { _, r -> r.fiscal.http = dgii }
-        val creds = CloudClient.signup(url, SignupRequest("ent@tienda.com", "Clave2026", "Bladimir", "Repuestos Sánchez", "PHONES", "1234", "Caja 1", "Android"))
+        val creds = CloudClient.signup(url, SignupRequest("ent@tienda.com", "Mostrador2026", "Bladimir", "Repuestos Sánchez", "PHONES", "1234", "Caja 1", "Android"))
         val (a, ca) = device(creds)
         ca.pull()
         a.currentUser.value = a.db.appUserQueries.selectAll().executeAsList().single()

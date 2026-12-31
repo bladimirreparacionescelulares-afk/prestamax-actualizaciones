@@ -144,7 +144,7 @@ class PantallaPlantillasShots {
                 fun live(c: CustomerTv.LiveCart?) = post("/v1/tv/vivo", json.encodeToString(CustomerTv.LiveReq.serializer(), CustomerTv.LiveReq(c)), token)
             }
             fun shop(email: String, name: String, type: String): Shop {
-                val creds: DeviceCredentials = runBlocking { server.signup(SignupRequest(email, "Clave2026", "Dueño", name, type, "1234", "Caja 1", "Windows")) }!!
+                val creds: DeviceCredentials = runBlocking { server.signup(SignupRequest(email, "Mostrador2026", "Dueño", name, type, "1234", "Caja 1", "Windows")) }!!
                 server.control.addExtraModule(creds.businessId, Modules.TV, 0)
                 val token = json.decodeFromString(TokenResponse.serializer(), post("/v1/sesion/ficha", json.encodeToString(TokenRequest.serializer(), TokenRequest(creds.deviceId, creds.deviceSecret)))).token
                 return Shop(creds.businessId, token).also { it.settings("currencySymbol" to "RD$", "phone" to "849-409-8756") }

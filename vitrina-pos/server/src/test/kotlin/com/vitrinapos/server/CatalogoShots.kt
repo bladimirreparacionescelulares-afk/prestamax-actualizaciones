@@ -73,7 +73,7 @@ class CatalogoShots {
             val listFile = File(work, "fotos.txt").apply { writeText(photos.joinToString(";") { (n, v) -> "$n|$v" }, Charsets.UTF_8) }
             node(gen, work.path, listFile.path)
 
-            val creds = runBlocking { server.signup(SignupRequest("bladi@tech.com", "Clave2026", "Bladimir", "Bladi Tech Celular", "PHONES", "1234", "Caja 1", "Windows")) }!!
+            val creds = runBlocking { server.signup(SignupRequest("bladi@tech.com", "Mostrador2026", "Bladimir", "Bladi Tech Celular", "PHONES", "1234", "Caja 1", "Windows")) }!!
             val repo = server.tenants.repo(creds.businessId)
             photos.forEach { (n, _) -> File(work, "p_$n.png").copyTo(File(repo.imagesDir.apply { mkdirs() }, "p_$n.png"), overwrite = true) }
             fun cat(n: String) = repo.applyLocal(Op.SaveCategory(null, n, 0xFF0E7C6B)).toString().toLong()

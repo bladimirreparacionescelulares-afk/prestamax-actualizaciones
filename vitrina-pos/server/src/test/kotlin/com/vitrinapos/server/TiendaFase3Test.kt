@@ -104,7 +104,7 @@ class TiendaFase3Test {
     private class Session(val biz: Long, val token: String, val user: String)
 
     private suspend fun HttpClient.business(email: String, name: String, type: String): Session {
-        val c: DeviceCredentials = postJson("/v1/cuentas", SignupRequest(email, "Clave2026", "Bladimir", name, type, "1234", "Caja 1", "Android")).body()
+        val c: DeviceCredentials = postJson("/v1/cuentas", SignupRequest(email, "Mostrador2026", "Bladimir", name, type, "1234", "Caja 1", "Android")).body()
         val t: TokenResponse = postJson("/v1/sesion/ficha", TokenRequest(c.deviceId, c.deviceSecret)).body()
         val admin = server.tenants.repo(c.businessId).db.appUserQueries.selectAll().executeAsList().single()
         val u: UserTokenResponse = postJson("/v1/sesion/usuario", UserLoginRequest(admin.id, "1234"), t.token).body()
@@ -265,7 +265,7 @@ class TiendaFase3Test {
         // Sin cuenta: nada.
         assertFalse(c.getAs("/v1/tienda/super-la-esquina/mi-cuenta").body<PubShopMine>().linked)
         // Su cuenta con el correo confirmado: se vincula sola con la ficha del mismo correo.
-        val ses: CliSession = c.postJson("/v1/clientes/registro", CliRegisterReq("María Pérez", "809-555-0142", "maria@correo.com", "Clave2026"), ip = "10.3.0.1").body()
+        val ses: CliSession = c.postJson("/v1/clientes/registro", CliRegisterReq("María Pérez", "809-555-0142", "maria@correo.com", "Mostrador2026"), ip = "10.3.0.1").body()
         assertFalse(c.getAs("/v1/tienda/super-la-esquina/mi-cuenta", ses.token).body<PubShopMine>().linked) // sin confirmar el correo, no
         val code = mail.sent.last { it.first == "maria@correo.com" }.let { Regex("\\b(\\d{6})\\b").find(it.second)!!.groupValues[1] }
         assertEquals(HttpStatusCode.OK, c.postJson("/v1/clientes/verificar", CliCodeReq(code), ses.token, ip = "10.3.0.1").status)

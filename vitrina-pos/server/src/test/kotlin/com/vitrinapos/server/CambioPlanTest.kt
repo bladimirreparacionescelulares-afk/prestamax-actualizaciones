@@ -99,7 +99,7 @@ class CambioPlanTest {
 
     /** Un centro de masajes con el plan [plan] (en la prueba gratis). */
     private suspend fun HttpClient.business(email: String = "spa@armonia.com", plan: String = "masajes-basico", type: String = "SPA"): Session {
-        val c: DeviceCredentials = postJson("/v1/cuentas", SignupRequest(email, "Clave2026", "Daniela", "Spa Armonía", type, "1234", "Caja 1", "Android", plan = plan)).body()
+        val c: DeviceCredentials = postJson("/v1/cuentas", SignupRequest(email, "Mostrador2026", "Daniela", "Spa Armonía", type, "1234", "Caja 1", "Android", plan = plan)).body()
         val t: TokenResponse = postJson("/v1/sesion/ficha", TokenRequest(c.deviceId, c.deviceSecret)).body()
         val admin = server.tenants.repo(c.businessId).db.appUserQueries.selectAll().executeAsList().single()
         val u: UserTokenResponse = postJson("/v1/sesion/usuario", UserLoginRequest(admin.id, "1234"), t.token).body()

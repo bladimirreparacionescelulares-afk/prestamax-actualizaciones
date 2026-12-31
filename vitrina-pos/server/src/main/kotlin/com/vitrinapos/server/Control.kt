@@ -538,6 +538,9 @@ class ControlStore(
             Account(it.getLong(1), it.getString(2), it.getString(3), it.getBoolean(4)) to it.getString(5)
         }.firstOrNull()
 
+    /** La contraseña guardada (cifrada) de una cuenta: con ella se sabe si una sesión es de antes de cambiarla. */
+    fun passwordHashOf(id: Long): String? = q("SELECT hash_contrasena FROM cuenta WHERE id = ?", id) { it.getString(1) }.firstOrNull()
+
     fun account(id: Long): Account? = q("SELECT id, correo, nombre, debe_cambiar FROM cuenta WHERE id = ?", id) {
         Account(it.getLong(1), it.getString(2), it.getString(3), it.getBoolean(4))
     }.firstOrNull()

@@ -288,7 +288,7 @@ class SessionParityTest {
                 onNodeWithText("En la nube").performClick(); settle()
                 onNodeWithText("Ya tengo cuenta: entrar").performClick(); settle()
                 onNode(hasText("Correo *") and androidx.compose.ui.test.hasSetTextAction()).performTextInput("dueno@tienda.com")
-                onNode(hasText("Contraseña *") and androidx.compose.ui.test.hasSetTextAction()).performTextInput("Clave2026")
+                onNode(hasText("Contraseña *") and androidx.compose.ui.test.hasSetTextAction()).performTextInput("Mostrador2026")
                 settle()
                 onNode(hasText("Entrar") and hasClickAction()).performClick(); settle()
                 onNodeWithText("Reemplazar los datos de este equipo").assertExists()

@@ -68,7 +68,7 @@ class BajasNubeTest {
 
     @Test
     fun empleadoDesactivadoNoEntraPorLaNube(): Unit = runBlocking {
-        val creds = CloudClient.signup(url, SignupRequest("jefe@celulares.com", "Clave2026", "Bladimir", "Celulares Bladimir", "PHONES", "1234", "Caja 1", "Android"))
+        val creds = CloudClient.signup(url, SignupRequest("jefe@celulares.com", "Mostrador2026", "Bladimir", "Celulares Bladimir", "PHONES", "1234", "Caja 1", "Android"))
         val (a, ca) = device(creds)
         ca.pull()
         val admin = a.db.appUserQueries.selectAll().executeAsList().single()
@@ -104,7 +104,7 @@ class BajasNubeTest {
 
     @Test
     fun usuarioEliminadoPierdeSuCorreoYElPlanCuentaAlReactivar(): Unit = runBlocking {
-        val creds = CloudClient.signup(url, SignupRequest("jefe2@celulares.com", "Clave2026", "Bladimir", "Celulares Bladimir", "PHONES", "1234", "Caja 1", "Android"))
+        val creds = CloudClient.signup(url, SignupRequest("jefe2@celulares.com", "Mostrador2026", "Bladimir", "Celulares Bladimir", "PHONES", "1234", "Caja 1", "Android"))
         val (a, ca) = device(creds)
         ca.pull()
         val admin = a.db.appUserQueries.selectAll().executeAsList().single()

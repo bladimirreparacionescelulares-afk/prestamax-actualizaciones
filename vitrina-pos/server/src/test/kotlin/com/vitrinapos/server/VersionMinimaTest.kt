@@ -117,7 +117,7 @@ class VersionMinimaTest {
     @Test
     fun antesYDespuesDeLaFecha() = testApplication {
         val c = api()
-        val creds: DeviceCredentials = c.postJson("/v1/cuentas", SignupRequest("ver@tienda.com", "Clave2026", "Bladimir", "Mi Tienda", "PHONES", "1234", "Caja 1", "Android")).body()
+        val creds: DeviceCredentials = c.postJson("/v1/cuentas", SignupRequest("ver@tienda.com", "Mostrador2026", "Bladimir", "Mi Tienda", "PHONES", "1234", "Caja 1", "Android")).body()
         val t: TokenResponse = c.postJson("/v1/sesion/ficha", TokenRequest(creds.deviceId, creds.deviceSecret), agent = "VitrinaPOS/1.78.0").body()
         val admin = server.tenants.repo(creds.businessId).db.appUserQueries.selectAll().executeAsList().single()
         val ut: UserTokenResponse = c.postJson("/v1/sesion/usuario", UserLoginRequest(admin.id, "1234"), t.token).body()
@@ -192,7 +192,7 @@ class VersionMinimaTest {
 
         // Equipos por versión: cada equipo dice su versión al pedir su ficha.
         suspend fun device(email: String, biz: String, agent: String): DeviceCredentials {
-            val d: DeviceCredentials = c.postJson("/v1/cuentas", SignupRequest(email, "Clave2026", "Ana", biz, "PHONES", "1234", "Caja 1", "Android")).body()
+            val d: DeviceCredentials = c.postJson("/v1/cuentas", SignupRequest(email, "Mostrador2026", "Ana", biz, "PHONES", "1234", "Caja 1", "Android")).body()
             assertEquals(HttpStatusCode.OK, c.postJson("/v1/sesion/ficha", TokenRequest(d.deviceId, d.deviceSecret), agent = agent).status)
             return d
         }
@@ -248,7 +248,7 @@ class VersionMinimaTest {
         val url = "http://127.0.0.1:$port"
         val repos = mutableListOf<Repository>()
         try {
-            val creds = CloudClient.signup(url, SignupRequest("cola@tienda.com", "Clave2026", "Bladimir", "Colmado", "COLMADO", "1234", "Caja 1", "Android"))
+            val creds = CloudClient.signup(url, SignupRequest("cola@tienda.com", "Mostrador2026", "Bladimir", "Colmado", "COLMADO", "1234", "Caja 1", "Android"))
             val dir = Files.createTempDirectory("equipo").toFile()
             Repository(ServerPlatform(dir, Secure.bytes(32))).apply { metaPut("deviceId", creds.deviceId); metaPut("role", "cloud"); close() }
             val a = Repository(ServerPlatform(dir, Secure.bytes(32))).also { repos += it }

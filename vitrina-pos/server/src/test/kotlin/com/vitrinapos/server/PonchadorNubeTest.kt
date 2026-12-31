@@ -86,7 +86,7 @@ class PonchadorNubeTest {
     @Test
     fun elPonchadorMarcaSinUsuarioConFotoYCarnet() = testApplication {
         val c = api()
-        val cred: DeviceCredentials = c.postJson("/v1/cuentas", SignupRequest("ponchador@colmado.com", "Clave2026", "Bladimir", "Colmado La Esquina", "COLMADO", "1234", "Caja 1", "Windows")).body()
+        val cred: DeviceCredentials = c.postJson("/v1/cuentas", SignupRequest("ponchador@colmado.com", "Mostrador2026", "Bladimir", "Colmado La Esquina", "COLMADO", "1234", "Caja 1", "Windows")).body()
         val t: TokenResponse = c.postJson("/v1/sesion/ficha", TokenRequest(cred.deviceId, cred.deviceSecret)).body()
         val repo = server.tenants.repo(cred.businessId)
         val admin = repo.db.appUserQueries.selectAll().executeAsList().single()
@@ -94,7 +94,7 @@ class PonchadorNubeTest {
         suspend fun op(o: Op, user: String? = u.token, token: String = t.token) = c.postJson("/v1/operaciones", OpRequest(Secure.token(8), o), token, user)
 
         // La tableta de la pared: otro equipo del negocio.
-        val tab: DeviceCredentials = c.postJson("/v1/sesion/equipo", LoginRequest("ponchador@colmado.com", "Clave2026", "Tableta entrada")).body()
+        val tab: DeviceCredentials = c.postJson("/v1/sesion/equipo", LoginRequest("ponchador@colmado.com", "Mostrador2026", "Tableta entrada")).body()
         val tt: TokenResponse = c.postJson("/v1/sesion/ficha", TokenRequest(tab.deviceId, tab.deviceSecret)).body()
         val tu: UserTokenResponse = c.postJson("/v1/sesion/usuario", UserLoginRequest(admin.id, "1234"), tt.token).body()
 

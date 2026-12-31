@@ -95,9 +95,9 @@ class CuentaTest {
         .firstOrNull { it.startsWith(CuentaSesion.COOKIE + "=") }?.substringAfter("=")?.substringBefore(";")?.takeIf { it.isNotBlank() }
 
     private suspend fun signup(email: String, business: String = "Spa Armonía", type: String = "SPA"): DeviceCredentials =
-        server.signup(SignupRequest(email, "Clave2026", "Daniela Moronta", business, type, "1234", "DESKTOP-IHV6BPR", "Windows"))!!
+        server.signup(SignupRequest(email, "Mostrador2026", "Daniela Moronta", business, type, "1234", "DESKTOP-IHV6BPR", "Windows"))!!
 
-    private suspend fun HttpClient.entrar(email: String, password: String = "Clave2026", ip: String = ip()): HttpResponse =
+    private suspend fun HttpClient.entrar(email: String, password: String = "Mostrador2026", ip: String = ip()): HttpResponse =
         postJson("/cuenta/api/entrar", CuentaEntrar(email, password), ip = ip)
 
     @Test
@@ -119,7 +119,7 @@ class CuentaTest {
         assertEquals("Spa Armonía", me.businesses.single().name)
         assertEquals("SA", me.businesses.single().initials)
         val cookie = assertNotNull(ok.cookie())
-        assertFalse(cookie.contains("Clave2026"))
+        assertFalse(cookie.contains("Mostrador2026"))
         // La ficha de Mi cuenta no sirve como ficha de dueño ni de equipo en /v1.
         assertEquals(HttpStatusCode.Unauthorized, c.get("/v1/cobro") { header("Authorization", "Bearer $cookie") }.status)
         // Con la cookie se renueva en cada pedido.
@@ -152,12 +152,12 @@ class CuentaTest {
         // Tampoco desde otro sitio (Origin distinto).
         val otherSite = c.post("/cuenta/api/salir-todos") { header(CuentaSesion.HEADER, "1"); header("Origin", "https://malo.com"); header(HttpHeaders.Cookie, "${CuentaSesion.COOKIE}=$cookie") }
         assertEquals(HttpStatusCode.Forbidden, otherSite.status)
-        assertEquals(HttpStatusCode.Forbidden, c.postJson("/cuenta/api/entrar", CuentaEntrar("morontad01@correo.com", "Clave2026"), mark = false, ip = ip()).status)
+        assertEquals(HttpStatusCode.Forbidden, c.postJson("/cuenta/api/entrar", CuentaEntrar("morontad01@correo.com", "Mostrador2026"), mark = false, ip = ip()).status)
 
         // Cambiar la contraseña: pide la actual; las otras sesiones se cierran y esta sigue.
         val second = assertNotNull(c.entrar("morontad01@correo.com").cookie())
         assertEquals(HttpStatusCode.BadRequest, c.postJson("/cuenta/api/contrasena", CuentaClave("Mala2026", "Nueva2027"), cookie).status)
-        val changed = c.postJson("/cuenta/api/contrasena", CuentaClave("Clave2026", "Nueva2027"), cookie)
+        val changed = c.postJson("/cuenta/api/contrasena", CuentaClave("Mostrador2026", "Nueva2027"), cookie)
         assertEquals(HttpStatusCode.OK, changed.status, changed.bodyAsText())
         val renewed = assertNotNull(changed.cookie())
         assertEquals(HttpStatusCode.Unauthorized, c.getC("/cuenta/api/yo", second).status, "la otra sesión se cerró")
@@ -192,7 +192,7 @@ class CuentaTest {
         assertEquals(HttpStatusCode.TooManyRequests, c.entrar("otro@correo.com", "x", ip = one).status)
 
         // Un empleado con su correo (no es dueño de ningún negocio): no entra a Mi cuenta.
-        server.control.createMemberAccount("ana@correo.com", Secure.hashPassword("Clave2026"), "Ana Rosario")
+        server.control.createMemberAccount("ana@correo.com", Secure.hashPassword("Mostrador2026"), "Ana Rosario")
         val emp = c.entrar("ana@correo.com")
         assertEquals(HttpStatusCode.Forbidden, emp.status)
         assertEquals("Esta cuenta no administra ningún negocio: para vender, usa la app", emp.body<ErrorBody>().error)
@@ -220,7 +220,7 @@ class CuentaTest {
 
         // Una cuenta con dos negocios ve los dos y cambia entre ellos.
         val acc = server.control.accountByEmail("uno@correo.com")!!.first
-        server.newBusiness(com.vitrinapos.net.NewBusinessRequest("uno@correo.com", "Clave2026", "Ferretería Ñandú", "HARDWARE", "Daniela", "1234", "PC 2", "Windows"))
+        server.newBusiness(com.vitrinapos.net.NewBusinessRequest("uno@correo.com", "Mostrador2026", "Ferretería Ñandú", "HARDWARE", "Daniela", "1234", "PC 2", "Windows"))
         val me: CuentaYo = c.getC("/cuenta/api/yo", cookie).body()
         assertEquals(listOf("Colmado Uno", "Ferretería Ñandú"), me.businesses.map { it.name })
         assertEquals(2, server.control.businessesOf(acc.id).size)
@@ -238,7 +238,7 @@ class CuentaTest {
         server.control.setPlanLimits(plan, 2, 5, 1)
         server.registerDevice(biz, "Celular Ana", "Android", false)
         // Lleno: un equipo más da el error del límite con su código (la app lo reconoce sin leer el texto).
-        val full = c.postJson("/v1/sesion/equipo", LoginRequest("eq@correo.com", "Clave2026", "Caja nueva", "Windows"), ip = ip())
+        val full = c.postJson("/v1/sesion/equipo", LoginRequest("eq@correo.com", "Mostrador2026", "Caja nueva", "Windows"), ip = ip())
         assertEquals(HttpStatusCode.Forbidden, full.status)
         val err: ErrorBody = full.body()
         assertEquals(ErrorCodes.DEVICE_LIMIT, err.code)
@@ -258,7 +258,7 @@ class CuentaTest {
         assertEquals(1, log.size); assertEquals("DESKTOP-IHV6BPR", log.single().detail); assertEquals("Mi cuenta", log.single().device)
         // El equipo quitado ya no entra y el lugar quedó libre.
         assertEquals(HttpStatusCode.Unauthorized, c.postJson("/v1/sesion/ficha", TokenRequest(creds.deviceId, creds.deviceSecret)).status)
-        assertEquals(HttpStatusCode.OK, c.postJson("/v1/sesion/equipo", LoginRequest("eq@correo.com", "Clave2026", "Caja nueva", "Windows"), ip = ip()).status)
+        assertEquals(HttpStatusCode.OK, c.postJson("/v1/sesion/equipo", LoginRequest("eq@correo.com", "Mostrador2026", "Caja nueva", "Windows"), ip = ip()).status)
     }
 
     @Test
@@ -270,7 +270,7 @@ class CuentaTest {
         server.control.touchDevice(creds.deviceId, "1.111.1")
         // La lista: con el correo y la contraseña ya escritos. Con una contraseña mala, no.
         assertEquals(HttpStatusCode.Unauthorized, c.postJson("/v1/sesion/equipos", LoginDevicesRequest("app@correo.com", "Mala2026", biz), ip = ip()).status)
-        val list = c.postJson("/v1/sesion/equipos", LoginDevicesRequest("app@correo.com", "Clave2026", biz), ip = ip())
+        val list = c.postJson("/v1/sesion/equipos", LoginDevicesRequest("app@correo.com", "Mostrador2026", biz), ip = ip())
         assertEquals(HttpStatusCode.OK, list.status, list.bodyAsText())
         val d = list.body<List<LoginDevice>>().single()
         assertEquals("DESKTOP-IHV6BPR", d.name); assertEquals("1.111.1", d.version); assertEquals("Windows", d.platform)
@@ -278,21 +278,21 @@ class CuentaTest {
         val repo = server.tenants.repo(biz)
         val ana = repo.saveUser(null, "Ana Rosario", "5678", Roles.SELLER, true)
         val inv = server.control.invite(biz, ana, "ana@correo.com")
-        val accId = server.control.createMemberAccount("ana@correo.com", Secure.hashPassword("Clave2026"), "Ana Rosario")
+        val accId = server.control.createMemberAccount("ana@correo.com", Secure.hashPassword("Mostrador2026"), "Ana Rosario")
         server.control.activateMember(inv, accId)
-        val emp = c.postJson("/v1/sesion/equipos", LoginDevicesRequest("ana@correo.com", "Clave2026", biz), ip = ip())
+        val emp = c.postJson("/v1/sesion/equipos", LoginDevicesRequest("ana@correo.com", "Mostrador2026", biz), ip = ip())
         assertEquals(HttpStatusCode.Forbidden, emp.status)
         assertEquals("Pídele al dueño del negocio que quite uno", emp.body<ErrorBody>().error)
-        assertEquals(HttpStatusCode.Forbidden, c.postJson("/v1/sesion/equipos/quitar", RemoveLoginDeviceRequest("ana@correo.com", "Clave2026", biz, d.id, "Celular Ana"), ip = ip()).status)
+        assertEquals(HttpStatusCode.Forbidden, c.postJson("/v1/sesion/equipos/quitar", RemoveLoginDeviceRequest("ana@correo.com", "Mostrador2026", biz, d.id, "Celular Ana"), ip = ip()).status)
         // De otro negocio (otra cuenta), tampoco.
         signup("otra@correo.com", "Otro", "COLMADO")
-        assertEquals(HttpStatusCode.Forbidden, c.postJson("/v1/sesion/equipos", LoginDevicesRequest("otra@correo.com", "Clave2026", biz), ip = ip()).status)
+        assertEquals(HttpStatusCode.Forbidden, c.postJson("/v1/sesion/equipos", LoginDevicesRequest("otra@correo.com", "Mostrador2026", biz), ip = ip()).status)
         assertFalse(server.control.devices(biz).single().revoked)
         // El dueño lo quita y entra en el equipo nuevo.
-        val q = c.postJson("/v1/sesion/equipos/quitar", RemoveLoginDeviceRequest("app@correo.com", "Clave2026", biz, d.id, "Laptop nueva"), ip = ip())
+        val q = c.postJson("/v1/sesion/equipos/quitar", RemoveLoginDeviceRequest("app@correo.com", "Mostrador2026", biz, d.id, "Laptop nueva"), ip = ip())
         assertEquals(HttpStatusCode.OK, q.status, q.bodyAsText())
         assertTrue(repo.db.auditQueries.between(0, Long.MAX_VALUE).executeAsList().any { it.action == "Quitó un equipo para entrar en otro" && it.detail == "DESKTOP-IHV6BPR → Laptop nueva" })
-        assertEquals(HttpStatusCode.OK, c.postJson("/v1/sesion/equipo", LoginRequest("app@correo.com", "Clave2026", "Laptop nueva", "Windows", biz), ip = ip()).status)
+        assertEquals(HttpStatusCode.OK, c.postJson("/v1/sesion/equipo", LoginRequest("app@correo.com", "Mostrador2026", "Laptop nueva", "Windows", biz), ip = ip()).status)
         // "Cerrar sesión de la cuenta" en el equipo sigue igual (la misma función).
         assertEquals(1, server.control.activeDeviceCount(biz))
     }

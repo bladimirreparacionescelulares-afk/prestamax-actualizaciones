@@ -100,7 +100,7 @@ class ClientesTest {
     private class Session(val biz: Long, val token: String, val user: String)
 
     private suspend fun HttpClient.business(email: String, name: String): Session {
-        val c: DeviceCredentials = postJson("/v1/cuentas", SignupRequest(email, "Clave2026", "Bladimir", name, "SUPER", "1234", "Caja 1", "Android")).body()
+        val c: DeviceCredentials = postJson("/v1/cuentas", SignupRequest(email, "Mostrador2026", "Bladimir", name, "SUPER", "1234", "Caja 1", "Android")).body()
         val t: TokenResponse = postJson("/v1/sesion/ficha", TokenRequest(c.deviceId, c.deviceSecret)).body()
         val admin = server.tenants.repo(c.businessId).db.appUserQueries.selectAll().executeAsList().single()
         val u: UserTokenResponse = postJson("/v1/sesion/usuario", UserLoginRequest(admin.id, "1234"), t.token).body()
@@ -164,10 +164,10 @@ class ClientesTest {
         assertEquals(HttpStatusCode.OK, c.get("/tienda-app/icon-maskable-512.png").status)
 
         // Crear la cuenta: revisa los datos; el campo escondido lleno no crea nada.
-        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/clientes/registro", CliRegisterReq("María Pérez", "555", "maria@correo.com", "Clave2026"), ip = "10.1.0.1").status)
+        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/clientes/registro", CliRegisterReq("María Pérez", "555", "maria@correo.com", "Mostrador2026"), ip = "10.1.0.1").status)
         assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/clientes/registro", CliRegisterReq("María Pérez", "809-555-0142", "maria@correo.com", "corta"), ip = "10.1.0.1").status)
-        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/clientes/registro", CliRegisterReq("María", "809-555-0142", "maria@correo.com", "Clave2026", website = "x"), ip = "10.1.0.1").status)
-        val reg = c.postJson("/v1/clientes/registro", CliRegisterReq("María Pérez", "809-555-0142", "Maria@Correo.com ", "Clave2026"), ip = "10.1.0.1")
+        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/clientes/registro", CliRegisterReq("María", "809-555-0142", "maria@correo.com", "Mostrador2026", website = "x"), ip = "10.1.0.1").status)
+        val reg = c.postJson("/v1/clientes/registro", CliRegisterReq("María Pérez", "809-555-0142", "Maria@Correo.com ", "Mostrador2026"), ip = "10.1.0.1")
         assertEquals(HttpStatusCode.Created, reg.status, reg.bodyAsText())
         val ses: CliSession = reg.body()
         assertFalse(ses.me.verified); assertEquals("maria@correo.com", ses.me.email)
@@ -176,7 +176,7 @@ class ClientesTest {
             cn.createStatement().executeQuery("SELECT hash_contrasena, (SELECT ficha_hash FROM cliente_sesion LIMIT 1) FROM cliente").use { r -> r.next(); r.getString(1) to r.getString(2) }
         }
         assertTrue(stored.first.startsWith("pbkdf2$")); assertEquals(Secure.sha256(ses.token), stored.second)
-        assertEquals(HttpStatusCode.Conflict, c.postJson("/v1/clientes/registro", CliRegisterReq("Otra", "809-555-0143", "maria@correo.com", "Clave2026"), ip = "10.1.0.1").status)
+        assertEquals(HttpStatusCode.Conflict, c.postJson("/v1/clientes/registro", CliRegisterReq("Otra", "809-555-0143", "maria@correo.com", "Mostrador2026"), ip = "10.1.0.1").status)
         // Sin confirmar el correo no pide con la cuenta.
         val unverified = c.postJson("/v1/tienda/super-la-esquina/pedido", order(listOf(ShopItemReq(arroz, 1.0)), "809-555-0142", tok), ses.token, ip = "10.1.0.2")
         assertEquals(HttpStatusCode.Forbidden, unverified.status)
@@ -243,7 +243,7 @@ class ClientesTest {
         assertEquals(listOf("Que no esté vencido", ""), rep.items.map { it.note })
         assertEquals(Shop.CALL, rep.ifMissing); assertEquals("Toca el timbre del segundo piso", rep.note)
         // Otro cliente no repite pedidos ajenos.
-        val other: CliSession = c.postJson("/v1/clientes/registro", CliRegisterReq("Pedro Gómez", "829-555-0002", "pedro@correo.com", "Clave2026"), ip = "10.1.0.5").body()
+        val other: CliSession = c.postJson("/v1/clientes/registro", CliRegisterReq("Pedro Gómez", "829-555-0002", "pedro@correo.com", "Mostrador2026"), ip = "10.1.0.5").body()
         assertEquals(HttpStatusCode.NotFound, c.postJson("/v1/clientes/repetir", CliRepeatReq(orders[0].id), other.token).status)
         assertEquals(HttpStatusCode.NotFound, c.postJson("/v1/clientes/direcciones", CliAddress(id = trabajo, address = "Otra calle 1"), other.token).status)
 
@@ -275,9 +275,9 @@ class ClientesTest {
 
         // Borrar la cuenta: con la contraseña; la sesión deja de servir y el correo queda libre.
         assertEquals(HttpStatusCode.Unauthorized, c.postJson("/v1/clientes/borrar", CliPasswordReq("NoEsLaClave1"), ses.token).status)
-        assertEquals(HttpStatusCode.OK, c.postJson("/v1/clientes/borrar", CliPasswordReq("Clave2026"), ses.token).status)
+        assertEquals(HttpStatusCode.OK, c.postJson("/v1/clientes/borrar", CliPasswordReq("Mostrador2026"), ses.token).status)
         assertEquals(HttpStatusCode.Unauthorized, c.getWith("/v1/clientes/yo", ses.token).status)
-        assertEquals(HttpStatusCode.Created, c.postJson("/v1/clientes/registro", CliRegisterReq("María Pérez", "809-555-0142", "maria@correo.com", "Clave2026"), ip = "10.1.0.9").status)
+        assertEquals(HttpStatusCode.Created, c.postJson("/v1/clientes/registro", CliRegisterReq("María Pérez", "809-555-0142", "maria@correo.com", "Mostrador2026"), ip = "10.1.0.9").status)
         // El pedido sigue en el negocio (su contabilidad).
         assertNotNull(repo.shopOrderByCode(placed.code))
     }
@@ -288,10 +288,10 @@ class ClientesTest {
         val android = "Mozilla/5.0 (Linux; Android 14; SM-A146M) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
         val windows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0"
         suspend fun reg(name: String, phone: String, email: String, ip: String, ua: String): CliSession = c.post("/v1/clientes/registro") {
-            contentType(ContentType.Application.Json); setBody(CliRegisterReq(name, phone, email, "Clave2026")); header("X-Forwarded-For", ip); header("User-Agent", ua)
+            contentType(ContentType.Application.Json); setBody(CliRegisterReq(name, phone, email, "Mostrador2026")); header("X-Forwarded-For", ip); header("User-Agent", ua)
         }.body()
         suspend fun login(email: String, ip: String, ua: String): CliSession = c.post("/v1/clientes/entrar") {
-            contentType(ContentType.Application.Json); setBody(CliLoginReq(email, "Clave2026")); header("X-Forwarded-For", ip); header("User-Agent", ua)
+            contentType(ContentType.Application.Json); setBody(CliLoginReq(email, "Mostrador2026")); header("X-Forwarded-For", ip); header("User-Agent", ua)
         }.body()
         suspend fun close(id: String, token: String?, ip: String): HttpResponse = c.delete("/v1/clientes/equipos/$id") {
             header("X-Forwarded-For", ip); token?.let { header("Authorization", "Bearer $it") }
@@ -350,11 +350,11 @@ class ClientesTest {
     @Test
     fun entrarSalirOlvideYLimites() = testApplication {
         val c = api()
-        val ses: CliSession = c.postJson("/v1/clientes/registro", CliRegisterReq("Ana Díaz", "809-555-0199", "ana@correo.com", "Clave2026"), ip = "10.2.0.1").body()
+        val ses: CliSession = c.postJson("/v1/clientes/registro", CliRegisterReq("Ana Díaz", "809-555-0199", "ana@correo.com", "Mostrador2026"), ip = "10.2.0.1").body()
         // Entrar: con la contraseña equivocada no; bien sí (otra sesión).
         assertEquals(HttpStatusCode.Unauthorized, c.postJson("/v1/clientes/entrar", CliLoginReq("ana@correo.com", "Otra2026x"), ip = "10.2.0.2").status)
-        assertEquals(HttpStatusCode.Unauthorized, c.postJson("/v1/clientes/entrar", CliLoginReq("nadie@correo.com", "Clave2026"), ip = "10.2.0.2").status)
-        val s2: CliSession = c.postJson("/v1/clientes/entrar", CliLoginReq(" ANA@correo.com", "Clave2026"), ip = "10.2.0.2").body()
+        assertEquals(HttpStatusCode.Unauthorized, c.postJson("/v1/clientes/entrar", CliLoginReq("nadie@correo.com", "Mostrador2026"), ip = "10.2.0.2").status)
+        val s2: CliSession = c.postJson("/v1/clientes/entrar", CliLoginReq(" ANA@correo.com", "Mostrador2026"), ip = "10.2.0.2").body()
         assertEquals("Ana Díaz", s2.me.name)
         // Salir cierra esa sesión (la otra sigue).
         assertEquals(HttpStatusCode.OK, c.postJson("/v1/clientes/salir", Message(), s2.token, ip = "10.2.0.2").status)
@@ -387,7 +387,7 @@ class ClientesTest {
         var last: HttpResponse? = null
         repeat(11) { last = c.postJson("/v1/clientes/entrar", CliLoginReq("ana@correo.com", "Mala2026x"), ip = "10.2.9.9") }
         assertEquals(HttpStatusCode.TooManyRequests, last!!.status)
-        repeat(6) { i -> last = c.postJson("/v1/clientes/registro", CliRegisterReq("Cliente $i", "809-555-01$i$i", "c$i@correo.com", "Clave2026"), ip = "10.2.8.8") }
+        repeat(6) { i -> last = c.postJson("/v1/clientes/registro", CliRegisterReq("Cliente $i", "809-555-01$i$i", "c$i@correo.com", "Mostrador2026"), ip = "10.2.8.8") }
         assertEquals(HttpStatusCode.TooManyRequests, last!!.status)
         repeat(4) { last = c.postJson("/v1/clientes/olvide", CliEmailReq("ana@correo.com"), ip = "10.2.7.7") }
         assertEquals(HttpStatusCode.TooManyRequests, last!!.status)

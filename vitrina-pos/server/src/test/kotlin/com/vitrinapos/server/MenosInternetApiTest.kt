@@ -80,7 +80,7 @@ class MenosInternetApiTest {
     @Test
     fun saldoPuntosYTallerSinInternetEntranYQuedanPorRevisar() = testApplication {
         val c = api()
-        val creds: DeviceCredentials = c.postJson("/v1/cuentas", SignupRequest("menos@tienda.com", "Clave2026", "Bladimir", "Mi Tienda", "PHONES", "1234", "Caja 1", "Android")).body()
+        val creds: DeviceCredentials = c.postJson("/v1/cuentas", SignupRequest("menos@tienda.com", "Mostrador2026", "Bladimir", "Mi Tienda", "PHONES", "1234", "Caja 1", "Android")).body()
         val t: TokenResponse = c.postJson("/v1/sesion/ficha", TokenRequest(creds.deviceId, creds.deviceSecret)).body()
         val repo = server.tenants.repo(creds.businessId)
         val admin = repo.db.appUserQueries.selectAll().executeAsList().single()

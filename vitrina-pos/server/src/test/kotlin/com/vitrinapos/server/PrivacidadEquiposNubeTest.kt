@@ -93,7 +93,7 @@ class PrivacidadEquiposNubeTest {
 
     @Test
     fun laCajaRecibeSalariosSoloConLaSesionDeRecursosHumanos(): Unit = runBlocking {
-        val creds = CloudClient.signup(url, SignupRequest("jefe@colmado.com", "Clave2026", "Bladimir", "Colmado Sánchez", "COLMADO", "1234", "Caja 1", "Windows"))
+        val creds = CloudClient.signup(url, SignupRequest("jefe@colmado.com", "Mostrador2026", "Bladimir", "Colmado Sánchez", "COLMADO", "1234", "Caja 1", "Windows"))
         val (a, ca) = device(creds)
         ca.pull()
         val admin = a.db.appUserQueries.selectAll().executeAsList().single()

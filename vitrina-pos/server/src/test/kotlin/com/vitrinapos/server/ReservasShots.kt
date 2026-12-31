@@ -43,7 +43,7 @@ class ReservasShots {
         val engine = embeddedServer(Netty, port = port, host = "127.0.0.1") { vitrinaApi(server) }.start(false)
         val work = Files.createTempDirectory("reservas-shots").toFile()
         try {
-            val creds = runBlocking { server.signup(SignupRequest("bladi@tech.com", "Clave2026", "Bladimir", "Bladitech", "CARWASH", "1234", "Caja 1", "Windows")) }!!
+            val creds = runBlocking { server.signup(SignupRequest("bladi@tech.com", "Mostrador2026", "Bladimir", "Bladitech", "CARWASH", "1234", "Caja 1", "Windows")) }!!
             server.control.addExtraModule(creds.businessId, Modules.SPA, 0)
             val repo = server.tenants.repo(creds.businessId)
             runBlocking { repo.seedWashServices() }

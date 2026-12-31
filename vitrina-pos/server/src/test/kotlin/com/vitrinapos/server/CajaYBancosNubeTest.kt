@@ -69,7 +69,7 @@ class CajaYBancosNubeTest {
     @Test
     fun pagarDesdeElBancoTarjetasYCuadreEnLaNube(): Unit = runBlocking {
         val url = "http://127.0.0.1:${bridge.port}"
-        val creds = CloudClient.signup(url, SignupRequest("bancos@tienda.com", "Clave2026", "Ana", "Repuestos Ana", "GROCERY", "1234", "Caja", "Android"))
+        val creds = CloudClient.signup(url, SignupRequest("bancos@tienda.com", "Mostrador2026", "Ana", "Repuestos Ana", "GROCERY", "1234", "Caja", "Android"))
         val dir = Files.createTempDirectory("equipo").toFile()
         Repository(ServerPlatform(dir, Secure.bytes(32))).apply { metaPut("deviceId", creds.deviceId); metaPut("role", "cloud"); close() }
         val repo = Repository(ServerPlatform(dir, Secure.bytes(32)))

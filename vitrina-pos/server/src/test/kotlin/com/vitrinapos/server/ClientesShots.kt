@@ -58,7 +58,7 @@ class ClientesShots {
         try {
             val allDay = List(7) { "00:00-24:00" }
             fun business(email: String, name: String, type: String, slug: String, products: List<Pair<String, Long>>, c: ShopConfig, fee: Long): Pair<Repository, List<Long>> {
-                val creds = runBlocking { server.signup(SignupRequest(email, "Clave2026", "Dueño", name, type, "1234", "Caja 1", "Windows")) }!!
+                val creds = runBlocking { server.signup(SignupRequest(email, "Mostrador2026", "Dueño", name, type, "1234", "Caja 1", "Windows")) }!!
                 val repo = server.tenants.repo(creds.businessId)
                 val ids = products.map { (n, price) ->
                     repo.applyLocal(Op.SaveProduct(ProductDraft(null, n, "", null, null, price / 2, price, 80.0, 0.0, "und", true, true, null, ""), "Dueño")).toString().toLong()
@@ -79,7 +79,7 @@ class ClientesShots {
                 ShopConfig(on = true, hours = List(7) { if (it == today) "" else "08:00-18:00" }), 15_000)
 
             // La cliente: crea la cuenta, confirma el correo, guarda Casa y Trabajo y el súper en favoritos.
-            val ses = json.decodeFromString(CliSession.serializer(), post("/v1/clientes/registro", """{"name":"María Pérez","phone":"809-555-0142","email":"maria@correo.com","password":"Clave2026"}"""))
+            val ses = json.decodeFromString(CliSession.serializer(), post("/v1/clientes/registro", """{"name":"María Pérez","phone":"809-555-0142","email":"maria@correo.com","password":"Mostrador2026"}"""))
             val code = Regex("\\b(\\d{6})\\b").find(mail.sent.last().second)!!.groupValues[1]
             post("/v1/clientes/verificar", """{"code":"$code"}""", ses.token)
             post("/v1/clientes/direcciones", """{"label":"Casa","address":"Calle 5 #12, Los Mina","reference":"Casa verde, frente al colmado","zone":"Los Mina","lat":18.4861,"lng":-69.8572}""", ses.token)
@@ -106,7 +106,7 @@ class ClientesShots {
             val s1 = order("super-la-esquina", listOf(ShopItemReq(sp[0], 2.0), ShopItemReq(sp[1], 1.0), ShopItemReq(sp[3], 3.0)), "10.5.0.3")
             deliver(superRepo, s1, false, 58)
 
-            val me = post("/v1/clientes/entrar", """{"email":"maria@correo.com","password":"Clave2026"}""", ip = "10.5.0.4")
+            val me = post("/v1/clientes/entrar", """{"email":"maria@correo.com","password":"Mostrador2026"}""", ip = "10.5.0.4")
             val sesJson = json.parseToJsonElement(me)
             val token = sesJson.jsonObjectGet("token")
             val meJson = sesJson.jsonObjectGet("me", raw = true)
@@ -131,7 +131,7 @@ class ClientesShots {
                       // c1: crear cuenta (sin sesión).
                       let p = await page(false);
                       await p.goto(base + '/pedidos#crear'); await p.waitForTimeout(700);
-                      await p.fill('#l-name', 'María Pérez'); await p.fill('#l-phone', '809-555-0142'); await p.fill('#l-email', 'maria@correo.com'); await p.fill('#l-password', 'Clave2026');
+                      await p.fill('#l-name', 'María Pérez'); await p.fill('#l-phone', '809-555-0142'); await p.fill('#l-email', 'maria@correo.com'); await p.fill('#l-password', 'Mostrador2026');
                       await p.screenshot({ path: out + '/c1-crear-cuenta-cel.png' });
                       await p.goto(base + '/pedidos'); await p.waitForTimeout(700);
                       await p.screenshot({ path: out + '/c2b-inicio-sin-cuenta-cel.png', fullPage: true });

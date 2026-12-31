@@ -70,7 +70,7 @@ class SesionUsuarioVencidaTest {
     @Test
     fun sinSesionDelUsuarioPidePinYSinPermisoDiceSoloElAdministrador() = testApplication {
         val c = api()
-        val creds: DeviceCredentials = c.postJson("/v1/cuentas", SignupRequest("vencida@tienda.com", "Clave2026", "Daniela", "Spa Armonía", "SPA", "1234", "Caja 1", "Windows")).body()
+        val creds: DeviceCredentials = c.postJson("/v1/cuentas", SignupRequest("vencida@tienda.com", "Mostrador2026", "Daniela", "Spa Armonía", "SPA", "1234", "Caja 1", "Windows")).body()
         val t: TokenResponse = c.postJson("/v1/sesion/ficha", TokenRequest(creds.deviceId, creds.deviceSecret)).body()
         val repo = server.tenants.repo(creds.businessId)
         val admin = repo.db.appUserQueries.selectAll().executeAsList().single()

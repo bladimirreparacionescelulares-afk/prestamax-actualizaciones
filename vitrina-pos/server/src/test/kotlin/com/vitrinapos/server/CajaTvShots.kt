@@ -47,7 +47,7 @@ class CajaTvShots {
                     })().catch(e => { console.error(e); process.exit(1); });
                 """.trimIndent())
             }
-            val creds = runBlocking { server.signup(SignupRequest("tv@ferreteria.com", "Clave2026", "Dueño", "Ferretería Los Pinos", "HARDWARE", "1234", "Caja 1", "Windows")) }!!
+            val creds = runBlocking { server.signup(SignupRequest("tv@ferreteria.com", "Mostrador2026", "Dueño", "Ferretería Los Pinos", "HARDWARE", "1234", "Caja 1", "Windows")) }!!
             val biz = creds.businessId
             server.control.addExtraModule(biz, Modules.TV, 0)
             val repo = server.tenants.repo(biz)

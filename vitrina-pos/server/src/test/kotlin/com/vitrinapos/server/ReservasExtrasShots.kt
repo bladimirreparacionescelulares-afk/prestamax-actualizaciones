@@ -45,7 +45,7 @@ class ReservasExtrasShots {
         val engine = embeddedServer(Netty, port = port, host = "127.0.0.1") { vitrinaApi(server) }.start(false)
         val work = Files.createTempDirectory("extras-shots").toFile()
         try {
-            val creds = runBlocking { server.signup(SignupRequest("spa@armonia.com", "Clave2026", "Ana", "Spa Armonía", "SPA", "1234", "Caja 1", "Windows")) }!!
+            val creds = runBlocking { server.signup(SignupRequest("spa@armonia.com", "Mostrador2026", "Ana", "Spa Armonía", "SPA", "1234", "Caja 1", "Windows")) }!!
             val repo = server.tenants.repo(creds.businessId)
             repo.applyLocal(Op.SaveSettings(mapOf("phone" to "809-555-0100", "currencySymbol" to "RD$", "spaTherapists" to "Ana:30;Rosa:30")))
             repo.applyLocal(Op.SaveSettings(mapOf("bookingSpa" to Bookings.encode(Bookings.conf(repo.currentSettings(), BookingKind.SPA).copy(on = true,

@@ -42,7 +42,7 @@ class CuentaShots {
         val engine = embeddedServer(Netty, port = port, host = "127.0.0.1") { vitrinaApi(server) }.start(false)
         val work = Files.createTempDirectory("cuenta-shots").toFile()
         try {
-            val creds = runBlocking { server.signup(SignupRequest("morontad01@correo.com", "Clave2026", "Daniela Moronta", "Spa Armonía", "SPA", "1234", "DESKTOP-IHV6BPR", "Windows")) }!!
+            val creds = runBlocking { server.signup(SignupRequest("morontad01@correo.com", "Mostrador2026", "Daniela Moronta", "Spa Armonía", "SPA", "1234", "DESKTOP-IHV6BPR", "Windows")) }!!
             val biz = creds.businessId
             server.control.touchDevice(creds.deviceId, "1.113.0")
             val plan = server.control.subscription(biz)!!.planId
@@ -69,7 +69,7 @@ class CuentaShots {
             server.control.setSetting("cobro.cuentas", "Banco Popular · Ahorros · 812-345678-9 · Vitrina POS")
             CuentaDatos(server).saveBillingData(biz, CuentaFacturas("Spa Armonía SRL", "131246796"))
             // Otro negocio con la misma cuenta.
-            runBlocking { server.newBusiness(com.vitrinapos.net.NewBusinessRequest("morontad01@correo.com", "Clave2026", "Spa Armonía Naco", "SPA", "Daniela", "1234", "Tableta Naco", "Android")) }
+            runBlocking { server.newBusiness(com.vitrinapos.net.NewBusinessRequest("morontad01@correo.com", "Mostrador2026", "Spa Armonía Naco", "SPA", "Daniela", "1234", "Tableta Naco", "Android")) }
 
             val base = "http://127.0.0.1:$port"
             val shots = File(work, "shots.cjs").apply {
@@ -82,7 +82,7 @@ class CuentaShots {
                       async function shot(p, name, full) { await p.waitForTimeout(350); await p.screenshot({ path: out + '/' + name + '.png', fullPage: !!full }); }
                       async function entrar(p) {
                         await p.goto(base + '/cuenta?correo=morontad01%40correo.com'); await p.waitForSelector('#f-entrar:not([hidden])');
-                        await p.fill('#f-entrar input[name=password]', 'Clave2026'); await p.click('#f-entrar button[type=submit]');
+                        await p.fill('#f-entrar input[name=password]', 'Mostrador2026'); await p.click('#f-entrar button[type=submit]');
                         await p.waitForSelector('#app:not([hidden])'); await p.waitForTimeout(700);
                       }
                       // Computadora.

@@ -84,7 +84,7 @@ class AreasNubeTest {
     private class Session(val biz: Long, val device: String, val token: String, val user: String)
 
     private suspend fun HttpClient.business(email: String, name: String): Session {
-        val c: DeviceCredentials = postJson("/v1/cuentas", SignupRequest(email, "Clave2026", "Bladimir", name, "COLMADO", "1234", "Caja 1", "Windows")).body()
+        val c: DeviceCredentials = postJson("/v1/cuentas", SignupRequest(email, "Mostrador2026", "Bladimir", name, "COLMADO", "1234", "Caja 1", "Windows")).body()
         val t: TokenResponse = postJson("/v1/sesion/ficha", TokenRequest(c.deviceId, c.deviceSecret)).body()
         val admin = server.tenants.repo(c.businessId).db.appUserQueries.selectAll().executeAsList().single()
         val u: UserTokenResponse = postJson("/v1/sesion/usuario", UserLoginRequest(admin.id, "1234"), t.token).body()

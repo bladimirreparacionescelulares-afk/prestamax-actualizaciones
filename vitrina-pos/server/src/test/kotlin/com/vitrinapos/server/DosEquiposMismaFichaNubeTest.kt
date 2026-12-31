@@ -78,13 +78,13 @@ class DosEquiposMismaFichaNubeTest {
     @Test
     fun dosEquiposCambianLaMismaFicha() = testApplication {
         val c = api()
-        val cred: DeviceCredentials = c.postJson("/v1/cuentas", SignupRequest("fichas@colmado.com", "Clave2026", "Juan", "Colmado La Esquina", "COLMADO", "1234", "Computadora", "Windows")).body()
+        val cred: DeviceCredentials = c.postJson("/v1/cuentas", SignupRequest("fichas@colmado.com", "Mostrador2026", "Juan", "Colmado La Esquina", "COLMADO", "1234", "Computadora", "Windows")).body()
         val t1: TokenResponse = c.postJson("/v1/sesion/ficha", TokenRequest(cred.deviceId, cred.deviceSecret)).body()
         val repo = server.tenants.repo(cred.businessId)
         val admin = repo.db.appUserQueries.selectAll().executeAsList().single()
         val u1: UserTokenResponse = c.postJson("/v1/sesion/usuario", UserLoginRequest(admin.id, "1234"), t1.token).body()
         // El celular: otro equipo del negocio.
-        val cel: DeviceCredentials = c.postJson("/v1/sesion/equipo", LoginRequest("fichas@colmado.com", "Clave2026", "Celular")).body()
+        val cel: DeviceCredentials = c.postJson("/v1/sesion/equipo", LoginRequest("fichas@colmado.com", "Mostrador2026", "Celular")).body()
         val t2: TokenResponse = c.postJson("/v1/sesion/ficha", TokenRequest(cel.deviceId, cel.deviceSecret)).body()
         val u2: UserTokenResponse = c.postJson("/v1/sesion/usuario", UserLoginRequest(admin.id, "1234"), t2.token).body()
         suspend fun compu(o: Op) = c.postJson("/v1/operaciones", OpRequest(Secure.token(8), o), t1.token, u1.token).also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }

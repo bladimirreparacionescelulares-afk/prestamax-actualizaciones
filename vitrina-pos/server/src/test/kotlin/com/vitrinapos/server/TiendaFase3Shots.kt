@@ -63,7 +63,7 @@ class TiendaFase3Shots {
             val today = com.vitrinapos.data.Time.local(System.currentTimeMillis()).date.dayOfWeek.ordinal
             fun business(email: String, name: String, type: String, slug: String, products: List<Triple<String, Long, String>>, c: ShopConfig, zones: List<DeliveryZone>,
                 extra: Map<String, String> = emptyMap()): Pair<Repository, List<Long>> {
-                val creds = runBlocking { server.signup(SignupRequest(email, "Clave2026", "Dueño", name, type, "1234", "Caja 1", "Windows")) }!!
+                val creds = runBlocking { server.signup(SignupRequest(email, "Mostrador2026", "Dueño", name, type, "1234", "Caja 1", "Windows")) }!!
                 val repo = server.tenants.repo(creds.businessId)
                 val ids = products.map { (n, price, unit) ->
                     repo.applyLocal(Op.SaveProduct(ProductDraft(null, n, "", null, null, price / 2, price, 80.0, 0.0, unit, true, true, null, ""), "Dueño")).toString().toLong()
@@ -95,7 +95,7 @@ class TiendaFase3Shots {
             val maria = superRepo.applyLocal(Op.SaveClient(null, "María Pérez", "809-555-0142", "maria@correo.com", "", "", "")).toString().toLong()
             superRepo.applyLocal(Op.AdjustPoints(maria, 261, "Regalo"))
 
-            val ses = json.decodeFromString(CliSession.serializer(), post("/v1/clientes/registro", """{"name":"María Pérez","phone":"809-555-0142","email":"maria@correo.com","password":"Clave2026"}"""))
+            val ses = json.decodeFromString(CliSession.serializer(), post("/v1/clientes/registro", """{"name":"María Pérez","phone":"809-555-0142","email":"maria@correo.com","password":"Mostrador2026"}"""))
             val code = Regex("\\b(\\d{6})\\b").find(mail.sent.last().second)!!.groupValues[1]
             post("/v1/clientes/verificar", """{"code":"$code"}""", ses.token)
             post("/v1/clientes/direcciones", """{"label":"Casa","address":"Calle 5 #12, Los Mina","reference":"Casa verde, frente al colmado","zone":"Los Mina","lat":18.4861,"lng":-69.8572}""", ses.token)
@@ -112,7 +112,7 @@ class TiendaFase3Shots {
             colmadoRepo.applyLocal(Op.MoveDelivery(d.id, DeliveryStatus.OUT, junior), branch = MAIN_BRANCH)
             colmadoRepo.applyLocal(Op.ChargeDelivery(d.id, PaymentMethods.CASH, 0), branch = MAIN_BRANCH)
 
-            val me = post("/v1/clientes/entrar", """{"email":"maria@correo.com","password":"Clave2026"}""", ip = "10.6.0.4")
+            val me = post("/v1/clientes/entrar", """{"email":"maria@correo.com","password":"Mostrador2026"}""", ip = "10.6.0.4")
             val sesJson = json.parseToJsonElement(me) as kotlinx.serialization.json.JsonObject
             val token = (sesJson["token"] as kotlinx.serialization.json.JsonPrimitive).content
             val meJson = sesJson["me"].toString()

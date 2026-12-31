@@ -73,7 +73,7 @@ class PanelTest {
     private suspend fun HttpClient.admin(path: String) = get("/admin/v1$path") { header("Authorization", "Bearer $adminToken") }
 
     private suspend fun HttpClient.signup(email: String, name: String, type: String = "PHONES"): DeviceCredentials =
-        postJson("/v1/cuentas", SignupRequest(email, "Clave2026", "Dueño", name, type, "1234", "Caja 1", "Android")).body()
+        postJson("/v1/cuentas", SignupRequest(email, "Mostrador2026", "Dueño", name, type, "1234", "Caja 1", "Android")).body()
 
     @Test
     fun seInstalaComoAppYLaPaginaSigueProtegida() = testApplication {

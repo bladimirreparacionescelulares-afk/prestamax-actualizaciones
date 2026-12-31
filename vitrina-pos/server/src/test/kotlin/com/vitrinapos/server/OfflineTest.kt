@@ -123,7 +123,7 @@ class OfflineTest {
 
     private fun scenario(halfway: Boolean): Unit = runBlocking {
         val url = "http://127.0.0.1:${bridge.port}"
-        val creds = CloudClient.signup(url, SignupRequest("red@tienda.com", "Clave2026", "Ana", "Colmado Ana", "GROCERY", "1234", "Caja", "Android"))
+        val creds = CloudClient.signup(url, SignupRequest("red@tienda.com", "Mostrador2026", "Ana", "Colmado Ana", "GROCERY", "1234", "Caja", "Android"))
         val dir = Files.createTempDirectory("equipo").toFile()
         Repository(ServerPlatform(dir, Secure.bytes(32))).apply { metaPut("deviceId", creds.deviceId); metaPut("role", "cloud"); close() }
         val repo = Repository(ServerPlatform(dir, Secure.bytes(32)))
@@ -186,7 +186,7 @@ class OfflineTest {
     @Test
     fun cambiosSinInternetSeEnvianAlVolver(): Unit = runBlocking {
         val url = "http://127.0.0.1:${bridge.port}"
-        val creds = CloudClient.signup(url, SignupRequest("dia@tienda.com", "Clave2026", "Ana", "Colmado Ana", "GROCERY", "1234", "Caja", "Android"))
+        val creds = CloudClient.signup(url, SignupRequest("dia@tienda.com", "Mostrador2026", "Ana", "Colmado Ana", "GROCERY", "1234", "Caja", "Android"))
         val dir = Files.createTempDirectory("equipo").toFile()
         Repository(ServerPlatform(dir, Secure.bytes(32))).apply { metaPut("deviceId", creds.deviceId); metaPut("role", "cloud"); close() }
         val repo = Repository(ServerPlatform(dir, Secure.bytes(32)))
@@ -246,7 +246,7 @@ class OfflineTest {
     @Test
     fun farmaciaSinInternetSeEnviaAlVolver(): Unit = runBlocking {
         val url = "http://127.0.0.1:${bridge.port}"
-        val creds = CloudClient.signup(url, SignupRequest("farmacia@offline.com", "Clave2026", "Luis", "Farmacia Sol", "PHARMACY", "1234", "Caja", "Android"))
+        val creds = CloudClient.signup(url, SignupRequest("farmacia@offline.com", "Mostrador2026", "Luis", "Farmacia Sol", "PHARMACY", "1234", "Caja", "Android"))
         val dir = Files.createTempDirectory("farmacia").toFile()
         Repository(ServerPlatform(dir, Secure.bytes(32))).apply { metaPut("deviceId", creds.deviceId); metaPut("role", "cloud"); close() }
         val repo = Repository(ServerPlatform(dir, Secure.bytes(32)))
@@ -312,7 +312,7 @@ class OfflineTest {
     @Test
     fun cajaSinInternetYVentaRechazada(): Unit = runBlocking {
         val url = "http://127.0.0.1:${bridge.port}"
-        val creds = CloudClient.signup(url, SignupRequest("caja@offline.com", "Clave2026", "Rosa", "Colmado Rosa", "COLMADO", "1234", "Caja", "Android"))
+        val creds = CloudClient.signup(url, SignupRequest("caja@offline.com", "Mostrador2026", "Rosa", "Colmado Rosa", "COLMADO", "1234", "Caja", "Android"))
         val dir = Files.createTempDirectory("caja").toFile()
         Repository(ServerPlatform(dir, Secure.bytes(32))).apply { metaPut("deviceId", creds.deviceId); metaPut("role", "cloud"); close() }
         val repo = Repository(ServerPlatform(dir, Secure.bytes(32)))

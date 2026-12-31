@@ -52,7 +52,7 @@ class PanelShots {
         val ids = runBlocking {
             list.mapIndexed { i, b ->
                 val email = "dueno${i + 1}@ejemplo.com.do"
-                val id = server.createFromSignup(SignupRequest(email, "Clave2026", "Dueño ${i + 1}", b.name, b.type, "1234", plan = b.plan))
+                val id = server.createFromSignup(SignupRequest(email, "Mostrador2026", "Dueño ${i + 1}", b.name, b.type, "1234", plan = b.plan))
                 repeat(b.devices) { n -> server.registerDevice(id, if (n == 0) "Caja" else "Caja ${n + 1}", if (n % 2 == 0) "Android" else "Windows", false) }
                 when (b.state) {
                     "trial" -> sql("UPDATE suscripcion SET prueba_hasta = ? WHERE negocio_id = ?", Timestamp(now + b.days * day - 3_600_000), id)

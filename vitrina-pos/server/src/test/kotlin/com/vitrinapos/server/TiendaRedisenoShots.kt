@@ -70,7 +70,7 @@ class TiendaRedisenoShots {
             class P(val name: String, val price: Long, val unit: String = "und", val cat: String = "", val pct: Int = 0)
             fun business(email: String, name: String, type: String, slug: String, products: List<P>, c: ShopConfig, zones: List<DeliveryZone>,
                 extra: Map<String, String> = emptyMap()): Pair<Repository, List<Long>> {
-                val creds = runBlocking { server.signup(SignupRequest(email, "Clave2026", "Dueño", name, type, "1234", "Caja 1", "Windows")) }!!
+                val creds = runBlocking { server.signup(SignupRequest(email, "Mostrador2026", "Dueño", name, type, "1234", "Caja 1", "Windows")) }!!
                 val repo = server.tenants.repo(creds.businessId)
                 val cats = HashMap<String, Long>()
                 val ids = products.map { p ->
@@ -112,7 +112,7 @@ class TiendaRedisenoShots {
             val mariaC = colmadoRepo.applyLocal(Op.SaveClient(null, "María Pérez", "809-555-0142", "maria@correo.com", "", "", "")).toString().toLong()
             colmadoRepo.applyLocal(Op.AdjustPoints(mariaC, 40, "Regalo"))
 
-            val ses = json.decodeFromString(CliSession.serializer(), post("/v1/clientes/registro", """{"name":"María Pérez","phone":"809-555-0142","email":"maria@correo.com","password":"Clave2026"}"""))
+            val ses = json.decodeFromString(CliSession.serializer(), post("/v1/clientes/registro", """{"name":"María Pérez","phone":"809-555-0142","email":"maria@correo.com","password":"Mostrador2026"}"""))
             val code = Regex("\\b(\\d{6})\\b").find(mail.sent.last().second)!!.groupValues[1]
             post("/v1/clientes/verificar", """{"code":"$code"}""", ses.token)
             post("/v1/clientes/direcciones", """{"label":"Casa","address":"Calle 5 #12, Los Mina","reference":"Casa verde, frente al colmado","zone":"Los Mina","lat":18.4861,"lng":-69.8572}""", ses.token)
@@ -146,7 +146,7 @@ class TiendaRedisenoShots {
             superRepo.applyLocal(Op.MoveDelivery(trackId, DeliveryStatus.OUT, junior), branch = MAIN_BRANCH)
             superRepo.applyLocal(Op.DeliveryLocation(trackId, 18.48, -69.86, System.currentTimeMillis(), junior))
 
-            val me = post("/v1/clientes/entrar", """{"email":"maria@correo.com","password":"Clave2026"}""", ip = "10.7.0.99")
+            val me = post("/v1/clientes/entrar", """{"email":"maria@correo.com","password":"Mostrador2026"}""", ip = "10.7.0.99")
             val sesJson = json.parseToJsonElement(me) as kotlinx.serialization.json.JsonObject
             val token = (sesJson["token"] as kotlinx.serialization.json.JsonPrimitive).content
             val meJson = sesJson["me"].toString()

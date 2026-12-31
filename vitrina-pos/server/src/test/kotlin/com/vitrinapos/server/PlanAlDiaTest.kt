@@ -92,7 +92,7 @@ class PlanAlDiaTest {
 
     @Test
     fun losCambiosTraenElPlanNuevo(): Unit = runBlocking {
-        val creds = CloudClient.signup(url, SignupRequest("plan@tienda.com", "Clave2026", "Bladimir", "Bladi Tech Celular", "PHONES", "1234", "Caja 1", "Windows"))
+        val creds = CloudClient.signup(url, SignupRequest("plan@tienda.com", "Mostrador2026", "Bladimir", "Bladi Tech Celular", "PHONES", "1234", "Caja 1", "Windows"))
         val biz = creds.businessId
         expire(biz)
         val tok = json.decodeFromString(TokenResponse.serializer(), http("POST", "/v1/sesion/ficha", json.encodeToString(TokenRequest.serializer(), TokenRequest(creds.deviceId, creds.deviceSecret)), ""))
@@ -138,7 +138,7 @@ class PlanAlDiaTest {
 
     @Test
     fun elEquipoAbiertoVePagoRecibido(): Unit = runBlocking {
-        val creds = CloudClient.signup(url, SignupRequest("abierto@tienda.com", "Clave2026", "Bladimir", "Bladi Tech Celular", "PHONES", "1234", "Caja 1", "Windows"))
+        val creds = CloudClient.signup(url, SignupRequest("abierto@tienda.com", "Mostrador2026", "Bladimir", "Bladi Tech Celular", "PHONES", "1234", "Caja 1", "Windows"))
         val biz = creds.businessId
         expire(biz)
         val (r, c) = device(creds)

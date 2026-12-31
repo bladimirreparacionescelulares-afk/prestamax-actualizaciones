@@ -70,7 +70,7 @@ class CloudAppTest {
         val pid = a.repo.saveProduct(ProductDraft(null, "Cargador 20W", "CRG-20", null, null, 40000, 95000, 6.0, 1.0, "und", true, true, null, ""))
         a.repo.saveSettings(a.repo.settings.value.copy(businessName = "Tienda Prueba", onboarded = true))
         val steps = mutableListOf<String>()
-        a.migrateToCloud(SignupRequest(email, "Clave2026", "Bladimir", "Tienda Prueba", "PHONES", "2468"), url) { steps += it }
+        a.migrateToCloud(SignupRequest(email, "Mostrador2026", "Bladimir", "Tienda Prueba", "PHONES", "2468"), url) { steps += it }
         assertEquals(NetRole.CLOUD, a.repo.metaGet("role"))
         assertTrue(a.cloud != null && steps.isNotEmpty(), "$steps")
         assertEquals(6.0, a.repo.db.productQueries.selectById(pid).executeAsOne().stock)
@@ -114,7 +114,7 @@ class CloudAppTest {
 
         // Otra PC entra con la cuenta y recibe todo.
         val b = graph("Caja 2")
-        b.cloudLogin(email, "Clave2026", url = url)
+        b.cloudLogin(email, "Mostrador2026", url = url)
         assertEquals(NetRole.CLOUD, b.repo.metaGet("role"))
         assertEquals(3.0, b.repo.db.productQueries.selectById(pid).executeAsOne().stock)
         assertEquals(1, b.repo.db.saleQueries.selectRecent(10).executeAsList().size)
@@ -145,7 +145,7 @@ class CloudAppTest {
         shoot(b, "91-sesion-cerrada") { }
         shoot(b, "92-pc-sesion-cerrada", 760, 1280) { }
         // Al volver a entrar, todo se descarga de nuevo.
-        b.cloudLogin(email, "Clave2026", url = url)
+        b.cloudLogin(email, "Mostrador2026", url = url)
         assertEquals(2.0, b.repo.db.productQueries.selectById(pid).executeAsOne().stock)
         assertEquals(2, b.repo.db.saleQueries.selectRecent(10).executeAsList().size)
         assertTrue(!b.signedOut)

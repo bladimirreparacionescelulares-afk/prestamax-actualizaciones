@@ -566,6 +566,16 @@ class VitrinaServer(
         return acc
     }
 
+    /** Huella de la contraseña que va en la sesión del dueño: si la contraseña cambia (o se recupera), la sesión deja de valer. */
+    fun ownerPrint(accountId: Long): String = control.passwordHashOf(accountId)?.let { Secure.sha256("dueño|$it").take(16) } ?: ""
+
+    /** La sesión del dueño sigue valiendo: es de una cuenta que existe y con la misma contraseña de cuando entró. */
+    fun ownerValid(c: Claims): Boolean =
+        c.kind == "dueño" && c.account > 0 && c.device.isNotEmpty() && Secure.same(c.device, ownerPrint(c.account))
+
+    fun ownerToken(accountId: Long, business: Long, exp: Long): String =
+        Secure.sign(config.tokenSecret, Claims("dueño", business, device = ownerPrint(accountId), account = accountId, exp = exp))
+
     fun businessFor(acc: Account, requested: Long?): Business {
         val list = control.businessesOf(acc.id)
         return (requested?.let { id -> list.firstOrNull { it.id == id } } ?: list.firstOrNull())
@@ -673,7 +683,7 @@ internal const val NEED_PIN = "Entra con tu PIN para continuar"
 /** Quien puede administrar el negocio: el dueño con su correo o un usuario con permiso de Usuarios. */
 private fun VitrinaServer.manager(call: ApplicationCall): Long {
     val c = call.bearer()?.let { Secure.verify(config.tokenSecret, it) } ?: throw ApiError(HttpStatusCode.Unauthorized, "Entra de nuevo")
-    if (c.kind == "dueño") return c.business
+    if (c.kind == "dueño") { if (!ownerValid(c)) throw ApiError(HttpStatusCode.Unauthorized, "Entra de nuevo"); return c.business }
     val ctx = device(call)
     val repo = tenants.repo(ctx.claims.business)
     val users = com.vitrinapos.data.Hr.loginUsers(repo.db.appUserQueries.selectAll().executeAsList())
@@ -687,7 +697,7 @@ private fun VitrinaServer.manager(call: ApplicationCall): Long {
 /** Quien maneja la facturación: el dueño con su correo o un usuario con permiso de facturación electrónica. Devuelve negocio y nombre. */
 private fun VitrinaServer.fiscalManager(call: ApplicationCall): Pair<Long, String> {
     val c = call.bearer()?.let { Secure.verify(config.tokenSecret, it) } ?: throw ApiError(HttpStatusCode.Unauthorized, "Entra de nuevo")
-    val (biz, who) = if (c.kind == "dueño") c.business to "Dueño" else {
+    val (biz, who) = if (c.kind == "dueño") { if (!ownerValid(c)) throw ApiError(HttpStatusCode.Unauthorized, "Entra de nuevo"); c.business to "Dueño" } else {
         val ctx = device(call)
         val repo = tenants.repo(ctx.claims.business)
         val users = com.vitrinapos.data.Hr.loginUsers(repo.db.appUserQueries.selectAll().executeAsList())
@@ -712,7 +722,7 @@ fun ApplicationCall.siteOrigin(): String {
 /** Quien cambia la configuración del negocio: el dueño con su correo o un usuario con permiso de Configuración. */
 private fun VitrinaServer.settingsManager(call: ApplicationCall): Pair<Long, String> {
     val c = call.bearer()?.let { Secure.verify(config.tokenSecret, it) } ?: throw ApiError(HttpStatusCode.Unauthorized, "Entra de nuevo")
-    if (c.kind == "dueño") return c.business to "Dueño"
+    if (c.kind == "dueño") { if (!ownerValid(c)) throw ApiError(HttpStatusCode.Unauthorized, "Entra de nuevo"); return c.business to "Dueño" }
     val ctx = device(call)
     val repo = tenants.repo(ctx.claims.business)
     val users = com.vitrinapos.data.Hr.loginUsers(repo.db.appUserQueries.selectAll().executeAsList())
@@ -762,6 +772,11 @@ fun Application.vitrinaApi(s: VitrinaServer) {
     // Los formularios públicos (crear cuenta, entrar, reservar) son pequeños: un pedido enorme se corta antes de leerlo.
     intercept(io.ktor.server.application.ApplicationCallPipeline.Plugins) {
         val path = call.request.path()
+        // HSTS: el navegador que ya entró una vez usa siempre HTTPS (aunque escriban "http://" o un Wi-Fi trampa lo cambie).
+        // Un año; no en esta misma máquina (las pruebas y el equipo principal del local hablan por http).
+        val host = call.request.host()
+        if (host != "localhost" && !host.startsWith("127.") && host != "0.0.0.0" && !host.first().isDigit())
+            call.response.headers.append("Strict-Transport-Security", "max-age=31536000")
         if (call.request.httpMethod == io.ktor.http.HttpMethod.Post && PUBLIC_FORMS.any { path.startsWith(it) } && !path.endsWith("/comprobante")) {
             val len = call.request.header(io.ktor.http.HttpHeaders.ContentLength)?.toLongOrNull()
             if (len == null || len > 64 * 1024) {
@@ -1047,7 +1062,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val acc = s.checkOwner(r.email, r.password)
                 val biz = s.businessFor(acc, r.businessId)
                 val exp = System.currentTimeMillis() + VitrinaServer.OWNER_TTL
-                call.respond(OwnerTokenResponse(Secure.sign(s.config.tokenSecret, Claims("dueño", biz.id, account = acc.id, exp = exp)), exp, biz.id, acc.mustChange))
+                call.respond(OwnerTokenResponse(s.ownerToken(acc.id, biz.id, exp), exp, biz.id, acc.mustChange))
             }
 
             // ---------- Contraseña ----------
@@ -1309,7 +1324,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             // ---------- Pasar los datos de un equipo a la nube ----------
             post("/migrar") {
                 // Solo el dueño con su correo, y solo sobre un negocio recién creado (no pisa datos de la nube).
-                val c = call.bearer()?.let { Secure.verify(s.config.tokenSecret, it) }?.takeIf { it.kind == "dueño" }
+                val c = call.bearer()?.let { Secure.verify(s.config.tokenSecret, it) }?.takeIf { s.ownerValid(it) }
                     ?: throw ApiError(HttpStatusCode.Unauthorized, "Entra con tu correo y contraseña")
                 if (!s.tenants.isFresh(c.business)) throw ApiError(HttpStatusCode.Conflict, "Este negocio ya tiene datos en la nube: no se pueden reemplazar")
                 val size = call.request.header("Content-Length")?.toLongOrNull() ?: throw ApiError(HttpStatusCode.LengthRequired, "Falta el tamaño del archivo")

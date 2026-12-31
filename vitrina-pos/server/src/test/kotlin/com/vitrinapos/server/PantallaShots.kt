@@ -43,7 +43,7 @@ class PantallaShots {
         val port = 18093
         val engine = embeddedServer(Netty, port = port, host = "127.0.0.1") { vitrinaApi(server) }.start(false)
         try {
-            val creds: DeviceCredentials = runBlocking { server.signup(SignupRequest("tv@farmacia.com", "Clave2026", "Bladimir", "Farmacia Los Ángeles", "PHARMACY", "1234", "Caja 1", "Windows")) }!!
+            val creds: DeviceCredentials = runBlocking { server.signup(SignupRequest("tv@farmacia.com", "Mostrador2026", "Bladimir", "Farmacia Los Ángeles", "PHARMACY", "1234", "Caja 1", "Windows")) }!!
             val biz = creds.businessId
             server.control.addExtraModule(biz, Modules.TV, 0)
             val repo = server.tenants.repo(biz)

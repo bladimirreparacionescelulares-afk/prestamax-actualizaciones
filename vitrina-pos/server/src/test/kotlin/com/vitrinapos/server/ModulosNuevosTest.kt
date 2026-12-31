@@ -148,7 +148,7 @@ class ModulosNuevosTest {
     @Test
     fun elServidorFrenaLoQueElPlanNoTrae() = testApplication {
         val c = api()
-        val cred: DeviceCredentials = c.postJson("/v1/cuentas", SignupRequest("dueno@colmado.com", "Clave2026", "Ana", "Colmado Ana", "COLMADO", "1234", "Caja 1", "Windows")).body()
+        val cred: DeviceCredentials = c.postJson("/v1/cuentas", SignupRequest("dueno@colmado.com", "Mostrador2026", "Ana", "Colmado Ana", "COLMADO", "1234", "Caja 1", "Windows")).body()
         server.control.setPlan(cred.businessId, "esencial")
         val t: TokenResponse = c.postJson("/v1/sesion/ficha", TokenRequest(cred.deviceId, cred.deviceSecret)).body()
         assertTrue("escanear" in t.entitlements.modules && "bancos" !in t.entitlements.modules && "rrhh" !in t.entitlements.modules)
@@ -196,7 +196,7 @@ class ModulosNuevosTest {
     fun quienYaLoUsabaLoConservaComoExtra() = testApplication {
         val c = api()
         suspend fun signup(email: String, name: String): Long =
-            c.postJson("/v1/cuentas", SignupRequest(email, "Clave2026", "Dueño", name, "COLMADO", "1234", "Caja", "Windows")).body<DeviceCredentials>().businessId
+            c.postJson("/v1/cuentas", SignupRequest(email, "Mostrador2026", "Dueño", name, "COLMADO", "1234", "Caja", "Windows")).body<DeviceCredentials>().businessId
         val usa = signup("usa@colmado.com", "Colmado que ya usa")
         val nuevo = signup("nuevo@colmado.com", "Colmado nuevo")
         val pro = signup("pro@colmado.com", "Colmado Pro")
@@ -243,7 +243,7 @@ class ModulosNuevosTest {
     fun losPlanesDeMasajesYLavaderoQuedanSoloConLoSuyo() = testApplication {
         val c = api()
         suspend fun signup(email: String, name: String, type: String): Long =
-            c.postJson("/v1/cuentas", SignupRequest(email, "Clave2026", "Dueño", name, type, "1234", "Caja", "Windows")).body<DeviceCredentials>().businessId
+            c.postJson("/v1/cuentas", SignupRequest(email, "Mostrador2026", "Dueño", name, type, "1234", "Caja", "Windows")).body<DeviceCredentials>().businessId
         val usa = signup("usa@spa.com", "Spa que ya usa áreas", "SPA")
         val nuevo = signup("nuevo@spa.com", "Spa nuevo", "SPA")
         val lava = signup("lava@lavadero.com", "Lavadero", "CARWASH")

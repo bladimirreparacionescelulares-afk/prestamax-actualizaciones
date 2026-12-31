@@ -47,7 +47,39 @@ object Secure {
         pw.length < 8 -> "La contraseña lleva al menos 8 caracteres"
         pw.length > 128 -> "La contraseña es demasiado larga"
         pw.all { it.isDigit() } || pw.all { it.isLetter() } -> "Usa letras y números"
+        isCommon(pw) -> "Esa contraseña es muy conocida y fácil de adivinar. Escoge otra."
         else -> null
+    }
+
+    /** Contraseñas que se prueban primero en los ataques (las más usadas, en inglés y en español) y las hechas en serie. */
+    private val COMMON_WORDS = listOf(
+        "password", "passw0rd", "contrasena", "contraseña", "clave", "qwerty", "qwertyuiop", "asdfgh", "zxcvbn", "abc", "abcd", "abcde",
+        "abcdef", "admin", "administrador", "root", "user", "usuario", "welcome", "bienvenido", "letmein", "iloveyou", "teamo", "tequiero",
+        "dragon", "monkey", "master", "login", "hola", "holamundo", "secret", "secreto", "test", "prueba", "demo", "vitrina", "vitrinapos",
+        "dominicana", "republica", "santodomingo", "santiago", "colmado", "tienda", "negocio", "celular", "football", "baseball", "pelota",
+        "princesa", "princess", "sunshine", "shadow", "superman", "batman", "pokemon", "starwars", "samsung", "iphone", "google", "facebook",
+        "whatsapp", "instagram", "dios", "jesus", "jesucristo", "maria", "amor", "familia", "mama", "papa", "bebe",
+    )
+
+    fun isCommon(pw: String): Boolean {
+        val raw = pw.lowercase()
+        val distinct = raw.toSet().size
+        if (distinct <= 3 || (distinct <= 4 && raw.length <= 10)) return true // aaaaaaa1, 1212abab…
+        // Palabra conocida + números o signos al principio o al final (password1, Vitrina2026!, P@ssw0rd…).
+        val word = Regex("^[^a-zñ]*([a-zñ]+)[^a-zñ]*$")
+        if (word.find(raw)?.groupValues?.get(1)?.let { it in COMMON_WORDS } == true) return true
+        // Con letras cambiadas por signos o números adentro: p@ssw0rd1 → password.
+        val middle = raw.trim { it.isDigit() || it in "!#.*_-?¡¿+&%" }
+        val leet = middle.replace('@', 'a').replace('$', 's').replace('0', 'o').replace('3', 'e').replace('1', 'i').replace('4', 'a')
+        if (leet in COMMON_WORDS) return true
+        val letters = raw.filter { it.isLetter() }
+        val rest = raw.filterNot { it.isLetter() }
+        // Puras series: 12345678a, a1234567, abc12345, 1q2w3e4r, qwerty123…
+        val seqs = listOf("0123456789", "9876543210", "abcdefghijklmnopqrstuvwxyz", "qwertyuiop", "asdfghjkl", "zxcvbnm")
+        fun serial(t: String) = t.length <= 1 || seqs.any { it.contains(t) }
+        if (letters.isNotEmpty() && rest.isNotEmpty() && serial(letters) && serial(rest)) return true
+        if (raw in setOf("1q2w3e4r", "1q2w3e4r5t", "q1w2e3r4", "q1w2e3r4t5", "1qaz2wsx", "zaq12wsx", "a1b2c3d4", "a1b2c3d4e5")) return true
+        return false
     }
 
     // ---------- Fichas firmadas (sesiones) ----------
