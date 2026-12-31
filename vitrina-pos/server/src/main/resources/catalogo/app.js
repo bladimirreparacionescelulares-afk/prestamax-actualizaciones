@@ -6,11 +6,11 @@
   'use strict';
   var app = document.getElementById('app');
   var slug = (location.pathname.split('/')[2] || '').toLowerCase();
-  var PAGE = 48, SECS = 12, OTROS = -1, SVC = 'svc';
+  var PAGE = 48, OTROS = -1, SVC = 'svc';
   var data = null, catNames = {}, byId = {}, optOf = {}, svcById = {};
   var savedMode = 'grid';
   try { savedMode = localStorage.getItem('catalogo-vista') === 'list' ? 'list' : 'grid'; } catch (e) { }
-  var view = { q: '', cat: null, ids: null, idsLabel: '', limit: PAGE, secs: SECS, mode: savedMode };
+  var view = { q: '', cat: null, ids: null, idsLabel: '', limit: PAGE, mode: savedMode, sort: 'top', avail: false, offer: false, range: null };
   var refs = {}, io = null, sheetOpen = false, ownStep = false;
 
   // ---------- Ayudas ----------
@@ -94,7 +94,7 @@
     function searchBox(ph) {
       var input = h('input', { type: 'search', placeholder: ph, 'aria-label': 'Buscar en el catálogo', autocomplete: 'off', enterkeyhint: 'search' });
       var clr = h('button', { class: 'clr', 'aria-label': 'Borrar', text: '✕', hidden: true });
-      function set(v, from) { view.q = v; boxes.forEach(function (b) { if (b.input !== from) b.input.value = v; b.clr.hidden = !v; }); view.limit = PAGE; view.secs = SECS; drawGrid(); }
+      function set(v, from) { view.q = v; boxes.forEach(function (b) { if (b.input !== from) b.input.value = v; b.clr.hidden = !v; }); view.limit = PAGE; drawGrid(); }
       input.addEventListener('input', function () { set(input.value, input); toTop(); });
       input.addEventListener('keydown', function (e) { if (e.key === 'Enter') input.blur(); });
       clr.addEventListener('click', function () { set('', null); input.focus(); });
@@ -120,24 +120,28 @@
         ]);
       })));
     }
-    // Catálogo: categorías (chips en el celular, lista a la izquierda en la computadora), Cuadros o Lista, y los productos.
-    refs.count = h('span', { class: 'cnt' });
-    refs.vtPc = toggle(true);
-    refs.sec = h('div', { class: 'sec', id: 'catalogo' }, [h('h2', { text: 'Catálogo' }), h('div', { class: 'secr' }, [refs.count, refs.vtPc])]);
-    main.appendChild(refs.sec);
-    refs.cats = h('div', { class: 'cats', role: 'tablist' });
-    refs.vt = toggle(false);
-    refs.catbar = h('div', { class: 'catbar' }, [refs.cats, refs.vt]);
+    // Catálogo: la fila de categorías arriba (fija al bajar), el panel de la izquierda (fijo: ordenar, filtrar y los datos
+    // del negocio; en el celular, botones rápidos debajo de las categorías) y todos los productos en Cuadros o Lista.
+    refs.cats = h('div', { class: 'cats', role: 'tablist', 'aria-label': 'Categorías' });
+    refs.mfil = h('div', { class: 'mfil' });
+    refs.catbar = h('div', { class: 'catbar', id: 'catalogo' }, [refs.cats, refs.mfil]);
     main.appendChild(refs.catbar);
-    refs.side = h('nav', { class: 'side', 'aria-label': 'Categorías' });
+    refs.side = h('aside', { class: 'side', 'aria-label': 'Ordenar y filtrar' });
+    refs.title = h('h2', { text: 'Todos los productos' });
+    refs.count = h('span', { class: 'cnt' });
+    refs.vt = toggle();
     refs.grid = h('div', { class: 'grid' });
-    main.appendChild(h('div', { class: 'lay' }, [refs.side, h('div', { class: 'cont' }, [refs.grid, refs.extra = h('div'), refs.more = h('div', { class: 'more' })])]));
+    main.appendChild(h('div', { class: 'lay' }, [refs.side, h('div', { class: 'cont' }, [
+      h('div', { class: 'tool' }, [refs.title, refs.count, h('span', { class: 'sp' }), refs.vt]),
+      refs.grid, refs.extra = h('div'), refs.more = h('div', { class: 'more' })])]));
     var foot = [d.prices ? d.taxNote + ' · ' : '', 'Catálogo hecho con ', h('a', { href: '/', target: '_blank', rel: 'noopener', text: 'Vitrina' })];
     main.appendChild(h('footer', { class: 'foot' }, foot));
+    // WhatsApp: el botón flotante (pregunta general) y, dentro de cada producto, "Preguntar por WhatsApp" con ese producto.
     if (d.whatsapp) app.appendChild(h('a', { class: 'wa', href: waUrl('Hola, vi su catálogo y quiero preguntar por un producto.'), target: '_blank', rel: 'noopener',
       'aria-label': 'Pregúntanos por WhatsApp', title: 'Pregúntanos por WhatsApp', onclick: function () { ev('whatsapp'); } }, [h('span', { text: '💬', 'aria-hidden': 'true' })]));
-    drawCats(); drawGrid();
-    // Más productos al bajar (de 48 en 48, o de 12 en 12 categorías en "Todo"): un catálogo de miles abre rápido.
+    cuts = priceCuts();
+    drawCats(); drawFilters(); drawGrid();
+    // Más productos al bajar (de 48 en 48): un catálogo de miles abre rápido.
     if ('IntersectionObserver' in window) {
       io = new IntersectionObserver(function (es) { if (es[0].isIntersecting) more(); }, { rootMargin: '600px' });
       io.observe(refs.more);
@@ -147,55 +151,132 @@
         document.body.classList.toggle('stuck', stuck);
         refs.bar.setAttribute('aria-hidden', stuck ? 'false' : 'true');
       }).observe(refs.search);
-    } else { view.limit = 100000; view.secs = 100000; }
+    } else { view.limit = 100000; }
     visit();
   }
 
-  /** Cuadros o Lista (se recuerda en este navegador). [pc]: con palabras, junto al número de productos. */
-  function toggle(pc) {
+  /** Cuadros o Lista (se recuerda en este navegador). En el celular solo el dibujito. */
+  function toggle() {
     function b(mode, ico, label) {
       return h('button', { 'data-m': mode, class: view.mode === mode ? 'on' : '', 'aria-label': label, title: label, 'aria-pressed': view.mode === mode ? 'true' : 'false',
-        onclick: function () { setMode(mode); } }, [ico, pc ? ' ' + label : null]);
+        onclick: function () { setMode(mode); } }, [ico, h('span', { class: 'w', text: ' ' + label })]);
     }
-    return h('div', { class: 'vt' + (pc ? ' wide' : ''), role: 'group', 'aria-label': 'Cómo se ven' }, [b('grid', '▦', 'Cuadros'), b('list', '☰', 'Lista')]);
+    return h('div', { class: 'vt', role: 'group', 'aria-label': 'Cómo se ven' }, [b('grid', '▦', 'Cuadros'), b('list', '☰', 'Lista')]);
   }
   function setMode(m) {
     view.mode = m;
     try { localStorage.setItem('catalogo-vista', m); } catch (e) { }
-    [refs.vt, refs.vtPc].forEach(function (t) { Array.prototype.forEach.call(t.children, function (b) { var on = b.getAttribute('data-m') === m; b.className = on ? 'on' : ''; b.setAttribute('aria-pressed', on ? 'true' : 'false'); }); });
+    Array.prototype.forEach.call(refs.vt.children, function (b) { var on = b.getAttribute('data-m') === m; b.className = on ? 'on' : ''; b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
     drawGrid();
   }
 
-  /** Si ya se bajó más allá del catálogo, sube hasta él (al cambiar de categoría o buscar). */
+  /** Si ya se bajó más allá del catálogo, sube hasta la fila de categorías (al cambiar de categoría, filtrar o buscar). */
   function toTop() {
-    var top = refs.sec.getBoundingClientRect().top + window.scrollY - (innerWidth < 900 ? 64 : 8);
+    var top = refs.catbar.getBoundingClientRect().top + window.scrollY - (innerWidth < 900 ? 64 : 0);
     if (window.scrollY > top + 4) window.scrollTo(0, top);
   }
 
-  function drawCats() {
-    var d = data, total = d.items.length;
-    refs.cats.textContent = ''; refs.side.textContent = '';
-    function on(c) { return view.ids ? c === 'ids' : view.cat === c; }
-    function add(c, label, n) {
-      refs.cats.appendChild(h('button', { class: 'cat' + (on(c) ? ' on' : ''), text: label, role: 'tab', 'aria-selected': on(c) ? 'true' : 'false', onclick: function () { pick(c); } }));
-      refs.side.appendChild(h('button', { class: on(c) ? 'on' : '', onclick: function () { pick(c); } }, [h('span', { text: label }), h('small', { text: String(n) })]));
-    }
-    if (view.ids) {
-      refs.cats.appendChild(h('button', { class: 'cat on', text: view.idsLabel + '  ✕', onclick: function () { pick(null); } }));
-      refs.side.appendChild(h('button', { class: 'on', onclick: function () { pick(null); } }, [h('span', { text: view.idsLabel }), h('small', { text: '✕' })]));
-    }
-    add(null, 'Todo', total);
-    d.categories.forEach(function (c) { add(c.id, c.name, c.count); });
-    var others = d.items.filter(function (it) { return it.cat == null || !catNames[it.cat]; }).length;
-    if (others && d.categories.length) add(OTROS, 'Otros', others);
-    if (d.services.length) add(SVC, '🔧 Servicios', d.services.length);
+  /** "CELULARES" se ve "Celulares" (lo escrito todo en mayúsculas); "USB" o "Audio" quedan como están. */
+  function pretty(name) {
+    var n = name || '';
+    return n.length > 4 && n === n.toUpperCase() && n !== n.toLowerCase() ? n.charAt(0) + n.slice(1).toLowerCase() : n;
   }
-  function pick(c) { view.cat = c; view.ids = null; view.limit = PAGE; view.secs = SECS; drawCats(); drawGrid(); toTop(); }
 
-  /** De 48 en 48 (o de 12 en 12 categorías) mientras el final de la lista esté a la vista. */
+  function drawCats() {
+    var d = data, total = d.items.length + d.services.length;
+    refs.cats.textContent = '';
+    function on(c) { return view.ids ? c === 'ids' : view.cat === c; }
+    function add(c, label, n, ic) {
+      refs.cats.appendChild(h('button', { class: 'cat' + (on(c) ? ' on' : ''), role: 'tab', 'aria-selected': on(c) ? 'true' : 'false', title: label,
+        onclick: function () { pick(c === 'ids' ? null : c); } }, [h('span', { class: 'e', text: ic, 'aria-hidden': 'true' }), h('span', { class: 'l', text: label }),
+        n != null ? h('small', { text: n.toLocaleString('es-DO') }) : null]));
+    }
+    if (view.ids) add('ids', view.idsLabel, view.ids.length, '✕');
+    add(null, 'Todo', total, '🛍️');
+    d.categories.forEach(function (c) { add(c.id, pretty(c.name), c.count, c.ic || '🛍️'); });
+    var others = d.items.filter(function (it) { return it.cat == null || !catNames[it.cat]; }).length;
+    if (others && d.categories.length) add(OTROS, 'Otros', others, '📦');
+    if (d.services.length) add(SVC, 'Servicios', d.services.length, '🔧');
+    var cur = refs.cats.querySelector('.on');
+    if (cur && cur.scrollIntoView && refs.cats.scrollWidth > refs.cats.clientWidth) {
+      var l = cur.offsetLeft - refs.cats.offsetLeft - 24;
+      refs.cats.scrollTo({ left: Math.max(0, l), behavior: 'smooth' });
+    }
+  }
+  function pick(c) { view.cat = c; view.ids = null; view.limit = PAGE; drawCats(); drawGrid(); toTop(); }
+
+  // ---------- Ordenar y filtrar ----------
+  var SORTS = [['top', 'Destacados'], ['asc', 'Precio: menor a mayor'], ['desc', 'Precio: mayor a menor'], ['new', 'Lo más nuevo']];
+  var cuts = null;
+  /** Tres rangos de precio con números redondos (un tercio de los productos en cada uno, más o menos). */
+  function priceCuts() {
+    if (!data.prices) return null;
+    var ps = data.items.map(function (it) { return it.price; }).filter(function (p) { return p > 0; }).sort(function (a, b) { return a - b; });
+    if (ps.length < 6) return null;
+    function round(c) {
+      var v = c / 100, k = Math.pow(10, Math.floor(Math.log(v) / Math.LN10)), best = k;
+      [1, 2, 2.5, 5, 10].forEach(function (m) { if (Math.abs(m * k - v) < Math.abs(best - v)) best = m * k; });
+      return Math.round(best) * 100;
+    }
+    var a = round(ps[Math.floor(ps.length / 3)]), b = round(ps[Math.floor(ps.length * 2 / 3)]);
+    if (!(a > 0) || b <= a) return null;
+    return [a, b];
+  }
+  function rangeLabel(r) {
+    var a = cuts[0], b = cuts[1];
+    return r === 'a' ? 'Hasta ' + money(a) : r === 'b' ? money(a) + ' – ' + money(b).replace(data.currency, '') : 'Más de ' + money(b);
+  }
+  function setFilter(k, v) { view[k] = v; view.limit = PAGE; drawFilters(); drawGrid(); toTop(); }
+  function filtersOn() { return view.avail || view.offer || view.range; }
+
+  /** El panel de la izquierda (computadora) y los botones rápidos debajo de las categorías (celular). */
+  function drawFilters() {
+    var d = data;
+    refs.side.textContent = ''; refs.mfil.textContent = '';
+    function box(title, kids) { return h('div', { class: 'box' }, [h('h4', { text: title })].concat(kids)); }
+    if (d.prices) refs.side.appendChild(box('Ordenar', SORTS.map(function (s) {
+      var on = view.sort === s[0];
+      return h('button', { class: 'opt' + (on ? ' on' : ''), role: 'radio', 'aria-checked': on ? 'true' : 'false', onclick: function () { setFilter('sort', s[0]); } },
+        [h('span', { class: 'r', 'aria-hidden': 'true' }), s[1]]);
+    })));
+    var anyOffer = d.items.some(function (it) { return it.old > it.price || it.tag; }), anyOut = d.items.some(function (it) { return it.out; });
+    function sw(label, key) {
+      var on = !!view[key];
+      return h('button', { class: 'tg', role: 'switch', 'aria-checked': on ? 'true' : 'false', onclick: function () { setFilter(key, !view[key]); } },
+        [h('span', { text: label }), h('span', { class: 'sw' + (on ? ' on' : ''), 'aria-hidden': 'true' })]);
+    }
+    var shows = [anyOut ? sw('Solo disponibles', 'avail') : null, anyOffer ? sw('En oferta', 'offer') : null].filter(Boolean);
+    if (shows.length) refs.side.appendChild(box('Mostrar', shows));
+    if (cuts) refs.side.appendChild(box('Precio', [h('div', { class: 'pr' }, ['a', 'b', 'c'].map(function (r) {
+      return h('button', { class: view.range === r ? 'on' : '', 'aria-pressed': view.range === r ? 'true' : 'false', text: rangeLabel(r), onclick: function () { setFilter('range', view.range === r ? null : r); } });
+    }))]));
+    if (filtersOn()) refs.side.appendChild(h('button', { class: 'clrf', text: 'Quitar filtros', onclick: clearFilters }));
+    // Los datos del negocio (sin otro botón de WhatsApp: está el flotante y el de cada producto).
+    var info = [];
+    if (d.hours) info.push(h('p', { class: d.open ? 'ok' : 'off', text: d.hours }));
+    if (d.place) info.push(h('p', { text: '📍 ' + d.place }));
+    if (d.delivery) info.push(h('p', { text: '🚚 Pedidos a domicilio' }));
+    if (info.length) refs.side.appendChild(box('El negocio', info));
+
+    // Celular: Ordenar (lista del teléfono), Solo disponibles, En oferta y los precios, en una fila que se desliza.
+    if (d.prices) {
+      var sel = h('select', { 'aria-label': 'Ordenar', onchange: function (e) { setFilter('sort', e.target.value); } }, SORTS.map(function (s) {
+        var o = h('option', { value: s[0], text: s[1] }); if (view.sort === s[0]) o.selected = true; return o;
+      }));
+      refs.mfil.appendChild(h('label', { class: 'chip sel' + (view.sort !== 'top' ? ' on' : '') }, [h('span', { text: '⇅ ' + (view.sort === 'top' ? 'Ordenar' : SORTS.filter(function (s) { return s[0] === view.sort; })[0][1]) }), sel]));
+    }
+    function chip(label, on, fn) { refs.mfil.appendChild(h('button', { class: 'chip' + (on ? ' on' : ''), 'aria-pressed': on ? 'true' : 'false', text: (on ? '✓ ' : '') + label, onclick: fn })); }
+    if (anyOut) chip('Solo disponibles', view.avail, function () { setFilter('avail', !view.avail); });
+    if (anyOffer) chip('En oferta', view.offer, function () { setFilter('offer', !view.offer); });
+    if (cuts) ['a', 'b', 'c'].forEach(function (r) { chip(rangeLabel(r), view.range === r, function () { setFilter('range', view.range === r ? null : r); }); });
+    refs.mfil.hidden = !refs.mfil.firstChild;
+  }
+  function clearFilters() { view.avail = false; view.offer = false; view.range = null; view.limit = PAGE; drawFilters(); drawGrid(); }
+
+  /** De 48 en 48 mientras el final de la lista esté a la vista. */
   function more() {
-    if (grouped()) { if (view.secs >= sections().length) return; view.secs += SECS; }
-    else { if (view.limit >= filtered().length) return; view.limit += PAGE; }
+    if (view.limit >= filtered().length) return;
+    view.limit += PAGE;
     drawGrid(true);
     requestAnimationFrame(function () { if (refs.more.getBoundingClientRect().top < innerHeight + 600) more(); });
   }
@@ -203,45 +284,44 @@
   function showIds(ids, label) {
     view.ids = ids; view.idsLabel = label || 'Ofertas'; view.cat = null; view.limit = PAGE;
     drawCats(); drawGrid();
-    refs.sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    refs.catbar.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function catOf(it) { return it.cat != null && catNames[it.cat] ? it.cat : OTROS; }
+  var listCache = null;
   function filtered() {
+    var key = [view.q, view.cat, view.ids ? view.ids.join(',') : '', view.avail, view.offer, view.range, view.sort].join('|');
+    if (listCache && listCache.key === key) return listCache.list;
     var q = norm(view.q), words = q ? q.split(/\s+/) : [];
-    if (view.cat === SVC && !view.ids) return [];
-    return data.items.filter(function (it) {
+    var list = view.cat === SVC && !view.ids ? [] : data.items.filter(function (it) {
       if (view.ids && view.ids.indexOf(it.id) < 0) return false;
       if (!view.ids && view.cat != null && catOf(it) !== view.cat) return false;
+      if (view.avail && it.out) return false;
+      if (view.offer && !(it.old > it.price || it.tag)) return false;
+      if (view.range && cuts) {
+        if (view.range === 'a' && it.price > cuts[0]) return false;
+        if (view.range === 'b' && (it.price < cuts[0] || it.price > cuts[1])) return false;
+        if (view.range === 'c' && it.price < cuts[1]) return false;
+      }
       for (var i = 0; i < words.length; i++) if (it._k.indexOf(words[i]) < 0) return false;
       return true;
     });
+    // "Destacados" es el orden de la nube (lo rebajado, lo que tiene foto y por nombre); lo agotado siempre al final.
+    var out = function (it) { return it.out ? 1 : 0; };
+    if (view.sort === 'asc') list = list.slice().sort(function (a, b) { return out(a) - out(b) || a.price - b.price; });
+    else if (view.sort === 'desc') list = list.slice().sort(function (a, b) { return out(a) - out(b) || b.price - a.price; });
+    else if (view.sort === 'new') list = list.slice().sort(function (a, b) { return out(a) - out(b) || (a.age || 0) - (b.age || 0); });
+    else list = list.slice().sort(function (a, b) { return out(a) - out(b); });
+    listCache = { key: key, list: list };
+    return list;
   }
+  /** Los servicios que van: todos en "Servicios"; en "Todo", debajo de los productos (sin filtros de precio u oferta). */
   function svcFiltered() {
     if (view.ids || (view.cat != null && view.cat !== SVC)) return [];
+    if (view.cat !== SVC && (view.offer || view.range)) return [];
     var q = norm(view.q), words = q ? q.split(/\s+/) : [];
-    if (view.cat == null && !words.length) return [];
     return data.services.filter(function (s) { for (var i = 0; i < words.length; i++) if (s._k.indexOf(words[i]) < 0) return false; return true; });
   }
-
-  /** "Todo" sin buscar: una sección por categoría (por nombre), "Otros" y "Servicios" al final. */
-  function grouped() { return !view.q.trim() && view.cat == null && !view.ids && sections().length > 1; }
-  var secCache = null;
-  function sections() {
-    if (secCache) return secCache;
-    var by = {};
-    data.items.forEach(function (it) { var k = catOf(it); (by[k] = by[k] || []).push(it); });
-    var out = data.categories.filter(function (c) { return by[c.id]; }).map(function (c) { return { key: c.id, title: c.name, items: by[c.id] }; });
-    if (by[OTROS]) out.push({ key: OTROS, title: 'Otros', items: by[OTROS] });
-    if (data.services.length) out.push({ key: SVC, title: 'Servicios', svcs: data.services });
-    return (secCache = out);
-  }
-  function seeAll(title, n) {
-    var w = norm(title).split(' ')[0];
-    var fem = /(as|a|ion|iones|dad|dades)$/.test(w) && w !== 'otros';
-    return 'Ver ' + (fem ? 'las ' : 'los ') + n.toLocaleString('es-DO') + ' →';
-  }
-
   // ---------- Tarjetas, filas y servicios ----------
   function thumb(it, big) {
     var src = it.mini || (it.photos && it.photos[0]);
@@ -259,14 +339,16 @@
       ? h('div', { class: cls }, [it.from ? h('small', { text: 'Desde' }) : null, money(it.price), it.old > it.price ? h('s', { text: money(it.old) }) : null])
       : h('div', { class: cls + ' ask', text: 'Pregunta el precio' });
   }
-  function card(it) {
-    return h('button', { class: 'pc', onclick: function () { openSheet(it.id); } }, [
-      h('div', { class: 'im ' + tone(it.cat != null ? it.cat : it.id) }, [badge(it), thumb(it, true)]),
-      h('div', { class: 't' }, [h('div', { class: 'n', text: it.name }), priceEl(it, 'p')]),
+  /** La tarjeta de Cuadros: la foto cuadrada, la categoría [withCat] (en "Todo" y al buscar), el nombre y el precio. */
+  function card(it, withCat) {
+    var cat = withCat && it.cat != null && catNames[it.cat] ? pretty(catNames[it.cat]) : '';
+    return h('button', { class: 'pc' + (it.out ? ' out' : ''), onclick: function () { openSheet(it.id); } }, [
+      h('div', { class: 'im ' + tone(it.cat != null ? it.cat : it.id) }, [badge(it), thumb(it, false)]),
+      h('div', { class: 't' }, [cat ? h('span', { class: 'c', text: cat }) : null, h('div', { class: 'n', text: it.name }), priceEl(it, 'p')]),
     ]);
   }
   function row(it) {
-    var cat = it.cat != null && catNames[it.cat] ? catNames[it.cat] : '';
+    var cat = it.cat != null && catNames[it.cat] ? pretty(catNames[it.cat]) : '';
     var sub = it.out ? 'Agotado' : cat;
     return h('button', { class: 'li', onclick: function () { openSheet(it.id); } }, [
       h('span', { class: 'th ' + tone(it.cat != null ? it.cat : it.id) }, [thumb(it, false)]),
@@ -288,47 +370,34 @@
 
   function drawGrid(append) {
     var box = refs.grid;
-    if (!append) refs.extra.textContent = '';
-    if (grouped()) {
-      var secs = sections();
-      refs.count.textContent = countText(data.items.length, false);
-      if (!append) { box.textContent = ''; box.className = 'groups' + (view.mode === 'list' ? ' lst' : ''); }
-      var from = append ? box.childElementCount : 0;
-      var frag = document.createDocumentFragment();
-      secs.slice(from, view.secs).forEach(function (s) {
-        var n = s.svcs ? s.svcs.length : s.items.length;
-        var head = h('div', { class: 'gh' }, [h('h3', { text: s.title }), n > 1 ? h('button', { class: 'lnk', text: seeAll(s.title, n), onclick: function () { pick(s.key); } }) : null]);
-        var body;
-        if (s.svcs) body = h('div', { class: 'svcs' }, s.svcs.slice(0, 3).map(svcCard));
-        else if (view.mode === 'list') body = h('div', { class: 'list' }, s.items.slice(0, 5).map(row));
-        else body = h('div', { class: 'row' }, s.items.slice(0, 10).map(card));
-        frag.appendChild(h('section', { class: 'grp' }, [head, body]));
-      });
-      box.appendChild(frag);
-      return;
-    }
     var list = filtered(), svcs = svcFiltered();
     var onlySvc = view.cat === SVC && !view.ids;
+    refs.title.textContent = view.ids ? view.idsLabel : onlySvc ? 'Servicios' : view.cat === OTROS ? 'Otros' : view.cat != null ? pretty(catNames[view.cat]) : view.q.trim() ? 'Lo que encontramos' : 'Todos los productos';
     refs.count.textContent = onlySvc ? countText(svcs.length, true) : countText(list.length, false);
+    refs.vt.hidden = onlySvc;
     var wantClass = onlySvc ? 'flat' : view.mode === 'list' ? 'list' : 'grid';
-    var from2 = append && box.className === wantClass ? box.childElementCount : 0;
-    if (!from2) { box.textContent = ''; box.className = wantClass; refs.extra.textContent = ''; }
+    var from = append && box.className === wantClass ? box.childElementCount : 0;
+    if (!from) { box.textContent = ''; box.className = wantClass; refs.extra.textContent = ''; }
     if (onlySvc) {
       box.appendChild(h('div', { class: 'svcs all' }, svcs.map(svcCard)));
       return;
     }
     if (!list.length && !svcs.length) {
       box.className = 'grid';
-      box.appendChild(h('div', { class: 'empty', text: view.q ? 'No encontramos “' + view.q.trim() + '”. Prueba con otra palabra o pregúntanos por WhatsApp.' : 'No hay productos aquí todavía.' }));
+      var msg = view.q ? 'No encontramos “' + view.q.trim() + '”. Prueba con otra palabra' + (data.whatsapp ? ' o pregúntanos por WhatsApp.' : '.')
+        : filtersOn() ? 'No hay productos con estos filtros.' : 'No hay productos aquí todavía.';
+      box.appendChild(h('div', { class: 'empty' }, [h('div', { text: msg }), filtersOn() ? h('button', { class: 'clrf', text: 'Quitar filtros', onclick: clearFilters }) : null]));
       return;
     }
     if (!list.length) box.className = '';
-    var frag2 = document.createDocumentFragment();
-    list.slice(from2, view.limit).forEach(function (it) { frag2.appendChild(view.mode === 'list' ? row(it) : card(it)); });
-    box.appendChild(frag2);
-    // Lo que se buscó también entre los servicios (debajo de los productos).
+    var showCat = view.cat == null || view.ids;
+    var frag = document.createDocumentFragment();
+    list.slice(from, view.limit).forEach(function (it) { frag.appendChild(view.mode === 'list' ? row(it) : card(it, showCat)); });
+    box.appendChild(frag);
+    // Los servicios, debajo de todos los productos (en "Todo" o lo que se buscó).
     if (svcs.length && view.limit >= list.length && !refs.extra.firstChild)
-      refs.extra.appendChild(h('div', { class: 'svcres' }, [h('div', { class: 'gh' }, [h('h3', { text: 'Servicios' })]), h('div', { class: 'svcs all' }, svcs.slice(0, 30).map(svcCard))]));
+      refs.extra.appendChild(h('div', { class: 'svcres' }, [h('div', { class: 'gh' }, [h('h3', { text: 'Servicios' }), h('span', { class: 'cnt', text: countText(svcs.length, true) })]),
+        h('div', { class: 'svcs all' }, svcs.slice(0, 60).map(svcCard))]));
   }
   function countText(n, svc) { return n === 1 ? (svc ? '1 servicio' : '1 producto') : n.toLocaleString('es-DO') + (svc ? ' servicios' : ' productos'); }
 
@@ -415,7 +484,7 @@
     var list = data.items.filter(function (o) { return o.cat === it.cat && o.id !== it.id; });
     list = list.filter(function (o) { return !o.out; }).concat(list.filter(function (o) { return o.out; })).slice(0, 8);
     if (!list.length) return null;
-    return h('div', { class: 'rel' }, [h('h4', { text: 'Te puede interesar' }), h('div', { class: 'row' }, list.map(card))]);
+    return h('div', { class: 'rel' }, [h('h4', { text: 'Te puede interesar' }), h('div', { class: 'row' }, list.map(function (o) { return card(o, false); }))]);
   }
 
   function renderSheet(it, selId) {

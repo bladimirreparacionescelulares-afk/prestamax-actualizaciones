@@ -40,7 +40,8 @@ import java.util.concurrent.ConcurrentHashMap
 // Vitrina Pedidos y de las reservas (bookingSlug). Apagado, la página no existe (404). Nunca sale el costo, la existencia,
 // el suplidor, el código de barras, las notas ni los productos escondidos o inactivos.
 
-@Serializable data class PubCatCat(val id: Long, val name: String, val count: Int)
+/** Una categoría con cuántos productos tiene y su dibujito ([ic]) para la fila de categorías de arriba. */
+@Serializable data class PubCatCat(val id: Long, val name: String, val count: Int, val ic: String = "")
 @Serializable data class PubCatOpt(val id: Long, val name: String, val price: Long, val old: Long, val photo: String, val out: Boolean)
 @Serializable data class PubCatItem(
     val id: Long, val name: String, val price: Long, val old: Long, val photos: List<String>, val cat: Long?, val desc: String, val out: Boolean,
@@ -54,6 +55,8 @@ import java.util.concurrent.ConcurrentHashMap
     val ic: String = "",
     /** "Nuevo": creado en los últimos 15 días. */
     val nw: Boolean = false,
+    /** Hace cuántos días se creó (para "Lo más nuevo"; solo días, nada más). */
+    val age: Int = 0,
 )
 /**
  * Un servicio (taller, salón, spa, lavadero): su precio, "Desde" el más bajo ([kind] = "desde") o "Consultar" ([kind] =
@@ -187,10 +190,14 @@ class Catalogo(private val s: VitrinaServer) {
                 g.firstNotNullOfOrNull { tags[it.id] }.orEmpty(), c.prices && opts.map { it.price }.distinct().size > 1, if (g.size > 1) opts else emptyList(),
                 mini = g.firstNotNullOfOrNull { p -> mini(p.imagePath).takeIf { it.isNotEmpty() } }.orEmpty(),
                 ic = OnlineCatalog.icon(name, first.categoryId?.let { catNames[it] }), nw = first.id in fresh,
+                age = ((t - g.minOf { it.createdAt }) / 86_400_000L).coerceIn(0, 100_000).toInt(),
             )
         // Primero lo rebajado, después lo que tiene foto (se ve mejor) y lo demás por nombre.
         }.sortedWith(compareBy<PubCatItem>({ if (it.old > 0 || it.tag.isNotEmpty()) 0 else 1 }, { if (it.photos.isEmpty()) 1 else 0 }, { if (it.out) 1 else 0 }, { OnlineCatalog.norm(it.name) }))
-        val categories = items.mapNotNull { it.cat }.groupingBy { it }.eachCount().mapNotNull { (id, n) -> catNames[id]?.let { PubCatCat(id, it, n) } }
+        // El dibujito de la categoría: el de su nombre ("Cargadores" → 🔌) y si no tiene, el que más se repite en sus productos.
+        fun catIcon(id: Long, name: String): String = OnlineCatalog.icon(name).takeIf { it != "🛍️" }
+            ?: items.filter { it.cat == id }.groupingBy { it.ic }.eachCount().maxByOrNull { it.value }?.key ?: "🛍️"
+        val categories = items.mapNotNull { it.cat }.groupingBy { it }.eachCount().mapNotNull { (id, n) -> catNames[id]?.let { PubCatCat(id, it, n, catIcon(id, it)) } }
             .sortedBy { OnlineCatalog.norm(it.name) }
 
         // "Ofertas de la semana": las promociones primero y después los productos rebajados que más ahorran.
