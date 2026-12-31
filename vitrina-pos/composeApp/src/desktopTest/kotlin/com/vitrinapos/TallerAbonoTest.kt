@@ -169,11 +169,14 @@ class TallerAbonoTest {
                 shot("abono-venta-" + if (phone) "celular" else "pc")
             }
             app(g, phone, { it.open(Screen.WorkshopReport) }) {
-                waitFor { has("${other.code} · ${"Apple iPhone 13"}") }
-                onNodeWithText("cobrado RD$1,300 (1,000 + 300)", substring = true).assertExists()
+                waitFor { has(other.code) && has("Apple iPhone 13") }
+                // Celular: "cliente · cobrado RD$1,300 (1,000 + 300) · fecha"; computadora: RD$1,300 y debajo "1,000 + 300".
+                if (phone) onNodeWithText("cobrado RD$1,300 (1,000 + 300)", substring = true).assertExists()
+                else onNodeWithText("1,000 + 300").assertExists()
                 onNode(hasTestTag("solo-con-nota")).tap(); settle()
-                waitFor { !has("${other.code} · Apple iPhone 13") }
-                onNodeWithText("${first.code} · Apple iPhone 12 Pro Max").assertExists()
+                waitFor { !has(other.code) }
+                onNodeWithText(first.code).assertExists()
+                onNodeWithText("Apple iPhone 12 Pro Max").assertExists()
                 shot("abono-reporte-" + if (phone) "celular" else "pc")
             }
         }

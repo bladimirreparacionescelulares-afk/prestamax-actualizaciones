@@ -9,6 +9,8 @@ import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.plus
 import kotlinx.serialization.Serializable
 import kotlin.math.roundToLong
+import kotlin.math.roundToInt
+import kotlinx.datetime.daysUntil
 
 /**
  * Servicios con "Precio y costo al vender" (65): liberaciones, desbloqueos, servicios de páginas… El precio y el costo
@@ -145,6 +147,8 @@ data class WorkshopReport(
     data class Order(
         val id: Long, val code: String, val device: String, val client: String, val charged: Long, val deposit: Long,
         val profit: Long, val note: String, val deliveredAt: Long,
+        /** El costo de las piezas y servicios de esta orden (0: no se usó nada del inventario). */
+        val partsCost: Long = 0,
     ) {
         val hasNote: Boolean get() = note.isNotBlank()
 
@@ -157,6 +161,45 @@ data class WorkshopReport(
     fun ordersShown(onlyNotes: Boolean): List<Order> = if (onlyNotes) orders.filter { it.hasNote } else orders
 
     val profit: Long get() = charged - tax - cost
+
+    /** Las piezas usadas en el mes (unidades). */
+    val partsQty: Double get() = parts.sumOf { it.qty }
+    /** El costo de las piezas usadas en el mes. */
+    val partsCost: Long get() = parts.sumOf { it.cost }
+    /** Lo que queda de lo cobrado (%): la ganancia sobre lo cobrado. */
+    val keepPct: Int get() = if (charged <= 0) 0 else ((profit * 100.0) / charged).roundToInt().coerceIn(-999, 100)
+    /** Cobrado en promedio por equipo. */
+    val average: Long get() = if (delivered == 0) 0 else charged / delivered
+
+    /** Los equipos por marca ("Apple", "Samsung"…): las [top] con más equipos y el resto en "Otras". */
+    fun byBrand(top: Int = 3): List<Pair<String, Int>> {
+        val all = orders.groupingBy { WorkshopBrand.of(it.device) }.eachCount().toList().sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
+        val known = all.filter { it.first != WorkshopBrand.OTHER }
+        val head = known.take(top)
+        val rest = orders.size - head.sumOf { it.second }
+        return head + if (rest > 0) listOf(WorkshopBrand.OTHER to rest) else emptyList()
+    }
+
+    /** La ganancia sumada día por día del mes que empieza en [monthStart] (para la línea del recuadro verde). */
+    fun dailyProfit(monthStart: Long): List<Long> {
+        val first = Time.local(monthStart).date
+        val days = first.daysUntil(first.plus(DatePeriod(months = 1)))
+        val per = LongArray(days)
+        orders.forEach { o -> val d = first.daysUntil(Time.local(o.deliveredAt).date); if (d in 0 until days) per[d] += o.profit }
+        var acc = 0L
+        return per.map { acc += it; acc }
+    }
+
+    /** "Con nota" y "Sin ganancia" (la ganancia en 0 o menos). */
+    fun filtered(filter: Filter, query: String): List<Order> {
+        val q = PickSearch.fold(query.trim())
+        return orders.filter { o ->
+            when (filter) { Filter.ALL -> true; Filter.NOTE -> o.hasNote; Filter.NO_PROFIT -> o.profit <= 0 } &&
+                (q.isEmpty() || listOf(o.code, o.device, o.client, o.note).any { PickSearch.fold(it).contains(q) })
+        }
+    }
+
+    enum class Filter { ALL, NOTE, NO_PROFIT }
 
     companion object {
         /** Del 1 del mes de [ms] al 1 del siguiente. */
@@ -191,7 +234,8 @@ data class WorkshopReport(
                 orders.sumOf { (_, ls, _) -> ls.sumOf { RepairLines.cost(it) } },
                 orders.sumOf { it.third },
                 orders.map { (r, ls, tax) ->
-                    Order(r.id, r.code, r.deviceName, r.clientName, r.total, r.deposit, r.total - tax - ls.sumOf { RepairLines.cost(it) }, r.notes.trim(), r.deliveredAt ?: r.updatedAt)
+                    Order(r.id, r.code, r.deviceName, r.clientName, r.total, r.deposit, r.total - tax - ls.sumOf { RepairLines.cost(it) }, r.notes.trim(), r.deliveredAt ?: r.updatedAt,
+                        ls.sumOf { RepairLines.cost(it) })
                 }.sortedByDescending { it.deliveredAt },
             )
         }
@@ -294,4 +338,27 @@ fun depositTitle(deposits: List<RepairDeposit>, prefix: String = "Abono"): Strin
     deposits.size == 1 -> "$prefix (${deposits[0].label})"
     deposits.size > 1 -> if (prefix == "Abono") "Abonos (${deposits.size})" else "$prefix (${deposits.size} abonos)"
     else -> prefix
+}
+
+/** La marca de un equipo por su nombre ("iPhone 12" → Apple, "Redmi Note 13" → Xiaomi). */
+object WorkshopBrand {
+    const val OTHER = "Otras"
+    private val known = listOf(
+        "Apple" to listOf("apple", "iphone", "ipad", "macbook", "airpods"),
+        "Samsung" to listOf("samsung", "galaxy"),
+        "Xiaomi" to listOf("xiaomi", "redmi", "poco", "mi"),
+        "Motorola" to listOf("motorola", "moto"),
+        "Huawei" to listOf("huawei"), "Honor" to listOf("honor"), "Lenovo" to listOf("lenovo"), "LG" to listOf("lg"),
+        "Google" to listOf("google", "pixel"), "OnePlus" to listOf("oneplus"), "Oppo" to listOf("oppo"), "Vivo" to listOf("vivo"),
+        "Realme" to listOf("realme"), "Tecno" to listOf("tecno"), "Infinix" to listOf("infinix"), "ZTE" to listOf("zte"),
+        "Alcatel" to listOf("alcatel"), "Nokia" to listOf("nokia"), "Oukitel" to listOf("oukitel"), "Blu" to listOf("blu"),
+        "Sony" to listOf("sony", "xperia"), "Asus" to listOf("asus"), "HP" to listOf("hp"), "Dell" to listOf("dell"),
+    )
+
+    fun of(device: String): String {
+        val words = PickSearch.fold(device).split(' ', '-', '/', '(', ')').filter { it.isNotBlank() }
+        if (words.isEmpty()) return OTHER
+        known.firstOrNull { (_, keys) -> words.first() in keys }?.let { return it.first }
+        return known.firstOrNull { (_, keys) -> words.take(2).any { it in keys && it.length > 2 } }?.first ?: OTHER
+    }
 }

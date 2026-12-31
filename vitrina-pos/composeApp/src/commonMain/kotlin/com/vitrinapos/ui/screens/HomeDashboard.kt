@@ -136,9 +136,10 @@ internal fun HomeCard(
     Surface(modifier, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line)) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             if (title != null) Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                extra()
-                Spacer(Modifier.weight(1f))
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    extra()
+                }
                 if (action != null && onAction != null) Text(action, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onAction).padding(horizontal = 6.dp, vertical = 3.dp))
             }
@@ -185,30 +186,38 @@ internal fun DeltaLine(pct: Int?, rest: String, fallback: String) {
 
 /** La tarjeta verde de Ventas de hoy, con la curva del día y la comparación con ayer a esta hora. */
 @Composable
-internal fun HeroSales(total: Long, pct: Int?, running: List<Long>, sym: String, modifier: Modifier, onClick: (() -> Unit)?) {
+internal fun HeroSales(
+    total: Long, pct: Int?, running: List<Long>, sym: String, modifier: Modifier, onClick: (() -> Unit)?,
+    label: String = "Ventas de hoy", tag: String = "inicio-ventas-hoy",
+    deltaText: (Int) -> String = { "${if (it >= 0) "▲" else "▼"} ${kotlin.math.abs(it)} % ${if (it >= 0) "más" else "menos"} que ayer a esta hora" },
+    /** La curva solo en la parte de abajo a la derecha (para que no tape el número cuando la tarjeta es angosta). */
+    compactChart: Boolean = false,
+) {
     val dark = AppTheme.extra.isDark
     val shape = RoundedCornerShape(18.dp)
     Box(
         modifier.clip(shape).then(
             if (dark) Modifier.background(Brush.verticalGradient(listOf(Color(0xFF2A2F2D), Color(0xFF202423)))).border(1.dp, Color(0xFF3A403E), shape)
             else Modifier.background(Brush.linearGradient(listOf(Color(0xFF14866D), Color(0xFF0A4F41)))),
-        ).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).testTag("inicio-ventas-hoy"),
+        ).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).testTag(tag),
     ) {
-        if (running.size >= 2) Canvas(Modifier.matchParentSize().padding(start = 120.dp, top = 30.dp)) {
+        if (running.size >= 2 && running.max() > 0) Canvas(Modifier.matchParentSize().padding(start = 120.dp, top = 30.dp)) {
             val mx = running.max().coerceAtLeast(1)
-            val pts = running.mapIndexed { i, v -> Offset(size.width * i / (running.size - 1), size.height - size.height * 0.9f * v / mx) }
+            val from = if (compactChart) size.width * 0.4f else 0f
+            val tall = if (compactChart) 0.5f else 0.9f
+            val pts = running.mapIndexed { i, v -> Offset(from + (size.width - from) * i / (running.size - 1), size.height - size.height * tall * v.coerceAtLeast(0) / mx) }
             val line = Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) } }
-            val fill = Path().apply { addPath(line); lineTo(size.width, size.height); lineTo(0f, size.height); close() }
+            val fill = Path().apply { addPath(line); lineTo(size.width, size.height); lineTo(from, size.height); close() }
             val c = if (dark) Color(0xFF4FC3A1) else Color.White
             drawPath(fill, Brush.verticalGradient(listOf(c.copy(alpha = 0.32f), c.copy(alpha = 0f))))
             drawPath(line, c, style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round))
         }
         Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
-            Text("Ventas de hoy", color = if (dark) AppTheme.extra.muted else Color(0xFFCDEEE5), fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+            Text(label, color = if (dark) AppTheme.extra.muted else Color(0xFFCDEEE5), fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
             Text(Money.format(total, sym), color = if (dark) AppTheme.extra.ink else Color.White, fontSize = 32.sp, fontWeight = FontWeight.Black,
                 letterSpacing = (-0.5).sp, maxLines = 1, modifier = Modifier.padding(vertical = 4.dp))
             if (pct != null) Text(
-                "${if (pct >= 0) "▲" else "▼"} ${kotlin.math.abs(pct)} % ${if (pct >= 0) "más" else "menos"} que ayer a esta hora",
+                deltaText(pct),
                 color = if (dark) Color(0xFF7FE0C4) else Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(if (dark) Color(0xFF1F3A32) else Color.White.copy(alpha = 0.16f)).padding(horizontal = 9.dp, vertical = 3.dp),
             )

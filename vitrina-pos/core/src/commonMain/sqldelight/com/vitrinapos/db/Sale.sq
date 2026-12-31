@@ -90,6 +90,11 @@ SELECT * FROM sale WHERE number = ? ORDER BY createdAt DESC LIMIT 1;
 selectByClient:
 SELECT * FROM sale WHERE clientId = ? ORDER BY createdAt DESC, id DESC;
 
+-- Clientes: cuántas compras, cuánto y la última de cada cliente (solo las ventas que valen).
+clientTotals:
+SELECT clientId, count(*) AS n, CAST(coalesce(sum(total), 0) AS INTEGER) AS amount, CAST(max(createdAt) AS INTEGER) AS lastAt
+FROM sale WHERE status = 'OK' AND clientId IS NOT NULL GROUP BY clientId;
+
 setCredit:
 UPDATE sale SET balance = ?, dueAt = ? WHERE id = ?;
 

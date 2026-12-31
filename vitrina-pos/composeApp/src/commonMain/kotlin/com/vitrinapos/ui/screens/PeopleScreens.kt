@@ -85,62 +85,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 // ================= Clientes =================
 
 @Composable
-fun ClientsScreen() {
-    val app = LocalAppState.current
-    val all by app.repo.clients.collectAsState()
-    val recent by app.repo.recentSales.collectAsState()
-    var query by rememberSaveable { mutableStateOf("") }
-    // Archivados (67): no salen en la lista; "Ver archivados" los muestra para recuperarlos.
-    var showArchived by rememberSaveable { mutableStateOf(false) }
-    val archived = all.filter { it.archived == 1L }
-    if (archived.isEmpty() && showArchived) showArchived = false
-    val clients = if (showArchived) archived else all.filter { it.archived == 0L }
-    val list = clients.filter { c -> query.isBlank() || listOf(c.name, c.phone, c.docId, c.email).any { it.contains(query.trim(), true) } }
-    // Resumen de compras por cliente (ventas recientes)
-    val byClient = recent.filter { it.status == SaleStatus.OK && it.clientId != null }.groupBy { it.clientId }
-    // Saldo a favor: lo que el negocio les debe a sus clientes (se les debe en mercancía o en efectivo).
-    val balances by app.repo.creditBalances.collectAsState()
-    val owed = balances.values.sum()
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            if (showArchived) ScreenHeader("Clientes archivados", subtitle = "${archived.size} archivados · no salen al buscar en Vender", onBack = { showArchived = false })
-            else ScreenHeader("Clientes", subtitle = "${clients.size} registrados" + if (owed > 0) " · les debes ${Money.format(owed, app.settings.currencySymbol)} en saldo a favor" else "",
-                onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
-            if (!showArchived && archived.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Archive, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 4.dp).width(16.dp))
-                Text("Ver archivados (${archived.size})", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { showArchived = true; query = "" }.padding(horizontal = 2.dp, vertical = 2.dp)
-                        .testTag("ver-archivados"))
-            }
-            if (showArchived) Text("Un archivado no sale al buscar en Vender ni al elegir cliente; sus ventas siguen con su nombre. Tócalo para recuperarlo.",
-                fontSize = 13.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
-            SearchBox(query, { query = it }, "Buscar por nombre, teléfono o documento", Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-            if (clients.isEmpty()) {
-                EmptyState(Icons.Rounded.People, "Sin clientes todavía", "Registra a tus clientes para ver lo que compran y enviarles cotizaciones.")
-            }
-            TouchLazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(list, key = { it.id }) { c ->
-                    val sales = byClient[c.id].orEmpty()
-                    PersonRow(
-                        name = c.name,
-                        sub = listOf(c.phone, when (sales.size) { 0 -> ""; 1 -> "1 compra"; else -> "${sales.size} compras" },
-                            balances[c.id]?.let { "saldo a favor ${Money.format(it, app.settings.currencySymbol)}" } ?: "").filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Sin teléfono" },
-                        trailing = if (sales.isNotEmpty()) Money.format(sales.sumOf { it.total }, app.settings.currencySymbol) else null,
-                        badge = c.wholesale == 1L && app.settings.wholesaleOn,
-                    ) { app.open(Screen.ClientDetail(c.id)) }
-                }
-            }
-        }
-        if (!showArchived) ExtendedFloatingActionButton(
-            onClick = { app.open(Screen.ClientForm()) },
-            containerColor = AppTheme.extra.cta, contentColor = AppTheme.extra.onCta, shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            icon = { Icon(Icons.Rounded.Add, null) }, text = { Text("Cliente", fontWeight = FontWeight.Bold) },
-        )
-    }
-}
-
-@Composable
 fun PersonRow(name: String, sub: String, trailing: String? = null, square: Boolean = false, badge: Boolean = false, onClick: () -> Unit) {
     AppCard(onClick = onClick, padding = PaddingValues(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
