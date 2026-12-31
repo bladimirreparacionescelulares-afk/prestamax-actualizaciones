@@ -567,7 +567,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     var bookSpaTouched by remember { mutableStateOf(false) }
     var variantGroup by remember { mutableStateOf("") }
     var variantName by remember { mutableStateOf("") }
-    var unitsWithImei by remember { mutableStateOf(0) }
+    // Los IMEI en existencia de este producto, siempre al día (al volver de registrar IMEI ya no dice "Faltan").
+    val liveUnits by app.repo.availableUnits.collectAsState()
     val packs = remember { androidx.compose.runtime.mutableStateListOf<com.vitrinapos.data.Pack>() }
     // Envases retornables (74): "Lleva envase" (el depósito que se cobra aparte al venderlo).
     val envForm = rememberEnvaseForm(id)
@@ -628,7 +629,6 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                 codesOpen = p.altCodes.isNotBlank()
             }
             moves = app.repo.movesByProduct(id)
-            unitsWithImei = app.repo.unitsOf(id).count { it.status == com.vitrinapos.data.UnitStatus.AVAILABLE }
             loaded = true
         } else if (copyOf != null) {
             // Nueva variante: copia los datos del producto y entra en su grupo.
@@ -1167,7 +1167,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                                     .padding(horizontal = 14.dp, vertical = 8.dp),
                             ) {
                                 Text("Hay ahora", fontSize = 12.sp, color = AppTheme.extra.muted)
-                                Text(com.vitrinapos.data.Units.count(original?.stock ?: 0.0, unit) + " · " + (if (serialized) "IMEI" else "Ajustar"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                Text(com.vitrinapos.data.Units.count(products.firstOrNull { it.id == id }?.stock ?: original?.stock ?: 0.0, unit) + " · " + (if (serialized) "IMEI" else "Ajustar"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                 original?.let { o -> com.vitrinapos.data.Packs.stockText(o.copy(packs = com.vitrinapos.data.Packs.encode(packs.toList()))) }?.let {
                                     Text(it, fontSize = 12.sp, color = AppTheme.extra.muted)
                                 }
@@ -1178,7 +1178,9 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                     if (app.sees(com.vitrinapos.data.Feature.IMEI, s) || serialized) ToggleRow("Con IMEI o número de serie", "Celulares y equipos: cada unidad se registra y se vende por su IMEI",
                         serialized, { serialized = it; if (it) trackStock = true }, tag = "con-imei")
                     if (serialized && id != null) {
-                        val stockNow = (original?.stock ?: 0.0)
+                        // La existencia al día (registrar IMEI de más la sube) y no la de cuando se abrió la ficha.
+                        val stockNow = products.firstOrNull { it.id == id }?.stock ?: original?.stock ?: 0.0
+                        val unitsWithImei = liveUnits.count { it.productId == id }
                         val missing = (stockNow - unitsWithImei).coerceAtLeast(0.0)
                         AppCard(onClick = { app.open(Screen.ProductUnits(id)) }, color = if (missing > 0) AppTheme.extra.warnSoft else MaterialTheme.colorScheme.surface) {
                             Row(verticalAlignment = Alignment.CenterVertically) {

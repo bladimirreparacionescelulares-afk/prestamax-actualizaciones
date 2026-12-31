@@ -952,7 +952,12 @@ fun ProductUnitsScreen(productId: Long) {
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
     val products by app.repo.products.collectAsState()
     val p = products.firstOrNull { it.id == productId }
-    val units by produceState(emptyList<com.vitrinapos.db.ProductUnit>(), productId, p?.stock, p?.updatedAt) { value = app.repo.unitsOf(productId) }
+    // Se vuelve a leer cada vez que cambian los IMEI en existencia (registrar, vender, merma, o lo que llega de la nube).
+    // Antes solo con la existencia: al ponerle IMEI a una unidad que ya estaba, la existencia no cambia y la pantalla
+    // seguía diciendo "Faltan 1" aunque el IMEI sí se había guardado.
+    val live by app.repo.availableUnits.collectAsState()
+    val liveHere = live.filter { it.productId == productId }.map { it.id }
+    val units by produceState(emptyList<com.vitrinapos.db.ProductUnit>(), productId, p?.stock, p?.updatedAt, liveHere) { value = app.repo.unitsOf(productId) }
     var adding by remember { mutableStateOf(false) }
     var loss by remember { mutableStateOf<String?>(null) }
     var filter by remember { mutableIntStateOf(0) }
