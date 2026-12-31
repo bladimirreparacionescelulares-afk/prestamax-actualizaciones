@@ -769,7 +769,7 @@ fun PayLinkDialog(draft: PayLinkDraft, onDismiss: () -> Unit) {
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(enabled = ok && !busy, onClick = {
-                    go { url, _ -> clipboard.setText(androidx.compose.ui.text.AnnotatedString(url)); app.toast("Enlace copiado") }
+                    go { url, _ -> clipboard.setText(androidx.compose.ui.text.AnnotatedString(url)); app.toastCopied("Enlace copiado") }
                 }, shape = RoundedCornerShape(12.dp)) { Text("Copiar enlace") }
                 Button(enabled = ok && !busy, onClick = { go { _, text -> sendLinkWhatsApp(app, phone, text); onDismiss() } },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF25D366), contentColor = Color.White), shape = RoundedCornerShape(12.dp)) {

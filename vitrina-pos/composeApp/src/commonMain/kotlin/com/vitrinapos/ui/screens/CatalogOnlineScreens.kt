@@ -208,7 +208,7 @@ fun CatalogOnlineScreen(wide: Boolean) {
             fontSize = 13.sp, color = ex.muted, modifier = Modifier.padding(top = 8.dp))
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            LinkButton("🔗 Copiar", "catalogo-copiar", Modifier.weight(1f)) { clipboard.setText(AnnotatedString(link)); app.toast("Enlace copiado") }
+            LinkButton("🔗 Copiar", "catalogo-copiar", Modifier.weight(1f)) { clipboard.setText(AnnotatedString(link)); app.toastCopied("Enlace copiado") }
             LinkButton("💬 Compartir", "catalogo-compartir", Modifier.weight(1f)) {
                 app.platform.shareText("Mira nuestro catálogo: $link", "Catálogo de ${s.businessName}")
             }

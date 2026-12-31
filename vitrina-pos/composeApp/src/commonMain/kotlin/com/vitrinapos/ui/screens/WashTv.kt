@@ -165,7 +165,7 @@ private fun TvLinkDialog(app: AppState, onDone: () -> Unit) {
                         Column(Modifier.weight(1f)) {
                             Text(link.removePrefix("https://"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
-                                OutlinedButton(onClick = { clipboard.setText(AnnotatedString(link)); app.toast("Enlace copiado") }, shape = RoundedCornerShape(10.dp)) { Text("Copiar") }
+                                OutlinedButton(onClick = { clipboard.setText(AnnotatedString(link)); app.toastCopied("Enlace copiado") }, shape = RoundedCornerShape(10.dp)) { Text("Copiar") }
                                 OutlinedButton(onClick = { app.platform.shareText(link, "Pantalla de turnos") }, shape = RoundedCornerShape(10.dp)) { Text("Compartir") }
                             }
                         }

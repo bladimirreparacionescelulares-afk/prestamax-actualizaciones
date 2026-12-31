@@ -36,7 +36,7 @@ fun rememberCopy(): (text: String, toast: String?) -> Unit {
     val clip = LocalClipboardManager.current
     return { text, toast ->
         runCatching { clip.setText(AnnotatedString(text)) }
-            .onSuccess { if (toast != null) app.toast(toast) }
+            .onSuccess { if (toast != null) app.toastCopied(toast) }
             .onFailure { app.toast("No se pudo copiar") }
     }
 }

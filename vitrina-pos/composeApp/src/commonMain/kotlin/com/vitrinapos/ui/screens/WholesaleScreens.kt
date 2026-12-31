@@ -177,7 +177,8 @@ fun WholesaleSettingsScreen() {
     val cfg = Wholesale.Config(true, if (pctOk) pct else start.wholesalePct, round)
     val counts = remember(products) { Wholesale.counts(products) }
     val below = remember(products, cfg) { Wholesale.belowCost(products, cfg) }
-    val dirty = on != start.wholesaleOn || pct != start.wholesalePct || round != start.wholesaleRound
+    // Se compara con lo guardado ahora (no con cómo estaba al abrir): después de Guardar ya no pregunta "Salir sin guardar".
+    val dirty = on != s.wholesaleOn || pct != s.wholesalePct || round != s.wholesaleRound
     com.vitrinapos.ui.components.TrackUnsaved(dirty)
     fun save(after: (() -> Unit)? = null) {
         if (busy) return

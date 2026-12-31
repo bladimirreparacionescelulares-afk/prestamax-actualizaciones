@@ -161,6 +161,8 @@ class VentaAlPorMayorUiTest {
         onNodeWithTag("mayor-guardar").performClick()
         until("guardado") { g.repo.settings.value.wholesalePct == 20 }
         assertEquals(5, g.repo.settings.value.wholesaleRound)
+        // Ya guardado: al volver atrás no pregunta "Salir sin guardar".
+        settle(); until("sin cambios pendientes") { app.unsaved == null }
         g.repo.close()
     }
 

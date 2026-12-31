@@ -22,6 +22,8 @@ interface PdfPages : AutoCloseable {
 /** Servicios que cambian entre Android y Windows. */
 interface Platform : CorePlatform {
     val isDesktop: Boolean
+    /** El sistema ya avisa solo cuando se copia algo (Android 13 en adelante): la app no repite su aviso. */
+    val systemConfirmsCopy: Boolean get() = false
 
     /**
      * Modo oscuro del sistema, al día aunque la app esté abierta (2.5). Null: se usa el de Compose

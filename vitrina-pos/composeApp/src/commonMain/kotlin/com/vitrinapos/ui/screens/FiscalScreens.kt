@@ -833,7 +833,7 @@ private fun CopyLine(label: String, value: String) {
         Text(label, fontSize = 12.sp, color = AppTheme.extra.muted)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(value, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            IconButton(onClick = { clip.setText(androidx.compose.ui.text.AnnotatedString(value)); app.toast("Copiado") }) {
+            IconButton(onClick = { clip.setText(androidx.compose.ui.text.AnnotatedString(value)); app.toastCopied("Copiado") }) {
                 Icon(Icons.Rounded.ContentCopy, "Copiar $label", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
             }
         }

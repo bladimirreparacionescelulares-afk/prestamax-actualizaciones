@@ -275,7 +275,7 @@ private fun CopyRow(label: String, value: String) {
     val clip = androidx.compose.ui.platform.LocalClipboardManager.current
     Row(
         Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable { clip.setText(androidx.compose.ui.text.AnnotatedString(value)); app.toast("Copiado: $label") }.padding(horizontal = 10.dp, vertical = 8.dp),
+            .clickable { clip.setText(androidx.compose.ui.text.AnnotatedString(value)); app.toastCopied("Copiado: $label") }.padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

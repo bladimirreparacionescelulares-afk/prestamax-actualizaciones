@@ -261,7 +261,9 @@ fun StaffCardSettingsScreen() {
     var printAll by remember { mutableStateOf(false) }
     var rotate by remember { mutableStateOf(false) }
     val users by app.repo.users.collectAsState()
-    val dirty = on != start.staffCardOn || checked != StaffCards.pinActions(start)
+    // Se compara con lo guardado ahora (no con cómo estaba al abrir): después de Guardar ya no pregunta "Salir sin guardar".
+    val saved = app.settings
+    val dirty = on != saved.staffCardOn || checked != StaffCards.pinActions(saved)
     com.vitrinapos.ui.components.TrackUnsaved(dirty)
     fun save(after: (() -> Unit)? = null) {
         if (busy) return

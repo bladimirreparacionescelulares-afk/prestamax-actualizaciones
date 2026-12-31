@@ -336,7 +336,7 @@ private fun BookingSettings(app: AppState, s: AppSettings, kind: String, state: 
             } else Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(link.removePrefix("https://"), fontFamily = FontFamily.Monospace, fontSize = 14.sp, modifier = Modifier.weight(1f))
                 if (link.isNotBlank()) {
-                    TextButton(onClick = { clipboard.setText(AnnotatedString(link)); app.toast("Enlace copiado") }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Copiar", fontWeight = FontWeight.Bold) }
+                    TextButton(onClick = { clipboard.setText(AnnotatedString(link)); app.toastCopied("Enlace copiado") }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Copiar", fontWeight = FontWeight.Bold) }
                     TextButton(onClick = { showQr = true }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("QR", fontWeight = FontWeight.Bold) }
                 }
             }

@@ -249,6 +249,8 @@ class CarnetDePermisosUiTest {
         onNodeWithTag("carnets-pin-DISCOUNT").performClick(); settle()
         onNodeWithTag("carnets-guardar").performClick(); settle()
         until("guardado") { AuthAction.DISCOUNT in StaffCards.pinActions(r.settings.value) }
+        // Ya guardado: al volver atrás no pregunta "Salir sin guardar" (se veía en el video del 31 de diciembre).
+        until("sin cambios pendientes") { app.unsaved == null }
         // La ficha de Pedro: imprimir su carnet (abre el PDF) y anularlo.
         val pedro = user(g, "Pedro Gómez")
         app.open(Screen.UserDetail(pedro.id)); settle()

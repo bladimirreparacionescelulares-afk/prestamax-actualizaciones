@@ -1898,6 +1898,9 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
      * Un aviso: la pastilla de arriba (ver [com.vitrinapos.ui.components.ToastHost]). Verde y 2 segundos si salió bien;
      * rojo y 4 si es un problema ("No se pudo…", "No hay…": se reconoce por lo que dice, o usar [toastError]).
      */
+    /** Aviso de "copiado": no sale si el teléfono ya lo avisa (si no, se veían dos avisos a la vez). */
+    fun toastCopied(msg: String) { if (!platform.systemConfirmsCopy) toast(msg) }
+
     fun toast(msg: String) {
         // Un toque repetido se detiene sin mensaje (queda vacío o solo con el comienzo "No se pudo…:").
         if (msg.isBlank() || msg.trimEnd().endsWith(":")) return

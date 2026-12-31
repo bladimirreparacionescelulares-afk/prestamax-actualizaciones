@@ -34,6 +34,7 @@ import kotlin.math.roundToInt
 
 class AndroidPlatform(private val context: Context) : Platform {
     override val isDesktop = false
+    override val systemConfirmsCopy = android.os.Build.VERSION.SDK_INT >= 33
 
     override fun hasHardwareKeyboard(): Boolean = context.resources.configuration.let {
         it.keyboard == android.content.res.Configuration.KEYBOARD_QWERTY && it.hardKeyboardHidden == android.content.res.Configuration.HARDKEYBOARDHIDDEN_NO

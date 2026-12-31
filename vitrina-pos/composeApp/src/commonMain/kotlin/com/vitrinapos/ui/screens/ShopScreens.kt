@@ -222,7 +222,7 @@ fun ShopSettingsScreen(wide: Boolean) {
             }
             if (link.isNotBlank() && !editSlug) {
                 Spacer(Modifier.width(8.dp))
-                OutlinedButton(onClick = { clipboard.setText(AnnotatedString(link)); app.toast("Enlace copiado") }, shape = RoundedCornerShape(12.dp),
+                OutlinedButton(onClick = { clipboard.setText(AnnotatedString(link)); app.toastCopied("Enlace copiado") }, shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("tienda-copiar")) { Text("Copiar", fontWeight = FontWeight.Bold) }
                 Spacer(Modifier.width(8.dp))
                 OutlinedButton(onClick = { app.print(shopPoster(app.settingsNow, link)) { app.toast("Elige la impresora de tickets en Configuración → Impresora y ticket") } },

@@ -634,7 +634,7 @@ internal fun TransferBody(
     val ex = AppTheme.extra
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val clipboard = LocalClipboardManager.current
-                fun copy(text: String) { clipboard.setText(AnnotatedString(text)); app.toast("Copiado: $text") }
+                fun copy(text: String) { clipboard.setText(AnnotatedString(text)); app.toastCopied("Copiado: $text") }
                 // El monto, grande y con su botón de copiar.
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.primary).padding(horizontal = 16.dp, vertical = 14.dp),
