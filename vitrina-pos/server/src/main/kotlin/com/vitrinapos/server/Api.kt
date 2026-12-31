@@ -200,6 +200,14 @@ class VitrinaServer(
      * La fila de correos: todo correo del servidor sale por aquí, nunca esperando a Resend dentro del pedido. [mailer] es el
      * que de verdad envía (Resend, o solo el registro sin la llave).
      */
+    /** Verificación en dos pasos, navegadores conocidos, dónde entraste y registro del panel (V33). */
+    val seguridad: SeguridadCuenta by lazy { SeguridadCuenta(control, config.masterKey) }
+    val avisos: AvisosSeguridad by lazy { AvisosSeguridad(this) }
+
+    /** Ciudad aproximada de quien pide (si el proxy de adelante la manda), para "Dónde has entrado" y los avisos. */
+    fun placeOf(call: ApplicationCall): String =
+        SeguridadCuenta.place(call.request.headers["cf-ipcity"], call.request.headers["cf-ipcountry"])
+
     val mail: MailQueue by lazy {
         MailQueue(mailer, MailStore(control, config.masterKey), salidas.guard("correo", "Correo (Resend)", 4, Salidas.MAIL_DOWN))
     }
