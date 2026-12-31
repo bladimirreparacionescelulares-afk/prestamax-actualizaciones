@@ -167,6 +167,7 @@ fun HomeScreen() {
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val wide = maxWidth >= 840.dp
                 val mid = maxWidth >= 600.dp
+                androidx.compose.runtime.CompositionLocalProvider(LocalHomePhone provides !mid) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     // Áreas del negocio: lo de hoy por área (todo el negocio, colmado, ferretería…) con su tabla.
                     if (app.areasOn(s) && seeMoney) AreasTodayPanel(today, Time.addDays(today, 1), reload = recent)
@@ -233,6 +234,7 @@ fun HomeScreen() {
                         if (seeSales) RecentSalesCard(recent, mid, Modifier.fillMaxWidth())
                         if (showToday) TodayCard(todayItems, Modifier.fillMaxWidth())
                     }
+                }
                 }
             }
         }

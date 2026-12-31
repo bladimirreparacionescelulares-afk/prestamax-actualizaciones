@@ -43,8 +43,9 @@ object Secure {
         SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(PBEKeySpec(pw.toCharArray(), salt, iter, 256)).encoded
 
     /** Reglas mínimas de una contraseña de cuenta. Devuelve el problema o null. */
-    fun passwordProblem(pw: String): String? = when {
-        pw.length < 8 -> "La contraseña lleva al menos 8 caracteres"
+    /** [min]: 10 para las cuentas de los dueños (maqueta S1); 8 para los clientes de Vitrina Pedidos. */
+    fun passwordProblem(pw: String, min: Int = 10): String? = when {
+        pw.length < min -> "La contraseña lleva al menos $min caracteres"
         pw.length > 128 -> "La contraseña es demasiado larga"
         pw.all { it.isDigit() } || pw.all { it.isLetter() } -> "Usa letras y números"
         isCommon(pw) -> "Esa contraseña es muy conocida y fácil de adivinar. Escoge otra."

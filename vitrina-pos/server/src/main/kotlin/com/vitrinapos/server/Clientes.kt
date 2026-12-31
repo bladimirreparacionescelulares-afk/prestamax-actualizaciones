@@ -150,7 +150,7 @@ class Clientes(private val s: VitrinaServer, private val t: Tienda) {
         if (Shop.phoneKey(phone).length < 10) throw ApiError(HttpStatusCode.BadRequest, "Escribe tu teléfono con el código de área (ej.: 809-555-0142)")
         val email = r.email.trim().lowercase()
         if (email.length > 120 || !VitrinaServer.isEmail(email)) throw ApiError(HttpStatusCode.BadRequest, "Escribe un correo válido")
-        Secure.passwordProblem(r.password)?.let { throw ApiError(HttpStatusCode.BadRequest, it) }
+        Secure.passwordProblem(r.password, 8)?.let { throw ApiError(HttpStatusCode.BadRequest, it) }
         val id = db { c ->
             c.q("INSERT INTO cliente(nombre, telefono, telefono_clave, correo, hash_contrasena) VALUES (?, ?, ?, ?, ?) ON CONFLICT (correo) DO NOTHING RETURNING id",
                 name, phone, Shop.phoneKey(phone), email, Secure.hashPassword(r.password)) { it.getLong(1) }.firstOrNull()
@@ -234,7 +234,7 @@ class Clientes(private val s: VitrinaServer, private val t: Tienda) {
     /** Cambia la contraseña con el código: cierra las otras sesiones y deja el correo confirmado (llegó el código). */
     fun reset(call: ApplicationCall, r: CliResetReq): CliSession {
         limit(codeLimit, "codigo:" + call.ip())
-        Secure.passwordProblem(r.password)?.let { throw ApiError(HttpStatusCode.BadRequest, it) }
+        Secure.passwordProblem(r.password, 8)?.let { throw ApiError(HttpStatusCode.BadRequest, it) }
         val c = byEmail(r.email)
         if (c == null || !useCode(c.id, RESET, r.code)) throw ApiError(HttpStatusCode.BadRequest, "El código no es correcto o ya venció")
         db { cn ->

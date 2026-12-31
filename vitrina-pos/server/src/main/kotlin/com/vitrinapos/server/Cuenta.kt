@@ -17,6 +17,7 @@ import io.ktor.server.request.header
 import io.ktor.server.request.host
 import io.ktor.server.request.httpMethod
 import io.ktor.server.request.receive
+import io.ktor.server.request.receiveParameters
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondFile
@@ -53,19 +54,49 @@ internal object CuentaSesion {
     const val CLOSED = "Tu sesión de Mi cuenta se cerró. Entra de nuevo."
     const val NOT_OWNER = "Esta cuenta no administra ningún negocio: para vender, usa la app"
     const val NOT_YOURS = "Ese negocio no es de esta cuenta"
+    /** La cookie del paso del código (10 minutos entre la contraseña y el código) y la del navegador (huella al azar). */
+    const val STEP = "vp_paso"
+    const val NAV = "vp_nav"
+    /** Lo delicado pide la contraseña (y el código) otra vez: la página muestra "Confirma que eres tú" y lo repite. */
+    const val CONFIRM = "Confirma que eres tú para seguir"
+    val NEED_CONFIRM = HttpStatusCode(428, "Confirma que eres tú")
+    /** "No pedir el código en este navegador": 30 días. */
+    const val TRUST_DAYS = 30
+
+    /** "eld•••••@gmail.com". */
+    fun mask(email: String): String {
+        val at = email.indexOf('@').takeIf { it > 0 } ?: return "•••••"
+        return email.take(minOf(3, at)) + "•••••" + email.substring(at)
+    }
 
     /** Una huella corta de la contraseña guardada: si la contraseña cambia, las sesiones de antes dejan de valer. */
     fun print(hash: String) = Secure.sha256("mi-cuenta|$hash").take(16)
 }
 
 /** La cuenta que entró en Mi cuenta (ya revisada contra la base). */
-internal data class CuentaCtx(val id: Long, val email: String, val name: String, val since: Long, val gen: Int, val print: String)
+internal data class CuentaCtx(val id: Long, val email: String, val name: String, val since: Long, val gen: Int, val print: String, val sid: String)
 
 // ---------- Lo que se manda a la página ----------
 
 @Serializable data class CuentaEntrar(val email: String = "", val password: String = "")
 @Serializable data class CuentaNegocio(val id: Long, val name: String, val type: String, val initials: String, val logo: Boolean, val plan: String, val state: String)
-@Serializable data class CuentaYo(val name: String, val email: String, val businesses: List<CuentaNegocio>, val support: String = "", val latest: String = "")
+/** La cuenta que entró. Con la verificación en dos pasos, al entrar puede venir [step] = "codigo" (sin datos) con el [method] y el correo tapado ([hint]). */
+@Serializable data class CuentaYo(
+    val name: String, val email: String, val businesses: List<CuentaNegocio>, val support: String = "", val latest: String = "",
+    val step: String = "", val method: String = "", val hint: String = "",
+)
+@Serializable data class CuentaCodigo(val code: String = "", val backup: Boolean = false, val trust: Boolean = false)
+/** Una fila de "Dónde has entrado": [current] es este navegador; [open], una sesión de Mi cuenta que se puede cerrar. */
+@Serializable data class CuentaAcceso(val id: Long, val at: Long, val type: String, val browser: String, val place: String, val current: Boolean, val open: Boolean)
+@Serializable data class CuentaSeguridad(
+    val active: Boolean, val method: String, val since: Long?, val backupLeft: Int, val accesses: List<CuentaAcceso>, val devices: Int, val hint: String,
+)
+/** Paso 2 de activar: con la app, la clave (en grupos de 4) y el QR como SVG; por correo, el correo tapado. */
+@Serializable data class CuentaDosPasosInicio(val method: String, val secret: String = "", val qr: String = "", val hint: String = "")
+@Serializable data class CuentaMetodo(val method: String = "app")
+@Serializable data class CuentaRespaldo(val codes: List<String>)
+@Serializable data class CuentaConfirmar(val password: String = "", val code: String = "", val backup: Boolean = false)
+@Serializable data class CuentaCerrarSesion(val id: Long = 0)
 /** Un equipo con acceso. [user]: de quién es el celular personal de un empleado; [outdated]: tiene una versión más vieja que la publicada. */
 @Serializable data class CuentaEquipo(
     val id: String, val name: String, val platform: String, val version: String, val lastUse: Long?, val created: Long, val personal: Boolean,
@@ -138,8 +169,10 @@ fun VitrinaServer.removeDevice(businessId: Long, deviceId: String, action: Strin
  */
 fun Route.sesionEquiposRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
     val datos = CuentaDatos(s)
-    fun ownerBusiness(email: String, password: String, businessId: Long?): Long {
-        val acc = s.checkOwner(email, password)
+    // Con la verificación en dos pasos, también el código (o el pase de 10 minutos que dio al tratar de entrar).
+    fun ownerBusiness(call: ApplicationCall, email: String, password: String, businessId: Long?, code: String, backup: Boolean, ticket: String): Long {
+        val acc = s.checkOwner(email, password, call)
+        s.secondStep(acc, code, backup, ticket, call)
         val (biz, member) = s.accessibleBusiness(acc, businessId)
         if (member != null) throw ApiError(HttpStatusCode.Forbidden, "Pídele al dueño del negocio que quite uno")
         return biz.id
@@ -147,13 +180,13 @@ fun Route.sesionEquiposRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
     post("/sesion/equipos") {
         val r = call.receive<LoginDevicesRequest>()
         if (!loginLimit.allow("login:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
-        val biz = ownerBusiness(r.email, r.password, r.businessId)
+        val biz = ownerBusiness(call, r.email, r.password, r.businessId, r.code, r.backup, r.ticket)
         call.respond(datos.devices(biz).map { LoginDevice(it.id, it.name, it.platform, it.version, it.lastUse ?: it.created) })
     }
     post("/sesion/equipos/quitar") {
         val r = call.receive<RemoveLoginDeviceRequest>()
         if (!loginLimit.allow("login:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
-        val biz = ownerBusiness(r.email, r.password, r.businessId)
+        val biz = ownerBusiness(call, r.email, r.password, r.businessId, r.code, r.backup, r.ticket)
         val d = datos.devices(biz).firstOrNull { it.id == r.deviceId } ?: throw ApiError(HttpStatusCode.NotFound, "Ese equipo ya no está en el negocio")
         val newOne = r.deviceName.trim().take(60).ifBlank { "otro equipo" }
         s.removeDevice(biz, d.id, "Quitó un equipo para entrar en otro", "${d.name} → $newOne", where = newOne)
@@ -174,27 +207,40 @@ private fun ApplicationCall.setSession(value: String, maxAgeS: Long) {
     response.headers.append(HttpHeaders.SetCookie, "${CuentaSesion.COOKIE}=$value; Path=/cuenta; Max-Age=$maxAgeS; HttpOnly; SameSite=Strict$secure")
 }
 
-internal fun VitrinaServer.startSession(call: ApplicationCall, accountId: Long, gen: Int, print: String, since: Long = System.currentTimeMillis()) {
+internal fun VitrinaServer.startSession(call: ApplicationCall, accountId: Long, gen: Int, print: String, sid: String, since: Long = System.currentTimeMillis()) {
     val now = System.currentTimeMillis()
     val exp = minOf(now + CuentaSesion.IDLE, since + CuentaSesion.MAX)
-    val token = Secure.sign(config.tokenSecret, Claims("cuenta", 0, device = "$gen.$since.$print", account = accountId, exp = exp))
+    // [sid]: la fila de "Dónde has entrado" de esta sesión (se puede cerrar sola desde otro navegador).
+    val token = Secure.sign(config.tokenSecret, Claims("cuenta", 0, device = "$gen.$since.$print.$sid", account = accountId, exp = exp))
     call.setSession(token, ((exp - now) / 1000).coerceAtLeast(1))
 }
 
 private fun ApplicationCall.endSession() = setSession("", 0)
+
+private fun ApplicationCall.cookie(name: String, value: String, maxAgeS: Long) {
+    val secure = if (localHost()) "" else "; Secure"
+    response.headers.append(HttpHeaders.SetCookie, "$name=$value; Path=/cuenta; Max-Age=$maxAgeS; HttpOnly; SameSite=Strict$secure")
+}
+
+/** La cookie al azar de este navegador (la crea si no hay): para saber si ya entró antes y "no pedir el código por 30 días". */
+private fun ApplicationCall.navigator(): String =
+    request.cookies[CuentaSesion.NAV]?.takeIf { it.length in 20..64 && it.all { c -> c.isLetterOrDigit() || c == '-' || c == '_' } }
+        ?: Secure.token(24).also { cookie(CuentaSesion.NAV, it, 400L * 86_400) }
 
 /** La cuenta de la cookie, revisada contra la base (sigue existiendo, misma contraseña, no se cerraron sus sesiones), o null. */
 internal fun VitrinaServer.cuentaOf(call: ApplicationCall, datos: CuentaDatos, now: Long = System.currentTimeMillis()): CuentaCtx? {
     val raw = call.request.cookies[CuentaSesion.COOKIE]?.takeIf { it.isNotBlank() } ?: return null
     val c = Secure.verify(config.tokenSecret, raw, now)?.takeIf { it.kind == "cuenta" && it.account > 0 } ?: return null
     val parts = c.device.split('.')
-    if (parts.size != 3) return null
+    if (parts.size != 4 || parts[3].isEmpty()) return null
     val gen = parts[0].toIntOrNull() ?: return null
     val since = parts[1].toLongOrNull() ?: return null
     if (now - since > CuentaSesion.MAX) return null
     val row = datos.account(c.account) ?: return null
     if (row.gen != gen || !Secure.same(parts[2], CuentaSesion.print(row.hash))) return null
-    return CuentaCtx(row.id, row.email, row.name, since, row.gen, parts[2])
+    // La cerraron desde "Dónde has entrado" (o con "Cerrar en todos los navegadores").
+    if (!seguridad.sessionOpen(row.id, parts[3])) return null
+    return CuentaCtx(row.id, row.email, row.name, since, row.gen, parts[2], parts[3])
 }
 
 // ---------- Las rutas ----------
@@ -235,7 +281,7 @@ fun Route.cuentaRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
         val me = s.cuentaOf(this, datos) ?: run { endSession(); throw ApiError(HttpStatusCode.Unauthorized, CuentaSesion.CLOSED) }
         // Una cuenta que ya no es dueña de ningún negocio (lo borraron) tampoco sigue.
         if (s.control.businessesOf(me.id).isEmpty()) { endSession(); throw ApiError(HttpStatusCode.Forbidden, CuentaSesion.NOT_OWNER) }
-        if (renew) s.startSession(this, me.id, me.gen, me.print, me.since)
+        if (renew) s.startSession(this, me.id, me.gen, me.print, me.sid, me.since)
         return me
     }
 
@@ -244,6 +290,45 @@ fun Route.cuentaRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
         s.control.businessesOf(me.id).firstOrNull { it.id == id } ?: throw ApiError(HttpStatusCode.NotFound, CuentaSesion.NOT_YOURS)
 
     fun ApplicationCall.biz(me: CuentaCtx) = own(me, parameters["negocio"]?.toLongOrNull())
+
+    /** Lo delicado: hace falta haber confirmado la contraseña (y el código) en los últimos 10 minutos. */
+    fun needConfirm(me: CuentaCtx) { if (!s.seguridad.confirmed(me.id, me.sid)) throw ApiError(CuentaSesion.NEED_CONFIRM, CuentaSesion.CONFIRM) }
+
+    /** Contraseña buena (con el mismo bloqueo de siempre); si no, "no es correcta" sin cerrar la sesión. */
+    fun ApplicationCall.checkPassword(me: CuentaCtx, password: String): Account = try { s.checkOwner(me.email, password) } catch (e: ApiError) {
+        if (e.status == HttpStatusCode.Unauthorized) throw ApiError(HttpStatusCode.BadRequest, "La contraseña no es correcta") else throw e
+    }
+
+    fun codeError(r: SeguridadCuenta.Check) {
+        when (r) {
+            is SeguridadCuenta.Check.Wrong -> throw ApiError(HttpStatusCode.BadRequest,
+                "El código no es correcto. " + if (r.left == 1) "Te queda 1 intento." else "Te quedan ${r.left} intentos.")
+            is SeguridadCuenta.Check.Locked -> throw ApiError(HttpStatusCode.Locked, "Demasiados códigos malos. Vuelve a intentar en 15 minutos.")
+            SeguridadCuenta.Check.Ok -> Unit
+        }
+    }
+
+    /** Termina de entrar: recuerda el navegador, anota la entrada, abre la sesión y avisa por correo si el navegador es nuevo. */
+    fun ApplicationCall.finishLogin(row: CuentaDatos.AccountRow, nav: String, trust: Boolean): CuentaYo {
+        val print = s.seguridad.browserPrint(row.id, nav)
+        val known = s.seguridad.knownBrowser(row.id, print)
+        s.seguridad.rememberBrowser(row.id, print, if (trust) CuentaSesion.TRUST_DAYS else null)
+        val browser = SeguridadCuenta.browserName(request.header(HttpHeaders.UserAgent))
+        val place = s.placeOf(this)
+        val sid = Secure.token(18)
+        s.seguridad.logAccess(row.id, "mi-cuenta", browser, place, sid)
+        s.startSession(this, row.id, row.gen, CuentaSesion.print(row.hash), sid)
+        if (!known) s.avisos.newBrowser(row.id, browser, place, siteOrigin())
+        return datos.me(row.id, row.email, row.name)
+    }
+
+    /** Manda el código de entrar por correo (si es el método); null si se pidió otro hace menos de 45 segundos. */
+    fun sendLoginCode(accountId: Long, email: String): Boolean {
+        val code = s.seguridad.newEmailCode(accountId) ?: return false
+        s.mail.send(email, "Tu código para entrar a Vitrina POS: $code",
+            "Tu código para entrar a Mi cuenta de Vitrina POS es $code. Vence en 10 minutos.\n\nSi no fuiste tú, alguien sabe tu contraseña: cámbiala en Mi cuenta → Seguridad o con \"Olvidé mi contraseña\".\n\nNunca te pediremos este código por teléfono ni por WhatsApp.\n— Vitrina POS")
+        return true
+    }
 
     route("/cuenta/api") {
         post("/entrar") {
@@ -255,8 +340,48 @@ fun Route.cuentaRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
             val acc = s.checkOwner(r.email, r.password)
             if (s.control.businessesOf(acc.id).isEmpty()) throw ApiError(HttpStatusCode.Forbidden, CuentaSesion.NOT_OWNER)
             val row = datos.account(acc.id) ?: throw ApiError(HttpStatusCode.Unauthorized, "Correo o contraseña incorrectos")
-            s.startSession(call, row.id, row.gen, CuentaSesion.print(row.hash))
-            call.respond(datos.me(row.id, row.email, row.name))
+            val nav = call.navigator()
+            // Verificación en dos pasos: falta el código (salvo en un navegador de confianza por 30 días).
+            if (s.seguridad.active(row.id) && !s.seguridad.trustedBrowser(row.id, s.seguridad.browserPrint(row.id, nav))) {
+                val method = s.seguridad.method(row.id)
+                val exp = System.currentTimeMillis() + 10 * 60_000L
+                val step = Secure.sign(s.config.tokenSecret, Claims("cuenta-paso", 0, device = CuentaSesion.print(row.hash) + "." + nav, account = row.id, exp = exp))
+                call.cookie(CuentaSesion.STEP, step, 600)
+                if (method == "correo") sendLoginCode(row.id, row.email)
+                return@post call.respond(CuentaYo("", "", emptyList(), step = "codigo", method = method, hint = CuentaSesion.mask(row.email)))
+            }
+            call.respond(call.finishLogin(row, nav, false))
+        }
+        /** El paso del código: la cookie del paso (10 minutos, de la misma contraseña y el mismo navegador) y el código. */
+        fun ApplicationCall.stepAccount(): CuentaDatos.AccountRow {
+            if (request.header(CuentaSesion.HEADER) != "1") throw ApiError(HttpStatusCode.Forbidden, "Pedido no válido")
+            val raw = request.cookies[CuentaSesion.STEP]?.takeIf { it.isNotBlank() }
+            val c = raw?.let { Secure.verify(s.config.tokenSecret, it) }?.takeIf { it.kind == "cuenta-paso" && it.account > 0 }
+                ?: throw ApiError(HttpStatusCode.Unauthorized, "Pasaron más de 10 minutos. Escribe tu correo y tu contraseña otra vez.")
+            val row = datos.account(c.account) ?: throw ApiError(HttpStatusCode.Unauthorized, "Entra de nuevo")
+            val (print, nav) = c.device.split('.', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+            if (!Secure.same(print, CuentaSesion.print(row.hash)) || nav != request.cookies[CuentaSesion.NAV])
+                throw ApiError(HttpStatusCode.Unauthorized, "Escribe tu correo y tu contraseña otra vez.")
+            return row
+        }
+        post("/entrar/codigo") {
+            call.response.headers.append("Cache-Control", "no-store")
+            if (!loginLimit.allow("codigo:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
+            val row = call.stepAccount()
+            val r = call.receive<CuentaCodigo>()
+            val check = s.seguridad.verify(row.id, r.code, r.backup)
+            if (check !is SeguridadCuenta.Check.Ok) s.seguridad.logAccess(row.id, "fallido", SeguridadCuenta.browserName(call.request.header(HttpHeaders.UserAgent)) + " · código", s.placeOf(call))
+            codeError(check)
+            call.cookie(CuentaSesion.STEP, "", 0)
+            call.respond(call.finishLogin(row, call.request.cookies[CuentaSesion.NAV].orEmpty(), r.trust))
+        }
+        post("/entrar/reenviar") {
+            call.response.headers.append("Cache-Control", "no-store")
+            if (!loginLimit.allow("codigo:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
+            val row = call.stepAccount()
+            if (s.seguridad.method(row.id) != "correo") throw ApiError(HttpStatusCode.BadRequest, "Tu código sale en tu app de códigos")
+            if (!sendLoginCode(row.id, row.email)) throw ApiError(HttpStatusCode.TooManyRequests, "Espera un momento antes de pedir otro código")
+            call.respond(Message(message = "Te mandamos otro código"))
         }
         get("/yo") {
             val me = call.me()
@@ -271,6 +396,8 @@ fun Route.cuentaRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
         post("/salir-todos") {
             val me = call.me(renew = false)
             datos.closeAll(me.id)
+            s.seguridad.closeAllSessions(me.id)
+            s.seguridad.untrustBrowsers(me.id)
             call.endSession()
             call.respond(Message(message = "Listo: Mi cuenta se cerró en todos los navegadores"))
         }
@@ -285,7 +412,9 @@ fun Route.cuentaRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
             val hash = Secure.hashPassword(r.password)
             s.control.setPassword(acc.id, hash, false)
             // Las otras sesiones web se cierran (la huella de la contraseña cambió); esta sigue con la nueva.
-            s.startSession(call, me.id, me.gen, CuentaSesion.print(hash))
+            s.startSession(call, me.id, me.gen, CuentaSesion.print(hash), me.sid)
+            s.seguridad.untrustBrowsers(me.id)
+            s.avisos.passwordChanged(me.id, "Mi cuenta · " + SeguridadCuenta.browserName(call.request.header(HttpHeaders.UserAgent)), s.placeOf(call), call.siteOrigin())
             call.respond(Message(message = "Contraseña cambiada. En tus equipos no cambia nada; la próxima vez que entres en uno nuevo, usa la nueva."))
         }
 
@@ -326,11 +455,14 @@ fun Route.cuentaRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
         post("/negocio/{negocio}/tarjeta/quitar") {
             val me = call.me()
             val b = call.biz(me)
+            needConfirm(me)
             s.autoRenew.remove(b.id)
             call.respond(s.billing.view(b.id))
         }
         post("/negocio/{negocio}/tarjeta") {
             val me = call.me()
+            call.biz(me)
+            needConfirm(me)
             call.respond(CuentaIr(s.billing.startCardChange(call.biz(me).id, call.siteOrigin()).url))
         }
         // Cambiar de plan: la misma lógica de la app (PlanChange.kt: subir con descuento, bajar programado, prueba gratis).
@@ -365,6 +497,7 @@ fun Route.cuentaRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
                 if (s.control.devices(b.id).any { it.id == id && it.revoked }) return@post call.respond(datos.devices(b.id))
                 throw ApiError(HttpStatusCode.NotFound, "Ese equipo no está en el negocio")
             }
+            needConfirm(me)
             s.removeDevice(b.id, d.id, "Quitado desde Mi cuenta", d.name, where = "Mi cuenta")
             call.respond(datos.devices(b.id))
         }
@@ -374,7 +507,10 @@ fun Route.cuentaRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
         post("/negocio/{negocio}/usuarios/quitar") {
             val me = call.me()
             val b = call.biz(me)
-            datos.removeUser(b.id, call.receive<CuentaQuitarUsuario>().id)
+            val id = call.receive<CuentaQuitarUsuario>().id
+            // Lo que no se puede (el dueño, el último administrador, uno que no está) contesta su error sin pedir confirmar.
+            if (datos.users(b.id, full = true).any { it.id == id && it.canRemove }) needConfirm(me)
+            datos.removeUser(b.id, id)
             call.respond(datos.users(b.id, full = true))
         }
 
@@ -382,12 +518,128 @@ fun Route.cuentaRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
         get("/negocios") { val me = call.me(); call.respond(s.control.businessesOf(me.id).map { datos.businessCard(it) }) }
         get("/negocio/{negocio}/conteos") { val me = call.me(); call.respond(datos.counts(call.biz(me).id)) }
 
+        // ---------- Seguridad (maquetas S1, S2 y S4) ----------
+        fun seguridadView(me: CuentaCtx): CuentaSeguridad {
+            val st = s.seguridad.state(me.id)
+            val list = s.seguridad.accesses(me.id).map {
+                CuentaAcceso(it.id, it.at, it.type, it.browser, it.place, it.session.isNotEmpty() && it.session == me.sid,
+                    it.session.isNotEmpty() && !it.closed && System.currentTimeMillis() - it.last < CuentaSesion.IDLE)
+            }
+            val devices = s.control.businessesOf(me.id).sumOf { b -> datos.devices(b.id).size }
+            return CuentaSeguridad(st.active, st.method, st.since, st.backupLeft, list, devices, CuentaSesion.mask(me.email))
+        }
+        get("/seguridad") { val me = call.me(); call.respond(seguridadView(me)) }
+        // Antes de abrir el enlace de exportar: si ya confirmó en estos 10 minutos ({on: true}).
+        get("/confirmado") { val me = call.me(); call.respond(CuentaAuto(s.seguridad.confirmed(me.id, me.sid))) }
+        // "Confirma que eres tú": la contraseña y, con la verificación encendida, el código. Vale 10 minutos en esta sesión.
+        post("/confirmar") {
+            val me = call.me()
+            if (!passLimit.allow("clave:" + me.id) || !loginLimit.allow("login:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
+            val r = call.receive<CuentaConfirmar>()
+            call.checkPassword(me, r.password)
+            if (s.seguridad.active(me.id)) {
+                if (r.code.isBlank()) throw ApiError(HttpStatusCode.BadRequest, "Escribe el código")
+                codeError(s.seguridad.verify(me.id, r.code, r.backup))
+            }
+            s.seguridad.confirmSession(me.id, me.sid)
+            call.respond(Message(message = "Listo"))
+        }
+        post("/seguridad/codigo-correo") {
+            // Para confirmar con el método por correo: manda un código nuevo.
+            val me = call.me()
+            if (s.seguridad.method(me.id) != "correo" || !s.seguridad.active(me.id)) throw ApiError(HttpStatusCode.BadRequest, "Tu código sale en tu app de códigos")
+            if (!sendLoginCode(me.id, me.email)) throw ApiError(HttpStatusCode.TooManyRequests, "Espera un momento antes de pedir otro código")
+            call.respond(Message(message = "Te mandamos un código"))
+        }
+        // Activar: paso 1 elegir, paso 2 escanear (o el código del correo), paso 3 los códigos de respaldo.
+        post("/seguridad/empezar") {
+            val me = call.me()
+            needConfirm(me)
+            val method = call.receive<CuentaMetodo>().method
+            if (s.seguridad.active(me.id)) throw ApiError(HttpStatusCode.Conflict, "La verificación ya está encendida")
+            if (method == "correo") {
+                s.seguridad.startEmail(me.id)
+                if (!sendLoginCode(me.id, me.email)) throw ApiError(HttpStatusCode.TooManyRequests, "Espera un momento antes de pedir otro código")
+                return@post call.respond(CuentaDosPasosInicio("correo", hint = CuentaSesion.mask(me.email)))
+            }
+            val secret = s.seguridad.startApp(me.id) ?: throw ApiError(HttpStatusCode.Conflict, "La verificación ya está encendida")
+            call.respond(CuentaDosPasosInicio("app", Totp.spaced(secret), Reservas.qrSvg(Totp.uri(secret, me.email))))
+        }
+        post("/seguridad/comprobar") {
+            val me = call.me()
+            needConfirm(me)
+            if (!passLimit.allow("codigo:" + me.id)) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
+            val codes = s.seguridad.confirm(me.id, call.receive<CuentaCodigo>().code)
+                ?: throw ApiError(HttpStatusCode.BadRequest, "El código no es correcto. Revisa que sea el de Vitrina POS y que la hora del celular esté bien.")
+            s.avisos.twoFactorOn(me.id, s.seguridad.method(me.id), call.siteOrigin())
+            call.respond(CuentaRespaldo(codes))
+        }
+        post("/seguridad/respaldo") {
+            val me = call.me()
+            needConfirm(me)
+            if (!s.seguridad.active(me.id)) throw ApiError(HttpStatusCode.BadRequest, "La verificación está apagada")
+            call.respond(CuentaRespaldo(s.seguridad.newBackups(me.id)))
+        }
+        post("/seguridad/apagar") {
+            val me = call.me()
+            needConfirm(me)
+            if (!s.seguridad.active(me.id)) return@post call.respond(seguridadView(me))
+            s.seguridad.disable(me.id)
+            s.seguridad.untrustBrowsers(me.id)
+            s.avisos.twoFactorOff(me.id, call.siteOrigin())
+            call.respond(seguridadView(me))
+        }
+        post("/seguridad/cerrar") {
+            val me = call.me(renew = false)
+            val id = call.receive<CuentaCerrarSesion>().id
+            if (!s.seguridad.closeSession(me.id, id)) throw ApiError(HttpStatusCode.NotFound, "Esa sesión ya no está")
+            // Si cerró la suya, se va; si no, sigue.
+            if (s.seguridad.sessionOpen(me.id, me.sid)) s.startSession(call, me.id, me.gen, me.print, me.sid, me.since) else call.endSession()
+            call.respond(seguridadView(me))
+        }
+
         // ---------- Datos para mis facturas ----------
         get("/negocio/{negocio}/facturacion") { val me = call.me(); call.respond(datos.billingData(call.biz(me).id)) }
         post("/negocio/{negocio}/facturacion") {
             val me = call.me()
             call.respond(datos.saveBillingData(call.biz(me).id, call.receive<CuentaFacturas>()))
         }
+    }
+
+    // "No fui yo" (en cada correo de aviso): una página con un botón (un enlace no hace nada solo: los lectores de correo
+    // abren los enlaces). El botón cierra Mi cuenta en todos lados, quita el equipo nuevo si el aviso era de uno, deja sin
+    // valor la contraseña (quien la sepa ya no entra en ningún equipo nuevo) y manda un código para poner otra.
+    val noFuiYoLimit = RateLimiter(5)
+    fun noFuiYoClaims(t: String?) = t?.let { Secure.verify(s.config.tokenSecret, it) }?.takeIf { it.kind == AvisosSeguridad.KIND && it.account > 0 }
+    get("/cuenta/no-fui-yo") {
+        val t = call.request.queryParameters["t"].orEmpty()
+        val ok = noFuiYoClaims(t) != null
+        call.secureHeaders()
+        call.response.headers.append("Cache-Control", "no-store")
+        call.respondText(noFuiYoPage(if (ok) "pregunta" else "vencido", t), ContentType.Text.Html)
+    }
+    post("/cuenta/no-fui-yo") {
+        call.secureHeaders()
+        call.response.headers.append("Cache-Control", "no-store")
+        val t = call.receiveParameters()["t"]
+        val c = noFuiYoClaims(t)
+        if (c == null || !noFuiYoLimit.allow("nofuiyo:" + call.ip())) return@post call.respondText(noFuiYoPage("vencido", ""), ContentType.Text.Html)
+        val acc = s.control.account(c.account) ?: return@post call.respondText(noFuiYoPage("vencido", ""), ContentType.Text.Html)
+        datos.closeAll(acc.id)
+        s.seguridad.closeAllSessions(acc.id)
+        s.seguridad.untrustBrowsers(acc.id)
+        if (c.device.isNotEmpty()) for (b in s.control.businessesOf(acc.id)) {
+            if (s.control.devices(b.id).any { it.id == c.device && !it.revoked })
+                s.removeDevice(b.id, c.device, "Quitado con \"No fui yo\"", "Desde el correo de aviso", where = "Mi cuenta")
+        }
+        // La contraseña de antes deja de servir (también cierra las fichas de dueño); los equipos ya autorizados siguen.
+        s.control.setPassword(acc.id, Secure.hashPassword(Secure.token(32) + "Aa1"), false)
+        val code = Secure.digits(6)
+        s.control.addResetCode(acc.id, Secure.sha256("${acc.id}:$code"), 30)
+        s.mail.send(acc.email, "Tu código para Vitrina POS: $code",
+            "Hola ${acc.name}:\n\nTocaste \"No fui yo\". Cerramos Mi cuenta en todos los navegadores y tu contraseña de antes ya no sirve.\n\nTu código para poner una contraseña nueva es $code. Vence en 30 minutos.\n\nTus equipos con la app siguen funcionando.\n— Vitrina POS")
+        s.seguridad.logAccess(acc.id, "no-fui-yo", SeguridadCuenta.browserName(call.request.header(HttpHeaders.UserAgent)), s.placeOf(call))
+        call.respondText(noFuiYoPage("listo", "", acc.email), ContentType.Text.Html)
     }
 
     // El recibo imprimible de un pago aprobado (una página propia: "Imprimir / Guardar PDF").
@@ -404,10 +656,13 @@ fun Route.cuentaRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
     get("/cuenta/exportar/{negocio}") {
         val me = s.cuentaOf(call, datos) ?: return@get call.respondRedirect("/cuenta")
         val b = own(me, call.parameters["negocio"]?.toLongOrNull())
+        // Lo delicado: la página pide "Confirma que eres tú" antes de abrir este enlace.
+        if (!s.seguridad.confirmed(me.id, me.sid)) throw ApiError(CuentaSesion.NEED_CONFIRM, CuentaSesion.CONFIRM)
         if (!exportLimit.allow("exportar:" + me.id)) throw ApiError(HttpStatusCode.TooManyRequests, "Ya exportaste varias veces seguidas. Espera unos minutos.")
         if (!s.tenants.exists(b.id)) throw ApiError(HttpStatusCode.NotFound, "Este negocio todavía no tiene datos")
         if (!exports.tryAcquire(20, java.util.concurrent.TimeUnit.SECONDS)) throw ApiError(HttpStatusCode.ServiceUnavailable, "Ahora mismo se están exportando otros datos. Inténtalo en un minuto.")
         try {
+            s.avisos.exported(me.id, b.name, call.siteOrigin())
             call.response.headers.append(HttpHeaders.ContentDisposition, "attachment; filename=\"${CuentaExportar.fileName(b.name)}\"")
             call.response.headers.append("Cache-Control", "no-store")
             call.respondOutputStream(ContentType.parse("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) {
@@ -415,6 +670,32 @@ fun Route.cuentaRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
             }
         } finally { exports.release() }
     }
+}
+
+/** La página de "No fui yo": [state] pregunta (con el botón), listo (con el enlace para poner la contraseña) o vencido. */
+private fun noFuiYoPage(state: String, token: String, email: String = ""): String {
+    fun esc(v: String) = v.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+    val v = com.vitrinapos.AppInfo.VERSION
+    val body = when (state) {
+        "pregunta" -> """<h1>¿No fuiste tú?</h1>
+<p class="mut">Al tocar el botón:</p>
+<ul class="nfy"><li>Mi cuenta se cierra en todos los navegadores.</li><li>Si el aviso era de un equipo nuevo, ese equipo deja de entrar.</li><li>Tu contraseña de antes deja de servir y te mandamos un código al correo para poner una nueva.</li></ul>
+<p class="mut">Tus equipos con la app siguen funcionando.</p>
+<form method="post" action="/cuenta/no-fui-yo"><input type="hidden" name="t" value="${esc(token)}"><button class="bt r" type="submit">Proteger mi cuenta</button></form>
+<a class="lk" href="/cuenta">Sí fui yo: no hacer nada</a>"""
+        "listo" -> """<h1>Listo: tu cuenta está protegida</h1>
+<p class="mut">Cerramos Mi cuenta en todos los navegadores y tu contraseña de antes ya no sirve. Te mandamos un código de 6 números a tu correo: con él pones una contraseña nueva.</p>
+<a class="bt g" href="/cuenta?recuperar=1&amp;correo=${esc(java.net.URLEncoder.encode(email, Charsets.UTF_8))}">Poner una contraseña nueva</a>
+<p class="mut">Si crees que alguien sabe la contraseña de tu correo, cámbiala también.</p>"""
+        else -> """<h1>Este enlace ya no sirve</h1>
+<p class="mut">Vence a los 7 días. Si crees que alguien entró a tu cuenta, cambia tu contraseña con "Olvidé mi contraseña".</p>
+<a class="bt g" href="/cuenta">Ir a Mi cuenta</a>"""
+    }
+    return """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Proteger mi cuenta · Vitrina POS</title><meta name="robots" content="noindex"><meta name="theme-color" content="#0d3d33">
+<link rel="icon" href="/sitio/a/logo.svg?v=$v" type="image/svg+xml"><link rel="stylesheet" href="/cuenta/a/cuenta.css?v=$v"></head>
+<body><div class="entrar"><header class="wn"><a class="wl" href="/sitio"><img src="/sitio/a/logo.svg?v=$v" alt="" width="30" height="30">Vitrina POS</a><span class="me">Mi cuenta</span></header>
+<main class="ecard nfyc">$body</main></div></body></html>"""
 }
 
 private fun ApplicationCall.secureHeaders() {

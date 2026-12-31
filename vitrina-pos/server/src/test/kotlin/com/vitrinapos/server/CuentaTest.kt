@@ -100,6 +100,12 @@ class CuentaTest {
     private suspend fun HttpClient.entrar(email: String, password: String = "Mostrador2026", ip: String = ip()): HttpResponse =
         postJson("/cuenta/api/entrar", CuentaEntrar(email, password), ip = ip)
 
+    /** "Confirma que eres tú" (lo delicado pide la contraseña otra vez; vale 10 minutos en esa sesión). */
+    private suspend fun HttpClient.confirmar(cookie: String, password: String = "Mostrador2026") {
+        val r = postJson("/cuenta/api/confirmar", CuentaConfirmar(password), cookie, ip = ip())
+        assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
+    }
+
     @Test
     fun entrarYLaSesion() = testApplication {
         val c = api()
@@ -143,7 +149,7 @@ class CuentaTest {
         // Vencida (más de 12 horas desde que entró), aunque esté bien firmada.
         val row = CuentaDatos(server).account(me.let { server.control.accountByEmail(it.email)!!.first.id })!!
         val old = System.currentTimeMillis() - CuentaSesion.MAX - 60_000
-        val stale = Secure.sign(server.config.tokenSecret, Claims("cuenta", 0, device = "${row.gen}.$old.${CuentaSesion.print(row.hash)}", account = row.id, exp = System.currentTimeMillis() + 60_000))
+        val stale = Secure.sign(server.config.tokenSecret, Claims("cuenta", 0, device = "${row.gen}.$old.${CuentaSesion.print(row.hash)}.sid", account = row.id, exp = System.currentTimeMillis() + 60_000))
         assertEquals(HttpStatusCode.Unauthorized, c.getC("/cuenta/api/yo", stale).status)
 
         // Un POST sin la cabecera propia (lo que mandaría otra página) no deja, aunque traiga la cookie.
@@ -156,13 +162,13 @@ class CuentaTest {
 
         // Cambiar la contraseña: pide la actual; las otras sesiones se cierran y esta sigue.
         val second = assertNotNull(c.entrar("morontad01@correo.com").cookie())
-        assertEquals(HttpStatusCode.BadRequest, c.postJson("/cuenta/api/contrasena", CuentaClave("Mala2026", "Nueva2027"), cookie).status)
-        val changed = c.postJson("/cuenta/api/contrasena", CuentaClave("Mostrador2026", "Nueva2027"), cookie)
+        assertEquals(HttpStatusCode.BadRequest, c.postJson("/cuenta/api/contrasena", CuentaClave("Mala2026", "Nueva2027ya"), cookie).status)
+        val changed = c.postJson("/cuenta/api/contrasena", CuentaClave("Mostrador2026", "Nueva2027ya"), cookie)
         assertEquals(HttpStatusCode.OK, changed.status, changed.bodyAsText())
         val renewed = assertNotNull(changed.cookie())
         assertEquals(HttpStatusCode.Unauthorized, c.getC("/cuenta/api/yo", second).status, "la otra sesión se cerró")
         assertEquals(HttpStatusCode.OK, c.getC("/cuenta/api/yo", renewed).status)
-        server.checkOwner("morontad01@correo.com", "Nueva2027")
+        server.checkOwner("morontad01@correo.com", "Nueva2027ya")
         // Si la contraseña se cambia en la app (o con el código del correo), la sesión web también se cierra.
         val acc = server.control.accountByEmail("morontad01@correo.com")!!.first
         server.control.setPassword(acc.id, Secure.hashPassword("Otra2028x"), false)
@@ -313,6 +319,9 @@ class CuentaTest {
         val r: CuentaResumen = c.getC("/cuenta/api/negocio/$biz/resumen", cookie).body()
         assertEquals(2, r.devices.size); assertEquals(2, r.maxDevices)
         assertEquals("Windows", r.devices.first().platform)
+        // Lo delicado pide "Confirma que eres tú" primero.
+        assertEquals(CuentaSesion.NEED_CONFIRM, c.postJson("/cuenta/api/negocio/$biz/equipos/quitar", CuentaQuitarEquipo(creds.deviceId), cookie).status)
+        c.confirmar(cookie)
         val removed = c.postJson("/cuenta/api/negocio/$biz/equipos/quitar", CuentaQuitarEquipo(creds.deviceId), cookie)
         assertEquals(HttpStatusCode.OK, removed.status, removed.bodyAsText())
         assertEquals(listOf("Celular Ana"), removed.body<List<CuentaEquipo>>().map { it.name })
@@ -379,6 +388,7 @@ class CuentaTest {
         // El dueño, nunca.
         assertEquals(HttpStatusCode.Forbidden, c.postJson("/cuenta/api/negocio/$biz/usuarios/quitar", CuentaQuitarUsuario(owner.id), cookie).status)
         // Ana: queda desactivada (con la operación de la app) y anotado en la actividad.
+        c.confirmar(cookie)
         val ok = c.postJson("/cuenta/api/negocio/$biz/usuarios/quitar", CuentaQuitarUsuario(ana), cookie)
         assertEquals(HttpStatusCode.OK, ok.status, ok.bodyAsText())
         assertFalse(Hr.canEnter(repo.db.appUserQueries.selectById(ana).executeAsOne()))
@@ -456,6 +466,8 @@ class CuentaTest {
         repo.applyLocal(Op.OpenCash(100_000, "x", "Caja"))
         repo.applyLocal(Op.RecordSale(listOf(CartLine.of(p, 2.0)), null, "Consumidor final", 0, PaymentMethods.CASH, 60_000, null, "x", 999, "Caja", System.currentTimeMillis()))
         val cookie = assertNotNull(c.entrar("exp@correo.com").cookie())
+        assertEquals(CuentaSesion.NEED_CONFIRM, c.getC("/cuenta/exportar/$biz", cookie).status)
+        c.confirmar(cookie)
         val r = c.getC("/cuenta/exportar/$biz", cookie)
         assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
         assertTrue(r.headers[HttpHeaders.ContentDisposition].orEmpty().contains("vitrina-bladi-tech-celular-"))

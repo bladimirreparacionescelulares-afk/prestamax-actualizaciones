@@ -72,12 +72,14 @@ fun SwitchBusinessDialog() {
         if (busy != null) return
         busy = step; error = null
         scope.launch {
-            runCatching { withContext(app.platform.io) { block() } }.onFailure { error = cloudError(it) }
+            runCatching { withContext(app.platform.io) { block() } }.onFailure { if (it !is SecondStepCancelled) error = cloudError(it) }
             busy = null
         }
     }
 
     suspend fun doSwitch(b: BusinessChoice, branchId: Long?) {
+        // Con la verificación en dos pasos, el código va antes de cerrar la sesión de este negocio (después entra con el pase).
+        SecondStepGate.run(b.name) { c, k -> CloudClient.verifyOwner(graph.cloudUrl, com.vitrinapos.net.AccountRequest(email, password, code = c, backup = k)) }
         busy = "Cambiando a ${b.name}…"
         val creds = graph.switchBusiness(password, b.id, branchId)
         withContext(kotlinx.coroutines.Dispatchers.Main) {

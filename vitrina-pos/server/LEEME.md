@@ -37,6 +37,7 @@ Usa el mismo núcleo (`:core`) que la app, así que las reglas del negocio (caja
 | `POST /v1/contrasena/olvide` y `/restablecer` | Recuperar la contraseña con un código de 6 números por correo |
 | `POST /v1/contrasena/cambiar` | Cambiar la contraseña |
 | `/admin/v1/...` | Panel administrativo (con `ADMIN_TOKEN`): negocios, plan, pago, prueba, suspender, módulos extra, equipos, contraseña temporal, respaldo, precios, actividad |
+| `POST /admin/v1/entrar`, `GET /admin/v1/seguridad` | Entrar al panel (clave + código de la app si `PANEL_TOTP` está puesta) → sesión de 15 minutos sin uso (máx. 12 h, se renueva en `X-Panel-Sesion`); con el código encendido, la clave sola solo sirve desde el mismo servidor. Tarjeta "Seguridad del panel" y registro de lo que se hizo |
 
 ## En el Droplet: instalar, actualizar y volver atrás
 
@@ -48,6 +49,8 @@ Usa el mismo núcleo (`:core`) que la app, así que las reglas del negocio (caja
 | `vitrina-revertir --copias` | Lista las copias de la base central hechas antes de cada actualización |
 | `vitrina-revertir --base ARCHIVO` | Devuelve la base central a esa copia (pide escribir SI; la base de ese momento queda guardada como `vitrina_antes_FECHA`) |
 | `vitrina-copias restaurar-central ARCHIVO` | Abre una copia de la noche de la base central (`.dump` del servidor o `.dump.enc` bajada de Spaces) en una base NUEVA `vitrina_restaurada_FECHA`, sin tocar la de uso. Pide escribir SI y al final muestra los pasos exactos para cambiarla. Para copias de otro servidor, poner su llave en `BACKUP_KEYS_ANTERIORES=` de `/etc/vitrina/vitrina.env` |
+| `vitrina-panel-2fa` | Enciende el código del panel: muestra un QR en la pantalla del servidor, se escanea con la app de códigos y se confirma con un código (guarda `PANEL_TOTP` y reinicia). `vitrina-panel-2fa apagar` lo apaga |
+| `vitrina-panel-ips 1.2.3.4,5.6.7.0/24` | El panel solo abre desde esas direcciones (`PANEL_IPS`); `vitrina-panel-ips todos` = desde cualquier lugar. Los comandos del servidor siempre pueden |
 
 Qué hace cada actualización:
 

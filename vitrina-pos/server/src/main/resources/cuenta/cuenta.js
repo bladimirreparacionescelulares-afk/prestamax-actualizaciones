@@ -51,12 +51,14 @@
   }
 
   /** Pedido a Mi cuenta. Si la sesión se cerró, vuelve a "Entra a tu cuenta". */
-  function api(method, path, body) {
+  function api(method, path, body, why) {
     var opt = { method: method, credentials: 'same-origin', cache: 'no-store', headers: { 'X-Mi-Cuenta': '1' } };
     if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
     return fetch((path.indexOf('/v1/') === 0 ? '' : '/cuenta/api') + path, opt).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (d) {
-        if (r.status === 401 && path !== '/entrar' && path.indexOf('/v1/') !== 0) { login(d.error || 'Tu sesión de Mi cuenta se cerró. Entra de nuevo.'); throw new Error(''); }
+        // Lo delicado: "Confirma que eres tú" y se repite el mismo pedido (si cancela, no pasa nada).
+        if (r.status === 428) return confirmMe(why).then(function (ok) { if (!ok) throw new Error(''); return api(method, path, body, why); });
+        if (r.status === 401 && path.indexOf('/entrar') !== 0 && path.indexOf('/v1/') !== 0) { login(d.error || 'Tu sesión de Mi cuenta se cerró. Entra de nuevo.'); throw new Error(''); }
         if (!r.ok) throw new Error(d.error || (r.status === 413 ? 'El archivo pesa demasiado' : 'No se pudo. Revisa tu internet e inténtalo de nuevo.'));
         return d;
       });
@@ -75,7 +77,7 @@
 
   var fe = $('f-entrar'), fo = $('f-olvide');
   function login(msg) {
-    me = null; $('app').hidden = true; $('entrar').hidden = false; fo.hidden = true; fe.hidden = false;
+    me = null; sec = null; $('app').hidden = true; $('entrar').hidden = false; fo.hidden = true; fe.hidden = false; $('f-codigo').hidden = true;
     var e = $('e-entrar'); e.hidden = !msg; e.textContent = msg || '';
     var q = new URLSearchParams(location.search).get('correo');
     if (q && !fe.elements.email.value) fe.elements.email.value = q;
@@ -87,9 +89,124 @@
     var email = fe.elements.email.value.trim(), pw = fe.elements.password.value;
     if (!email || !pw) { box.textContent = 'Escribe tu correo y tu contraseña'; box.hidden = false; return; }
     hold(fe.querySelector('button[type=submit]'), 'Entrando…', function () {
-      return api('POST', '/entrar', { email: email, password: pw }).then(function (d) { fe.elements.password.value = ''; start(d); }).catch(function (e) { fail(e, box); });
+      return api('POST', '/entrar', { email: email, password: pw }).then(function (d) { fe.elements.password.value = ''; if (d.step === 'codigo') codeStep(d); else start(d); }).catch(function (e) { fail(e, box); });
     });
   });
+  // ---------------- El código (verificación en dos pasos) ----------------
+
+  /** Seis casillas de un número: avanza solo, Borrar regresa, pegar llena todas. */
+  function otp(box, onFull) {
+    box.innerHTML = '';
+    var ins = [];
+    for (var i = 0; i < 6; i++) {
+      var el = document.createElement('input');
+      el.inputMode = 'numeric'; el.maxLength = 6; el.autocomplete = i ? 'off' : 'one-time-code'; el.setAttribute('aria-label', 'Número ' + (i + 1));
+      box.appendChild(el); ins.push(el);
+    }
+    function fill(from, digits) {
+      for (var j = 0; j < digits.length && from + j < 6; j++) ins[from + j].value = digits[j];
+      var next = Math.min(from + digits.length, 5); ins[next].focus();
+      if (value().length === 6 && onFull) onFull();
+    }
+    function value() { return ins.map(function (x) { return x.value; }).join(''); }
+    ins.forEach(function (el, i) {
+      el.addEventListener('input', function () {
+        var d = el.value.replace(/\D/g, ''); el.value = '';
+        if (d) fill(i, d.split('')); 
+      });
+      el.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Backspace' && !el.value && i > 0) { ins[i - 1].value = ''; ins[i - 1].focus(); ev.preventDefault(); }
+        else if (ev.key === 'ArrowLeft' && i > 0) ins[i - 1].focus();
+        else if (ev.key === 'ArrowRight' && i < 5) ins[i + 1].focus();
+      });
+      el.addEventListener('paste', function (ev) {
+        var t = ((ev.clipboardData || window.clipboardData).getData('text') || '').replace(/\D/g, '');
+        if (t) { ev.preventDefault(); fill(0, t.slice(0, 6).split('')); }
+      });
+      el.addEventListener('focus', function () { el.select(); });
+    });
+    return { value: value, clear: function () { ins.forEach(function (x) { x.value = ''; }); }, focus: function () { (ins.filter(function (x) { return !x.value; })[0] || ins[5]).focus(); } };
+  }
+
+  /** "Mandarlo otra vez (en 45 s)": la cuenta regresiva del botón. */
+  function countdown(btn, label) {
+    clearInterval(btn.t); var n = 45; btn.disabled = true;
+    function tick() { btn.textContent = label + ' (en ' + n + ' s)'; if (n-- <= 0) { clearInterval(btn.t); btn.disabled = false; btn.textContent = label; } }
+    tick(); btn.t = setInterval(tick, 1000);
+  }
+
+  var fc = $('f-codigo'), codeBox, backupMode = false;
+  function phoneScreen() { return window.matchMedia('(max-width:600px)').matches; }
+  function codeStep(d) {
+    fe.hidden = true; fo.hidden = true; fc.hidden = false; backupMode = false;
+    $('e-codigo').hidden = true; $('perdi').hidden = true; $('l-respaldo').hidden = true; fc.elements.backup.value = '';
+    $('otp-entrar').hidden = false; $('a-respaldo').textContent = 'Usar un código de respaldo';
+    $('t-confiar').textContent = phoneScreen() ? 'No pedirlo en este celular por 30 días' : 'No pedir el código en este navegador por 30 días';
+    var mail = d.method === 'correo';
+    $('t-codigo').innerHTML = mail ? 'Te mandamos 6 números a <b>' + esc(d.hint) + '</b>. Vencen en 10 minutos.' : 'Abre tu app de códigos y escribe los 6 números de <b>Vitrina POS</b>.';
+    $('a-reenviar').hidden = !mail; $('a-perdi').hidden = mail;
+    if (mail) countdown($('a-reenviar'), 'Mandarlo otra vez');
+    codeBox = otp($('otp-entrar'), function () { fc.requestSubmit ? fc.requestSubmit() : fc.dispatchEvent(new Event('submit')); });
+    codeBox.focus();
+  }
+  fc.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var box = $('e-codigo'); box.hidden = true;
+    var code = backupMode ? fc.elements.backup.value.trim() : codeBox.value();
+    if (backupMode ? code.replace(/[^0-9A-Za-z]/g, '').length !== 8 : !/^\d{6}$/.test(code)) { box.textContent = backupMode ? 'El código de respaldo tiene 8 letras y números' : 'El código tiene 6 números'; box.hidden = false; return; }
+    hold($('b-codigo'), 'Entrando…', function () {
+      return api('POST', '/entrar/codigo', { code: code, backup: backupMode, trust: fc.elements.trust.checked }).then(function (d) { fc.hidden = true; start(d); })
+        .catch(function (e) { fail(e, box); if (!backupMode) { codeBox.clear(); codeBox.focus(); } if (/10 minutos|otra vez/.test(e.message || '')) setTimeout(function () { login(e.message); }, 1800); });
+    });
+  });
+  $('a-respaldo').addEventListener('click', function () {
+    backupMode = !backupMode; $('e-codigo').hidden = true;
+    $('l-respaldo').hidden = !backupMode; $('otp-entrar').hidden = backupMode;
+    $('a-respaldo').textContent = backupMode ? 'Usar el código de 6 números' : 'Usar un código de respaldo';
+    if (backupMode) fc.elements.backup.focus(); else codeBox.focus();
+  });
+  $('a-perdi').addEventListener('click', function () { $('perdi').hidden = !$('perdi').hidden; });
+  $('a-reenviar').addEventListener('click', function () {
+    var b = $('a-reenviar');
+    api('POST', '/entrar/reenviar', {}).then(function (d) { toast(d.message); countdown(b, 'Mandarlo otra vez'); }).catch(function (e) { fail(e, $('e-codigo')); });
+  });
+  $('a-volver2').addEventListener('click', function () { login(); });
+
+  // ---------------- "Confirma que eres tú" (maqueta S4) ----------------
+  var sec = null; // lo último de Seguridad (para saber si pedir el código)
+  function confirmMe(why) {
+    return (sec ? Promise.resolve(sec) : api('GET', '/seguridad').then(function (r) { sec = r; return r; })).then(function (st) {
+      return new Promise(function (done) {
+        var f = $('f-conf'), box = $('e-conf'), resp = false, mail = st.active && st.method === 'correo';
+        f.reset(); box.hidden = true;
+        $('conf-x').innerHTML = (why ? why + ' ' : '') + 'Escribe tu contraseña' + (st.active ? ' y el código.' : '.');
+        $('conf-2p').hidden = !st.active; $('conf-l-resp').hidden = true; $('otp-conf').hidden = false; $('conf-resp').textContent = 'Usar un código de respaldo';
+        $('conf-t').textContent = mail ? 'Código del correo (' + st.hint + ')' : 'Código de tu app (porque tienes la verificación encendida)';
+        $('conf-reenviar').hidden = !mail; $('conf-reenviar').disabled = false; $('conf-reenviar').textContent = 'Mandarme el código';
+        var cb = otp($('otp-conf'));
+        $('conf').hidden = false; f.elements.password.focus();
+        function close(v) { $('conf').hidden = true; f.onsubmit = $('conf-no').onclick = $('conf-resp').onclick = $('conf-reenviar').onclick = null; document.removeEventListener('keydown', esc1); done(v); }
+        function esc1(ev) { if (ev.key === 'Escape') close(false); }
+        document.addEventListener('keydown', esc1);
+        $('conf-no').onclick = function () { close(false); };
+        $('conf-resp').onclick = function () { resp = !resp; $('conf-l-resp').hidden = !resp; $('otp-conf').hidden = resp; $('conf-resp').textContent = resp ? 'Usar el código de 6 números' : 'Usar un código de respaldo'; };
+        $('conf-reenviar').onclick = function () {
+          var b = $('conf-reenviar');
+          api('POST', '/seguridad/codigo-correo', {}).then(function () { toast('Te mandamos un código a ' + st.hint); countdown(b, 'Mandarlo otra vez'); }).catch(function (e) { fail(e, box); });
+        };
+        f.onsubmit = function (ev) {
+          ev.preventDefault(); box.hidden = true;
+          var pw = f.elements.password.value, code = resp ? f.elements.backup.value.trim() : cb.value();
+          if (!pw) { box.textContent = 'Escribe tu contraseña'; box.hidden = false; return; }
+          if (st.active && !code) { box.textContent = 'Escribe el código'; box.hidden = false; return; }
+          var btn = $('conf-si'); btn.disabled = true;
+          api('POST', '/confirmar', { password: pw, code: code, backup: resp }).then(function () { close(true); })
+            .catch(function (e) { fail(e, box); cb.clear(); }).finally(function () { btn.disabled = false; });
+        };
+      });
+    });
+  }
+
   var step2 = false;
   $('a-olvide').addEventListener('click', function () {
     fe.hidden = true; fo.hidden = false; step2 = false; $('paso2').hidden = true; $('l-correo2').hidden = false; $('e-olvide').hidden = true;
@@ -235,6 +352,132 @@
     return '<div class="hero ' + h[0] + '"><div class="ic">' + h[1] + '</div><div><h3>' + h[2] + '</h3><p>' + h[3] + '</p></div><a class="bt" href="' + h[4] + '">' + h[5] + '</a></div>';
   }
 
+
+  // ---------------- Seguridad: dónde entraste y la activación ----------------
+  function accessIcon(a) {
+    if (a.type === 'fallido' || a.type === 'bloqueo') return ['⚠️', 'r'];
+    if (a.type === 'no-fui-yo') return ['🛡️', 'g'];
+    if (/iPhone|iPad|Android/.test(a.browser)) return [a.type === 'app' ? '🤖' : '📱', a.type === 'app' ? 'm' : 'b'];
+    return ['💻', a.current ? 'g' : 'm'];
+  }
+  /** Las filas de "Dónde has entrado": los intentos fallidos seguidos del mismo lugar y día van en una sola fila. */
+  function accessRows(list) {
+    var rows = [];
+    list.forEach(function (a) {
+      var bad = a.type === 'fallido' || a.type === 'bloqueo', last = rows[rows.length - 1];
+      if (bad && last && last.bad && last.place === a.place && new Date(last.at).toDateString() === new Date(a.at).toDateString()) {
+        if (a.type === 'fallido') last.n++; else last.locked = true; return;
+      }
+      rows.push({ a: a, bad: bad, place: a.place, at: a.at, n: a.type === 'fallido' ? 1 : 0, locked: a.type === 'bloqueo' });
+    });
+    if (!rows.length) return '<div class="mut">Todavía no hay entradas anotadas.</div>';
+    return rows.map(function (r, i) {
+      var a = r.a, ic = accessIcon(a), where = a.place ? esc(a.place) + ' (aprox.)' : 'Lugar desconocido';
+      var title = r.bad ? 'Intentos fallidos: ' + Math.max(r.n, 1) : a.type === 'no-fui-yo' ? 'Tocaste "No fui yo"' : esc(a.browser);
+      var sub = (r.bad ? 'Desde ' : '') + where + ' · ' + (a.current ? 'ahora' : cuando(a.at)) + (r.locked ? ' · se bloqueó 15 min' : '');
+      var right = a.current ? '' : r.locked ? '<span class="chip r">Bloqueado</span>' : a.open ? '<button class="ob r sm" type="button" data-cerrar="' + a.id + '">Cerrar</button>' : '';
+      return '<div class="acc' + (i ? '' : ' first') + '"><div class="ic ' + ic[1] + '">' + ic[0] + '</div><div class="tx"><b>' + title + (a.current ? ' <span class="chip g">' + (phoneScreen() ? 'Este' : 'Este navegador') + '</span>' : '') + '</b><small>' + sub + '</small></div>' + right + '</div>';
+    }).join('');
+  }
+  function bindAccess() {
+    V.querySelectorAll('[data-cerrar]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        hold(b, 'Cerrando…', function () {
+          return api('POST', '/seguridad/cerrar', { id: Number(b.getAttribute('data-cerrar')) }).then(function (st) {
+            sec = st; $('accesos').innerHTML = accessRows(st.accesses); bindAccess(); toast('Listo: esa sesión se cerró');
+          }).catch(function (e) { fail(e); });
+        });
+      });
+    });
+  }
+
+  /** Los códigos de respaldo con Descargar, Imprimir y Copiar. */
+  function codesHtml(codes) {
+    return '<div class="codes">' + codes.map(function (c) { return '<span>' + esc(c) + '</span>'; }).join('') + '</div>' +
+      '<div class="mrow"><button class="ob sm" type="button" id="c-bajar">⬇️ Descargar</button><button class="ob sm" type="button" id="c-imp">🖨️ Imprimir</button><button class="ob sm" type="button" id="c-cop">📋 Copiar</button></div>';
+  }
+  function codesText(codes) {
+    return 'Vitrina POS · Códigos de respaldo de ' + (me ? me.email : '') + '\n' + 'Cada uno se usa una sola vez. Guárdalos en un lugar seguro (no en el mismo celular).\n\n' + codes.join('\n') + '\n';
+  }
+  function bindCodes(codes) {
+    $('c-bajar').onclick = function () {
+      var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([codesText(codes)], { type: 'text/plain' }));
+      a.download = 'vitrina-codigos-de-respaldo.txt'; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    };
+    $('c-imp').onclick = function () {
+      $('printcodes').innerHTML = '<h2>Vitrina POS · Códigos de respaldo</h2><p>' + esc(me ? me.email : '') + '</p><p>Cada uno se usa una sola vez.</p>' + '<div class="codes">' + codes.map(function (c) { return '<span>' + esc(c) + '</span>'; }).join('') + '</div>';
+      document.body.classList.add('imprimiendo'); window.print(); setTimeout(function () { document.body.classList.remove('imprimiendo'); }, 500);
+    };
+    $('c-cop').onclick = function () {
+      (navigator.clipboard ? navigator.clipboard.writeText(codesText(codes)) : Promise.reject()).then(function () { toast('Códigos copiados'); }, function () { toast('No se pudo copiar: usa Descargar'); });
+    };
+  }
+  function dpOpen(title, html) {
+    $('dp-t').textContent = title; $('dp-body').innerHTML = html; $('dp').hidden = false;
+    $('dp-x').onclick = function () { dpClose(); };
+  }
+  function dpClose() { $('dp').hidden = true; $('dp-body').innerHTML = ''; sec = null; if (section() === 'seguridad') show(); }
+  function codesOnly(codes) {
+    dpOpen('Tus códigos de respaldo nuevos', '<div class="dpc on solo"><div class="mut">Los de antes ya no sirven. Cada uno se usa una sola vez.</div>' + codesHtml(codes) +
+      '<label class="sw mt"><input type="checkbox" id="c-ok"> Los guardé en un lugar seguro (no en el mismo celular)</label><button class="bt g mt full" type="button" id="c-fin" disabled>Listo</button></div>');
+    bindCodes(codes);
+    $('c-ok').onchange = function () { $('c-fin').disabled = !$('c-ok').checked; };
+    $('c-fin').onclick = dpClose;
+  }
+
+  /** Activar (maqueta S2): 1 elegir, 2 escanear o el código del correo, 3 guardar los códigos de respaldo. */
+  function wizard() {
+    var method = 'app', box;
+    function col(n, title, sub, body, on) {
+      return '<div class="dpc' + (on ? ' on' : '') + '" id="dpc' + n + '"><div class="dpn2"><span class="num">' + n + '</span><div><b>' + title + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div></div>' + body + '</div>';
+    }
+    dpOpen('Activar la verificación en dos pasos',
+      col(1, 'Elige cómo recibir el código', '',
+        '<button class="mopt on" type="button" data-met="app"><span class="rd"></span><span><b>App de códigos <span class="chip g">Recomendado</span></b><small>Google Authenticator o Microsoft Authenticator (gratis). Funciona sin internet y nadie te lo puede robar por correo.</small></span></button>' +
+        '<button class="mopt" type="button" data-met="correo"><span class="rd"></span><span><b>Código por correo</b><small>Te mandamos un código a ' + esc(me.email) + ' cada vez. Más fácil, pero depende de que tu correo esté bien protegido.</small></span></button>' +
+        '<div class="err" id="e-dp1" hidden></div><button class="bt g full mt" type="button" id="dp-seguir">Seguir</button>', true) +
+      col(2, 'Escanea con la app de códigos', 'Abre la app, toca el botón + y apunta la cámara', '<div id="dp2"></div>', false) +
+      col(3, 'Guarda tus códigos de respaldo', 'Sirven si pierdes el celular. Cada uno se usa una sola vez.', '<div id="dp3"></div>', false));
+    V.ownerDocument.querySelectorAll('[data-met]').forEach(function (b) {
+      b.onclick = function () { method = b.getAttribute('data-met'); document.querySelectorAll('[data-met]').forEach(function (x) { x.classList.toggle('on', x === b); }); };
+    });
+    $('dp-seguir').onclick = function () {
+      var bt = $('dp-seguir');
+      hold(bt, 'Un momento…', function () {
+        return api('POST', '/seguridad/empezar', { method: method }, 'Vas a <b>activar la verificación en dos pasos</b>.').then(function (d) { step2(d); }).catch(function (e) { fail(e, $('e-dp1')); });
+      });
+    };
+    function step2(d) {
+      $('dpc1').classList.remove('on'); $('dpc1').classList.add('done'); $('dpc2').classList.add('on');
+      var mail = d.method === 'correo';
+      $('dpc2').querySelector('.dpn2 b').textContent = mail ? 'Escribe el código del correo' : 'Escanea con la app de códigos';
+      $('dpc2').querySelector('.dpn2 small').textContent = mail ? 'Te mandamos 6 números a ' + d.hint + '. Vencen en 10 minutos.' : 'Abre la app, toca el botón + y apunta la cámara';
+      $('dp2').innerHTML = (mail ? '' : '<div class="qr"><img alt="Código QR para la app" src="data:image/svg+xml;base64,' + btoa(d.qr) + '"></div><div class="mut ctr">¿No puedes escanear? Escribe esta clave:</div><div class="key">' + esc(d.secret) + '</div>') +
+        '<div class="fl"><span>Escribe el código de 6 números que ' + (mail ? 'te llegó' : 'sale en la app') + '</span></div><div class="otp" id="otp-dp"></div>' +
+        (mail ? '<button class="lk3" type="button" id="dp-reenviar">Mandarlo otra vez</button>' : '') +
+        '<div class="err" id="e-dp2" hidden></div><button class="bt g full mt" type="button" id="dp-comprobar">Comprobar</button>';
+      box = otp($('otp-dp'), function () { $('dp-comprobar').click(); }); box.focus();
+      var rr = $('dp-reenviar');
+      if (rr) { countdown(rr, 'Mandarlo otra vez'); rr.onclick = function () { api('POST', '/seguridad/empezar', { method: 'correo' }).then(function () { toast('Te mandamos otro código'); countdown(rr, 'Mandarlo otra vez'); }).catch(function (e) { fail(e, $('e-dp2')); }); }; }
+      $('dp-comprobar').onclick = function () {
+        var e2 = $('e-dp2'); e2.hidden = true;
+        if (box.value().length !== 6) { e2.textContent = 'El código tiene 6 números'; e2.hidden = false; return; }
+        hold($('dp-comprobar'), 'Comprobando…', function () {
+          return api('POST', '/seguridad/comprobar', { code: box.value() }).then(function (r) { step3(r.codes); }).catch(function (e) { fail(e, e2); box.clear(); box.focus(); });
+        });
+      };
+    }
+    function step3(codes) {
+      $('dpc2').classList.remove('on'); $('dpc2').classList.add('done'); $('dpc3').classList.add('on');
+      $('dp-x').hidden = true; // ya está encendida: se termina guardando los códigos
+      $('dp3').innerHTML = codesHtml(codes) + '<label class="sw mt"><input type="checkbox" id="c-ok"> Los guardé en un lugar seguro (no en el mismo celular)</label>' +
+        '<button class="bt g full mt" type="button" id="c-fin" disabled>Encender la verificación</button>';
+      bindCodes(codes);
+      $('c-ok').onchange = function () { $('c-fin').disabled = !$('c-ok').checked; };
+      $('c-fin').onclick = function () { $('dp-x').hidden = false; dpClose(); toast('Listo: la verificación en dos pasos está encendida'); };
+    }
+  }
+
   /** La tarjeta de un equipo (Equipos). */
   function deviceCard(d) {
     var phone = /android|iphone|ios/i.test(d.platform);
@@ -258,7 +501,7 @@
           '<p>Para volver a usarlo, se entra otra vez con el correo y la contraseña.</p>', 'Quitar', true).then(function (yes) {
           if (!yes) return;
           hold(b, 'Quitando…', function () {
-            return api('POST', nb() + '/equipos/quitar', { id: d.id }).then(function () { toast(d.name + ' ya no entra'); sum = null; after(); }).catch(function (e) { fail(e); });
+            return api('POST', nb() + '/equipos/quitar', { id: d.id }, 'Vas a <b>quitar ' + esc(d.name) + '</b>.').then(function () { toast(d.name + ' ya no entra'); sum = null; after(); }).catch(function (e) { fail(e); });
           });
         });
       });
@@ -380,11 +623,11 @@
           var qt = $('quitar-tarjeta');
           if (qt) qt.onclick = function () {
             ask('¿Quitar la tarjeta guardada?', 'Tu plan ya no se renueva solo. Puedes guardar otra al pagar.', 'Quitar', true).then(function (y) {
-              if (y) hold(qt, 'Quitando…', function () { return api('POST', nb() + '/tarjeta/quitar', {}).then(function (nv) { v = nv; draw(); toast('Tarjeta quitada'); }).catch(function (e) { fail(e); }); });
+              if (y) hold(qt, 'Quitando…', function () { return api('POST', nb() + '/tarjeta/quitar', {}, 'Vas a <b>quitar la tarjeta guardada</b>.').then(function (nv) { v = nv; draw(); toast('Tarjeta quitada'); }).catch(function (e) { fail(e); }); });
             });
           };
           var ct = $('cambiar-tarjeta');
-          if (ct) ct.onclick = function () { hold(ct, 'Abriendo…', function () { return api('POST', nb() + '/tarjeta', {}).then(function (d) { location.href = d.url; }).catch(function (e) { fail(e); }); }); };
+          if (ct) ct.onclick = function () { hold(ct, 'Abriendo…', function () { return api('POST', nb() + '/tarjeta', {}, 'Vas a <b>cambiar la tarjeta guardada</b>.').then(function (d) { location.href = d.url; }).catch(function (e) { fail(e); }); }); };
         }
         draw();
       });
@@ -616,7 +859,7 @@
             var u = list.filter(function (x) { return String(x.id) === b.getAttribute('data-u'); })[0]; if (!u) return;
             ask('¿Quitarle el acceso a ' + u.name + '?', 'Ya no entra en ningún equipo (ni con su PIN ni con su correo) y sus celulares personales dejan de entrar. Sus ventas y su historial se quedan.', 'Quitar el acceso', true).then(function (y) {
               if (y) hold(b, 'Quitando…', function () {
-                return api('POST', nb() + '/usuarios/quitar', { id: u.id }).then(function () { toast(u.name + ' ya no tiene acceso'); sum = null; show(); }).catch(function (e) { fail(e); });
+                return api('POST', nb() + '/usuarios/quitar', { id: u.id }, 'Vas a <b>quitarle el acceso a ' + esc(u.name) + '</b>.').then(function () { toast(u.name + ' ya no tiene acceso'); sum = null; show(); }).catch(function (e) { fail(e); });
               });
             });
           });
@@ -660,7 +903,13 @@
           '<div class="card exp"><div class="ic g">📊</div><div style="flex:1;min-width:0"><b style="font-size:15.5px">Todo en un Excel</b><div class="mut">Un archivo con las tres hojas de ' + esc(biz.name) + '. Si tienes muchas ventas, puede tardar un poco en bajar.</div></div>' +
           '<a class="bt g" id="exp" href="/cuenta/exportar/' + biz.id + '" download>⬇️ Descargar el Excel</a></div>' +
           '<p class="mut">🔐 Tus datos son tuyos: si algún día cancelas, los puedes exportar durante 30 días.</p>';
-        $('exp').addEventListener('click', function () { toast('Preparando tu Excel… se descarga en un momento'); });
+        $('exp').addEventListener('click', function (ev) {
+          // Lo delicado: "Confirma que eres tú" antes de bajar todos los datos (después, 10 minutos sin pedirlo).
+          ev.preventDefault(); var href = $('exp').getAttribute('href');
+          api('GET', '/confirmado').then(function (c) {
+            return c.on ? true : confirmMe('Vas a <b>descargar todos los datos de ' + esc(biz.name) + '</b> (productos, clientes y ventas).');
+          }).then(function (ok) { if (ok) { toast('Preparando tu Excel… se descarga en un momento'); location.href = href; } }).catch(function (e) { fail(e); });
+        });
       });
     },
 
@@ -713,33 +962,61 @@
 
     // Seguridad (maqueta K): cambiar la contraseña, cómo cuidamos la cuenta y cerrar en todos los navegadores.
     seguridad: function () {
-      V.innerHTML = '<div class="cards two">' +
-        '<div class="card"><p class="h3">🔑 Cambiar la contraseña</p><div class="mut">La misma con la que entras en la app en un equipo nuevo. Los equipos que ya entran siguen igual.</div>' +
-        '<form id="f-clave" novalidate><label class="fl"><span>Contraseña actual</span><input name="current" type="password" autocomplete="current-password" maxlength="128"></label>' +
-        '<label class="fl"><span>Contraseña nueva (8 o más, letras y números)</span><input name="password" type="password" autocomplete="new-password" maxlength="128"></label>' +
-        '<label class="fl"><span>Repite la nueva</span><input name="password2" type="password" autocomplete="new-password" maxlength="128"></label>' +
-        '<div class="err" id="e-clave" hidden></div><button class="bt g mt" type="submit">Cambiar la contraseña</button></form></div>' +
-        '<div class="col"><div class="card"><p class="h3">🛡️ Cómo cuidamos tu cuenta</p><div class="kv first"><span>Mi cuenta se cierra sola</span><b>a los 30 min sin usar</b></div>' +
-        '<div class="kv"><span>Si cambias la contraseña</span><b>se cierra en los demás navegadores</b></div>' +
-        '<div class="kv"><span>Tus equipos con la app</span><b id="seg-eq">…</b></div></div>' +
-        '<div class="card"><p class="h3">🚪 ¿Entraste en una computadora que no es tuya?</p><div class="mut">Cierra Mi cuenta en todos los navegadores (también aquí). Tus equipos con la app siguen igual: para eso, usa <a href="#equipos">Equipos</a>.</div>' +
-        '<button class="ob mt" type="button" id="todos">Cerrar en todos los navegadores</button></div></div></div>';
-      summary().then(function (r) {
-        var el = $('seg-eq'); if (el) el.innerHTML = (r.devices.length ? plural(r.devices.length, 'entra', 'entran') : 'ninguno entra todavía') + ' · <a class="lk2" href="#equipos">ver</a>';
-      }).catch(function () { var el = $('seg-eq'); if (el) el.innerHTML = '<a class="lk2" href="#equipos">ver</a>'; });
-      var form = $('f-clave');
-      form.addEventListener('submit', function (ev) {
-        ev.preventDefault(); var box = $('e-clave'); box.hidden = true;
-        var c = form.elements.current.value, p = form.elements.password.value;
-        if (!c) { box.textContent = 'Escribe tu contraseña actual'; box.hidden = false; return; }
-        if (p !== form.elements.password2.value) { box.textContent = 'Las dos contraseñas nuevas no son iguales'; box.hidden = false; return; }
-        hold(form.querySelector('button'), 'Cambiando…', function () {
-          return api('POST', '/contrasena', { current: c, password: p }).then(function (d) { form.reset(); toast(d.message || 'Contraseña cambiada'); }).catch(function (e) { fail(e, box); });
+      return api('GET', '/seguridad').then(function (st) {
+        sec = st;
+        var app = st.method !== 'correo';
+        var top = st.active
+          ? '<div class="card dpb on"><div class="ic g">✅</div><div class="dpt"><p class="h3">Verificación en dos pasos <span class="chip g">Encendida</span></p>' +
+            '<div class="mut">' + (app ? 'Con la app de códigos' : 'Con un código por correo') + (st.since ? ' desde el ' + fecha(st.since) : '') +
+            ' · Códigos de respaldo: <b>' + (st.backupLeft ? 'te quedan ' + st.backupLeft + ' de 10' : 'no te queda ninguno') + '</b></div></div>' +
+            '<div class="mrow"><button class="ob sm" type="button" id="dp-nuevos">Ver códigos de respaldo nuevos</button><button class="ob r sm" type="button" id="dp-apagar">Apagarla</button></div></div>' +
+            '<p class="mut dpn">Para apagarla o sacar códigos nuevos se pide tu contraseña y un código. Si la apagas, te llega un correo.</p>'
+          : '<div class="card dpb off"><div class="ic y">🔐</div><div class="dpt"><p class="h3">Verificación en dos pasos <span class="chip r">Apagada</span></p>' +
+            '<div class="mut">Además de tu contraseña, se pide un código que solo tú tienes. Aunque alguien sepa tu contraseña, no puede entrar ni en Mi cuenta ni en un equipo nuevo con la app.</div></div>' +
+            '<button class="bt g" type="button" id="dp-activar">Activarla</button></div>';
+        V.innerHTML = top + '<div class="cards two">' +
+          '<div class="col"><div class="card"><p class="h3">🔑 Cambiar la contraseña</p><div class="mut">La misma con la que entras en la app en un equipo nuevo.</div>' +
+          '<form id="f-clave" novalidate><label class="fl"><span>Contraseña actual</span><input name="current" type="password" autocomplete="current-password" maxlength="128"></label>' +
+          '<label class="fl"><span>Contraseña nueva (10 o más, letras y números)</span><input name="password" type="password" autocomplete="new-password" maxlength="128"></label>' +
+          '<label class="fl"><span>Repite la nueva</span><input name="password2" type="password" autocomplete="new-password" maxlength="128"></label>' +
+          '<div class="err" id="e-clave" hidden></div><button class="bt g mt" type="submit">Cambiar la contraseña</button></form></div>' +
+          '<div class="card"><p class="h3">✉️ Te avisamos por correo cuando…</p><div class="avl">' +
+          '<div>🖥️ Alguien entra a Mi cuenta desde un navegador nuevo</div><div>📱 Alguien entra con tu correo en un equipo nuevo con la app</div>' +
+          '<div>🔑 Se cambia tu contraseña</div><div>🔐 Se enciende o se apaga la verificación en dos pasos</div><div>⬇️ Se exportan los datos de un negocio</div></div>' +
+          '<div class="mut mt">Cada aviso trae el botón <b>"No fui yo"</b>: cierra todo y te lleva a cambiar la contraseña. Estos avisos no se pueden apagar.</div></div></div>' +
+          '<div class="col"><div class="card"><p class="h3">🕑 Dónde has entrado <span class="mut">(últimos 30 días)</span></p><div id="accesos">' + accessRows(st.accesses) + '</div>' +
+          '<button class="ob mt" type="button" id="todos">Cerrar en todos los navegadores</button></div>' +
+          '<div class="card"><p class="h3">🛡️ Cómo cuidamos tu cuenta</p><div class="kv first"><span>Mi cuenta se cierra sola</span><b>a los 30 min sin usar</b></div>' +
+          '<div class="kv"><span>Intentos fallidos seguidos</span><b>a los 5, se bloquea 15 min</b></div>' +
+          '<div class="kv"><span>Tus equipos con la app</span><b>' + (st.devices ? plural(st.devices, 'entra', 'entran') : 'ninguno entra todavía') + ' · <a class="lk2" href="#equipos">ver</a></b></div></div></div></div>';
+        bindAccess();
+        var form = $('f-clave');
+        form.addEventListener('submit', function (ev) {
+          ev.preventDefault(); var box = $('e-clave'); box.hidden = true;
+          var c = form.elements.current.value, p = form.elements.password.value;
+          if (!c) { box.textContent = 'Escribe tu contraseña actual'; box.hidden = false; return; }
+          if (p !== form.elements.password2.value) { box.textContent = 'Las dos contraseñas nuevas no son iguales'; box.hidden = false; return; }
+          hold(form.querySelector('button'), 'Cambiando…', function () {
+            return api('POST', '/contrasena', { current: c, password: p }).then(function (d) { form.reset(); toast(d.message || 'Contraseña cambiada'); }).catch(function (e) { fail(e, box); });
+          });
         });
-      });
-      $('todos').addEventListener('click', function () {
-        ask('¿Cerrar Mi cuenta en todos los navegadores?', 'Para volver a entrar, usa tu correo y tu contraseña. Tus equipos siguen trabajando.', 'Cerrar en todos', false).then(function (y) {
-          if (y) hold($('todos'), 'Cerrando…', function () { return api('POST', '/salir-todos', {}).then(function (d) { login(); toast(d.message); }).catch(function (e) { fail(e); }); });
+        $('todos').addEventListener('click', function () {
+          ask('¿Cerrar Mi cuenta en todos los navegadores?', 'También aquí. Para volver a entrar, usa tu correo y tu contraseña (y el código, si tienes la verificación). Tus equipos siguen trabajando.', 'Cerrar en todos', false).then(function (y) {
+            if (y) hold($('todos'), 'Cerrando…', function () { return api('POST', '/salir-todos', {}).then(function (d) { login(); toast(d.message); }).catch(function (e) { fail(e); }); });
+          });
+        });
+        var ac = $('dp-activar'); if (ac) ac.addEventListener('click', function () { wizard(); });
+        var nu = $('dp-nuevos');
+        if (nu) nu.addEventListener('click', function () {
+          ask('¿Sacar códigos de respaldo nuevos?', 'Los que tenías dejan de servir.', 'Sacar nuevos', false).then(function (y) {
+            if (y) hold(nu, 'Un momento…', function () { return api('POST', '/seguridad/respaldo', {}, 'Vas a sacar <b>códigos de respaldo nuevos</b>.').then(function (d) { codesOnly(d.codes); }).catch(function (e) { fail(e); }); });
+          });
+        });
+        var ap = $('dp-apagar');
+        if (ap) ap.addEventListener('click', function () {
+          ask('¿Apagar la verificación en dos pasos?', 'Para entrar solo se pedirá tu contraseña. Te llega un correo avisando.', 'Apagarla', true).then(function (y) {
+            if (y) hold(ap, 'Apagando…', function () { return api('POST', '/seguridad/apagar', {}, 'Vas a <b>apagar la verificación en dos pasos</b>.').then(function () { sec = null; toast('Verificación apagada'); show(); }).catch(function (e) { fail(e); }); });
+          });
         });
       });
     },
@@ -790,6 +1067,11 @@
       var q = (new URLSearchParams(location.search).get('correo') || '').trim().toLowerCase();
       if (r.ok && q && q !== String(d.email).toLowerCase()) return api('POST', '/salir', {}).catch(function () {}).then(function () { login(); });
       if (r.ok) start(d); else login(r.status === 403 ? d.error : '');
+      // Después de "No fui yo": ya le llegó el código, va directo a poner la contraseña nueva.
+      if (!r.ok && new URLSearchParams(location.search).get('recuperar')) {
+        $('a-olvide').click(); step2 = true; $('paso2').hidden = false; $('l-correo2').hidden = true; $('b-olvide').textContent = 'Cambiar la contraseña';
+        $('t-olvide').textContent = 'Te mandamos un código de 6 números a tu correo. Vence en 30 minutos.'; fo.elements.code.focus();
+      }
     });
   }, function () { login('No hay conexión. Revisa tu internet e inténtalo de nuevo.'); });
 })();

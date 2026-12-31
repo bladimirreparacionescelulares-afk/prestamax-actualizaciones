@@ -265,3 +265,79 @@ a.app:hover{border-color:#bfe3d6}
  .meth{min-width:0;flex-basis:100%}
  .pc .mrow .meth[data-m]{flex-basis:0}
 }
+
+/* ---------- Seguridad fase 1 (maquetas S1–S8): el código, la verificación, dónde entraste, confirmar ---------- */
+.ehd{display:flex;gap:12px;align-items:center;margin-bottom:16px}
+.elo{width:44px;height:44px;border-radius:12px;background:#0d3d33;color:#fff;font-weight:900;font-size:18px;display:grid;place-items:center;flex:none}
+.ehd b{display:block;font-size:17px}.ehd small{display:block;color:#6B7873;font-size:13px}
+.otp{display:flex;gap:8px;margin-top:14px}
+.otp input{width:48px;height:56px;border:1.5px solid #d9e2de;border-radius:12px;text-align:center;font-size:24px;font-weight:800;font-family:inherit;color:#13201C;background:#fff;padding:0;min-width:0}
+.otp input:focus{outline:none;border-color:#0E7C66;box-shadow:0 0 0 3px #0E7C6626}
+.otp.sm input{width:42px;height:48px;font-size:20px}
+.lks{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px}
+.lk3{background:none;border:0;color:#0E7C66;font-weight:700;font-size:13.5px;cursor:pointer;padding:2px 0;font-family:inherit}
+.lk3:disabled{color:#7fa79c;cursor:default}
+.ecard .sw{font-size:13.5px}
+.full{width:100%}
+.ctr{text-align:center}
+.dpb{display:flex;gap:14px;align-items:center;margin-bottom:14px}
+.dpb.off{background:#FFFBF0;border-color:#f1d58a}
+.dpb .ic{width:52px;height:52px;font-size:26px}
+.dpb .dpt{flex:1;min-width:0}.dpb .h3{margin:0 0 3px;font-size:16px}
+.dpn{margin:-6px 0 14px}
+.avl div{padding:4px 0;font-size:13.5px}
+.acc{display:flex;gap:12px;align-items:center;border-top:1px solid #E3E9E6;padding:10px 0}
+.acc.first{border-top:0}
+.acc .ic{width:38px;height:38px;font-size:18px}
+.acc .tx{flex:1;min-width:0}.acc .tx b{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:14px}
+.acc .tx small{display:block;color:#6B7873;font-size:12.5px;margin-top:1px}
+.codes{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;background:#F3F6F5;border-radius:12px;padding:12px 16px;margin:10px 0;font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:15px;font-weight:700;letter-spacing:.5px}
+.mbox.wide{max-width:1080px;max-height:calc(100vh - 32px);overflow-y:auto}
+.dph{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}.dph h3{margin:0}
+.x{background:none;border:0;font-size:18px;color:#6B7873;cursor:pointer;padding:4px 8px;border-radius:8px}.x:hover{background:#eef2f0}
+.dps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}
+.dpc{border:1px solid #E3E9E6;border-radius:14px;padding:14px;opacity:.45;pointer-events:none;min-width:0}
+.dpc.on{opacity:1;pointer-events:auto;border-color:#bfe3d6;box-shadow:0 4px 14px #0b5e4e12}
+.dpc.done{opacity:.75}
+.dpc.solo{opacity:1;pointer-events:auto;grid-column:1/-1;max-width:460px;margin:0 auto;width:100%}
+.dpn2{display:flex;gap:10px;align-items:flex-start;margin-bottom:10px}
+.dpn2 .num{width:26px;height:26px;border-radius:50%;background:#0E7C66;color:#fff;font-weight:800;font-size:13px;display:grid;place-items:center;flex:none}
+.dpc.done .dpn2 .num{background:#bfe3d6;color:#0b5e4e}
+.dpn2 b{display:block;font-size:14.5px}.dpn2 small{display:block;color:#6B7873;font-size:12.5px;margin-top:2px}
+.mopt{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;border:1.5px solid #d9e2de;background:#fff;border-radius:12px;padding:12px;margin-top:8px;cursor:pointer;font-family:inherit;color:#13201C}
+.mopt.on{border-color:#0E7C66;background:#f4fbf8}
+.mopt .rd{width:18px;height:18px;border-radius:50%;border:2px solid #b5c2bd;flex:none;margin-top:2px}
+.mopt.on .rd{border:5px solid #0E7C66}
+.mopt b{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:14.5px}.mopt small{display:block;color:#6B7873;font-size:12.5px;margin-top:3px;line-height:1.4}
+.qr{display:flex;justify-content:center;margin:4px 0 8px}.qr img{width:170px;height:170px;border:1px solid #E3E9E6;border-radius:12px;padding:8px;background:#fff}
+.key{text-align:center;font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-weight:800;font-size:15px;letter-spacing:1px;margin:2px 0 6px;word-break:break-all}
+.nfy{margin:8px 0;padding-left:20px;font-size:14px;line-height:1.55;color:#33423d}
+.nfyc .bt{width:100%;margin-top:14px}
+.printcodes{display:none}
+@media print{
+ body.imprimiendo>*{display:none!important}
+ body.imprimiendo .printcodes{display:block!important;padding:24px;font-family:Arial,sans-serif}
+ body.imprimiendo .printcodes .codes{background:none;border:1px solid #999;max-width:420px}
+}
+@media (max-width:860px){
+ .dps{grid-template-columns:1fr}
+ .dpc:not(.on){display:none}
+ .dpb{flex-wrap:wrap}.dpb .bt,.dpb .mrow{width:100%}.dpb .bt{justify-content:center}
+}
+@media (max-width:420px){.otp{gap:6px}.otp input{width:100%;height:50px;font-size:21px}}
+/* Entrar en modo oscuro (maqueta S3): solo la pantalla de entrar, el código y "No fui yo". */
+@media (prefers-color-scheme:dark){
+ .entrar{background:#121a18}
+ .entrar .ecard{background:#1b2422;border-color:#2b3633;color:#e8efec;box-shadow:none}
+ .entrar .mut,.entrar .ehd small{color:#9fb0aa}
+ .entrar .fl span{color:#b8c7c1}
+ .entrar .fl input,.entrar .otp input{background:#121a18;border-color:#33403c;color:#e8efec}
+ .entrar .elo{background:#0E7C66}
+ .entrar .lk{color:#b8c7c1}.entrar .lk3{color:#3fbf9c}
+ .entrar .al{background:#2a2412;border-color:#5a4a1c;color:#f0e3bf}
+ .entrar .pie{color:#8a9a94}
+ .entrar .nfy{color:#cfdad6}
+}
+#conf.modal{z-index:35}
+.dpc .mrow{flex-wrap:nowrap}.dpc .mrow .ob{flex:1;padding:7px 6px}
+.dpb .h3{flex-wrap:wrap}

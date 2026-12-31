@@ -110,7 +110,11 @@ class MiniHttpServer(
 }
 
 /** [errorCode]: el código del error que mandó la nube ([ErrorCodes]), si mandó uno. */
-class HttpStatusException(val code: Int, message: String, val errorCode: String? = null) : IOException(message)
+/** [method] y [email]: con el segundo paso ([ErrorCodes.TWO_STEP]), cómo llega el código y el correo tapado. */
+class HttpStatusException(val code: Int, message: String, val errorCode: String? = null, val method: String? = null, val email: String? = null) : IOException(message) {
+    /** La nube pide el código de la verificación en dos pasos (falta, no es correcto o hay que esperar). */
+    val secondStep: Boolean get() = errorCode == ErrorCodes.TWO_STEP || errorCode == ErrorCodes.TWO_STEP_WRONG || errorCode == ErrorCodes.TWO_STEP_LOCKED
+}
 
 object MiniHttpClient {
     fun post(host: String, port: Int, path: String, body: ByteArray, headers: Map<String, String> = emptyMap(), timeoutMs: Int = 15_000): ByteArray {

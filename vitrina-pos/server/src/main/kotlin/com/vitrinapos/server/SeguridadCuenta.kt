@@ -102,9 +102,9 @@ class SeguridadCuenta(private val control: ControlStore, private val masterKey: 
 
     // ---------- Códigos por correo ----------
 
-    /** Un código nuevo para mandar por correo, o null si se pidió otro hace menos de [waitMs] (45 s). */
+    /** Un código nuevo para mandar por correo, o null si hay otro sin usar pedido hace menos de [waitMs] (45 s). */
     fun newEmailCode(acc: Long, now: Long = System.currentTimeMillis(), waitMs: Long = 45_000): String? = control.tx { c ->
-        val last = c.q("SELECT creado FROM cuenta_codigo_correo WHERE cuenta_id = ? ORDER BY id DESC LIMIT 1", acc) { it.getTimestamp(1).time }.firstOrNull()
+        val last = c.q("SELECT creado FROM cuenta_codigo_correo WHERE cuenta_id = ? AND NOT usado AND intentos < 5 ORDER BY id DESC LIMIT 1", acc) { it.getTimestamp(1).time }.firstOrNull()
         if (last != null && now - last < waitMs) return@tx null
         val code = Secure.digits(6)
         c.u("UPDATE cuenta_codigo_correo SET usado = TRUE WHERE cuenta_id = ? AND NOT usado", acc)

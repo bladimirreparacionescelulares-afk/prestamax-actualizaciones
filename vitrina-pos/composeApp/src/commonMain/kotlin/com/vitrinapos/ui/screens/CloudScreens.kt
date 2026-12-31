@@ -122,7 +122,7 @@ private val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
 
 /** Problema de la contraseña nueva (las mismas reglas que pide la nube). */
 fun passwordProblem(p: String): String? = when {
-    p.length < 8 -> "La contraseña lleva al menos 8 caracteres"
+    p.length < 10 -> "La contraseña lleva al menos 10 caracteres"
     !p.any(Char::isLetter) || !p.any(Char::isDigit) -> "Usa letras y números"
     else -> null
 }
@@ -276,7 +276,8 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
         busy = true; error = null; limitHit = false
         scope.launch {
             runCatching { withContext(app.platform.io) { block() } }
-                .onFailure { error = cloudError(it); limitHit = (it as? HttpStatusException)?.errorCode == com.vitrinapos.net.ErrorCodes.DEVICE_LIMIT }
+                // "‹ Volver" en "Escribe el código": queda en la pantalla de entrar, sin error.
+                .onFailure { if (it !is SecondStepCancelled) { error = cloudError(it); limitHit = (it as? HttpStatusException)?.errorCode == com.vitrinapos.net.ErrorCodes.DEVICE_LIMIT } }
             busy = false; step = null
         }
     }
@@ -298,7 +299,8 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
         }
         step = "Recibiendo los datos de la nube…"
         if (deviceName.isNotBlank()) graph.setDeviceName(deviceName)
-        val creds = graph.cloudLogin(email, password, businessId, branchId = branch)
+        // Con la verificación en dos pasos, aquí se pide el código (maqueta S6).
+        val creds = SecondStepGate.run(choices.firstOrNull { it.id == businessId }?.name) { c, b -> graph.cloudLogin(email, password, businessId, branchId = branch, code = c, backup = b) }
         if (creds.mustChangePassword) mustChange = password else done("Listo: entraste a ${creds.businessName}")
     }
 
@@ -329,7 +331,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                     if (list.size == 1 && list.first().id == 0L) { enter(null); return@run }
                     when {
                         list.isEmpty() -> throw IllegalStateException("Esta cuenta todavía no tiene negocios")
-                        list.size == 1 -> enter(list.first().id)
+                        list.size == 1 -> { choices = list; enter(list.first().id) }
                         else -> { choices = list; withContext(kotlinx.coroutines.Dispatchers.Main) { go(CloudMode.CHOOSE) } }
                     }
                 }
@@ -339,7 +341,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                 if (emailError != null || code.length != 6 || password.isBlank()) return
                 run {
                     step = "Activando tu acceso…"
-                    graph.acceptInvite(email, code, password)
+                    SecondStepGate.run { c, b -> graph.acceptInvite(email, code, password, stepCode = c, stepBackup = b) }
                     done("Listo: ya tienes acceso con tu correo")
                 }
             }
@@ -353,7 +355,8 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                         CloudMode.MIGRATE -> { graph.migrateToCloud(signupRequest()) { step = it }; done("Tus datos ya están en la nube") }
                         CloudMode.NEW_BUSINESS -> {
                             step = "Creando el negocio…"
-                            graph.cloudNewBusiness(NewBusinessRequest(email.trim(), password, business.trim(), type?.name ?: "", name.trim(), pin, plan = planId.orEmpty(), period = if (annual) "anual" else "mensual"))
+                            val r = NewBusinessRequest(email.trim(), password, business.trim(), type?.name ?: "", name.trim(), pin, plan = planId.orEmpty(), period = if (annual) "anual" else "mensual")
+                            SecondStepGate.run(business.trim()) { c, b -> graph.cloudNewBusiness(r.copy(code = c, backup = b)) }
                             done("Negocio creado: este equipo trabaja en ${business.trim()}")
                         }
                         else -> { step = "Creando la cuenta…"; graph.cloudSignup(signupRequest()); done("Cuenta creada: este equipo trabaja con la nube") }
@@ -487,7 +490,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                         TextInput(name, { name = it.take(40) }, if (mode == CloudMode.NEW_BUSINESS) "Tu nombre como administrador *" else "Tu nombre *", error = nameError)
                         if (mode != CloudMode.NEW_BUSINESS) {
                             TextInput(email, { email = it.trim().take(80) }, "Correo *", keyboard = KeyboardType.Email, error = emailError)
-                            PasswordInput(password, { password = it }, "Contraseña (8 o más, letras y números) *", passError)
+                            PasswordInput(password, { password = it }, "Contraseña (10 o más, letras y números) *", passError)
                         }
                         Text(buildAnnotatedString {
                             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(if (mode == CloudMode.MIGRATE) "PIN del administrador" else "PIN para entrar a la app") }
@@ -654,8 +657,8 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                 onRemove = {
                     removeOpen = true; removeList = null; removeError = null
                     scope.launch {
-                        runCatching { withContext(app.platform.io) { CloudClient.loginDevices(graph.cloudUrl, com.vitrinapos.net.LoginDevicesRequest(email.trim(), password, limitBiz)) } }
-                            .onSuccess { removeList = it }.onFailure { removeError = cloudError(it) }
+                        runCatching { withContext(app.platform.io) { SecondStepGate.run { c, b -> CloudClient.loginDevices(graph.cloudUrl, com.vitrinapos.net.LoginDevicesRequest(email.trim(), password, limitBiz, code = c, backup = b)) } } }
+                            .onSuccess { removeList = it }.onFailure { if (it is SecondStepCancelled) removeOpen = false else removeError = cloudError(it) }
                     }
                 })
             else error?.let {
@@ -720,14 +723,14 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
     if (removeOpen) RemoveDeviceDialog(removeList, removeBusy, removeError, onDismiss = { removeOpen = false }, onRemove = { d ->
         removeBusy = d.id; removeError = null
         scope.launch {
-            runCatching { withContext(app.platform.io) { CloudClient.removeLoginDevice(graph.cloudUrl, com.vitrinapos.net.RemoveLoginDeviceRequest(email.trim(), password, limitBiz, d.id, deviceName.ifBlank { graph.deviceName })) } }
+            runCatching { withContext(app.platform.io) { SecondStepGate.run { c, b -> CloudClient.removeLoginDevice(graph.cloudUrl, com.vitrinapos.net.RemoveLoginDeviceRequest(email.trim(), password, limitBiz, d.id, deviceName.ifBlank { graph.deviceName }, code = c, backup = b)) } } }
                 .onSuccess {
                     removeOpen = false; app.toast("Listo: ${d.name} ya no entra")
                     // Vuelve a entrar sola, en el mismo negocio (y la sucursal que ya eligió).
                     val again = limitBiz
                     run { enter(again, if (mode == CloudMode.BRANCH) chosenBranch else null) }
                 }
-                .onFailure { removeError = cloudError(it) }
+                .onFailure { if (it !is SecondStepCancelled) removeError = cloudError(it) }
             removeBusy = null
         }
     })
@@ -781,9 +784,13 @@ fun ChangePasswordDialog(email: String, current: String?, title: String = "Cambi
                 if (busy) return@EnterTextButton
                 busy = true
                 scope.launch {
-                    runCatching { withContext(app.platform.io) { CloudClient.changePassword(app.graph.cloudUrl, ChangePasswordRequest(email, old, new1)) } }
+                    runCatching {
+                        withContext(app.platform.io) {
+                            SecondStepGate.run(confirm = true) { c, b -> CloudClient.changePassword(app.graph.cloudUrl, ChangePasswordRequest(email, old, new1, app.graph.deviceName, code = c, backup = b)) }
+                        }
+                    }
                         .onSuccess { app.toast("Contraseña cambiada"); onDone() }
-                        .onFailure { error = cloudError(it) }
+                        .onFailure { if (it !is SecondStepCancelled) error = cloudError(it) }
                     busy = false
                 }
             }) { Text("Guardar") }

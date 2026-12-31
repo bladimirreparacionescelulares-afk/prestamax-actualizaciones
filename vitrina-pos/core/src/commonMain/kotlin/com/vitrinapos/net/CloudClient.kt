@@ -965,10 +965,12 @@ class CloudClient(
                 asked = true
                 watch?.asked = true
                 val code = c.responseCode
+                // El pase del segundo paso (si la nube lo manda, también junto a un error como el límite de equipos).
+                c.getHeaderField(SecondStep.HEADER)?.takeIf { it.isNotBlank() }?.let { StepTickets.received.set(it) }
                 if (code in 200..299) return c.inputStream.use { it.readBytes() }
                 val err = runCatching { c.errorStream?.use { String(it.readBytes()) } }.getOrNull().orEmpty()
                 val body = runCatching { json.decodeFromString(ErrorBody.serializer(), err) }.getOrNull()
-                throw HttpStatusException(code, body?.error ?: "La nube respondió $code", body?.code)
+                throw HttpStatusException(code, body?.error ?: "La nube respondió $code", body?.code, body?.method, body?.email)
             } catch (e: HttpStatusException) {
                 throw e
             } catch (e: IOException) {
@@ -1006,10 +1008,21 @@ class CloudClient(
             post(base, "/v1/cuentas", json.encodeToString(SignupRequest.serializer(), r), DeviceCredentials.serializer())
 
         fun login(base: String, r: LoginRequest): DeviceCredentials =
-            post(base, "/v1/sesion/equipo", json.encodeToString(LoginRequest.serializer(), r), DeviceCredentials.serializer())
+            StepTickets.with(r.email) { t -> post(base, "/v1/sesion/equipo", json.encodeToString(LoginRequest.serializer(), r.copy(ticket = r.ticket.ifEmpty { t })), DeviceCredentials.serializer()) }
 
         fun ownerLogin(base: String, r: OwnerLoginRequest): OwnerTokenResponse =
-            post(base, "/v1/sesion/dueno", json.encodeToString(OwnerLoginRequest.serializer(), r), OwnerTokenResponse.serializer())
+            StepTickets.with(r.email) { t -> post(base, "/v1/sesion/dueno", json.encodeToString(OwnerLoginRequest.serializer(), r.copy(ticket = r.ticket.ifEmpty { t })), OwnerTokenResponse.serializer()) }
+
+        /**
+         * Solo el segundo paso, sin hacer nada más (antes de "Cambiar de negocio", que primero cierra la sesión de este):
+         * sin la verificación encendida contesta enseguida; con ella, pide el código como al entrar. Un servidor anterior no
+         * lo tiene (404): no pide nada.
+         */
+        fun verifyOwner(base: String, r: AccountRequest) {
+            try {
+                StepTickets.with(r.email) { t -> post(base, "/v1/sesion/verificar", json.encodeToString(AccountRequest.serializer(), r.copy(ticket = r.ticket.ifEmpty { t })), Message.serializer()) }
+            } catch (e: HttpStatusException) { if (e.code != 404) throw e }
+        }
 
         /** Los negocios de la cuenta (para elegir con cuál trabajar en este equipo). */
         fun businesses(base: String, email: String, password: String): List<BusinessChoice> =
@@ -1021,19 +1034,19 @@ class CloudClient(
 
         /** "Quitar un equipo" al entrar: los equipos del negocio (solo si la cuenta es su dueña). */
         fun loginDevices(base: String, r: LoginDevicesRequest): List<LoginDevice> =
-            post(base, "/v1/sesion/equipos", json.encodeToString(LoginDevicesRequest.serializer(), r), ListSerializer(LoginDevice.serializer()))
+            StepTickets.with(r.email) { t -> post(base, "/v1/sesion/equipos", json.encodeToString(LoginDevicesRequest.serializer(), r.copy(ticket = r.ticket.ifEmpty { t })), ListSerializer(LoginDevice.serializer())) }
 
         /** Quita un equipo del negocio para que este pueda entrar. */
         fun removeLoginDevice(base: String, r: RemoveLoginDeviceRequest): Message =
-            post(base, "/v1/sesion/equipos/quitar", json.encodeToString(RemoveLoginDeviceRequest.serializer(), r), Message.serializer())
+            StepTickets.with(r.email) { t -> post(base, "/v1/sesion/equipos/quitar", json.encodeToString(RemoveLoginDeviceRequest.serializer(), r.copy(ticket = r.ticket.ifEmpty { t })), Message.serializer()) }
 
         /** El empleado activa su invitación; este equipo queda autorizado (solo para él). */
         fun acceptInvite(base: String, r: AcceptInviteRequest): DeviceCredentials =
-            post(base, "/v1/invitaciones/aceptar", json.encodeToString(AcceptInviteRequest.serializer(), r), DeviceCredentials.serializer())
+            StepTickets.with(r.email) { t -> post(base, "/v1/invitaciones/aceptar", json.encodeToString(AcceptInviteRequest.serializer(), r.copy(ticket = r.ticket.ifEmpty { t })), DeviceCredentials.serializer()) }
 
         /** Otro negocio con la misma cuenta; este equipo queda autorizado en él. */
         fun newBusiness(base: String, r: NewBusinessRequest): DeviceCredentials =
-            post(base, "/v1/negocios", json.encodeToString(NewBusinessRequest.serializer(), r), DeviceCredentials.serializer())
+            StepTickets.with(r.email) { t -> post(base, "/v1/negocios", json.encodeToString(NewBusinessRequest.serializer(), r.copy(ticket = r.ticket.ifEmpty { t })), DeviceCredentials.serializer()) }
 
         fun forgotPassword(base: String, email: String): Message =
             post(base, "/v1/contrasena/olvide", json.encodeToString(ForgotRequest.serializer(), ForgotRequest(email)), Message.serializer())
@@ -1042,7 +1055,7 @@ class CloudClient(
             post(base, "/v1/contrasena/restablecer", json.encodeToString(ResetRequest.serializer(), r), Message.serializer())
 
         fun changePassword(base: String, r: ChangePasswordRequest): Message =
-            post(base, "/v1/contrasena/cambiar", json.encodeToString(ChangePasswordRequest.serializer(), r), Message.serializer())
+            StepTickets.with(r.email) { t -> post(base, "/v1/contrasena/cambiar", json.encodeToString(ChangePasswordRequest.serializer(), r.copy(ticket = r.ticket.ifEmpty { t })), Message.serializer()) }
 
         /** Sube la base de un equipo a un negocio recién creado ("Pasar mis datos a la nube"). */
         fun uploadDatabase(base: String, ownerToken: String, file: File): Message =
@@ -1060,5 +1073,31 @@ class CloudClient(
 
         fun deviceToken(base: String, creds: DeviceCredentials): TokenResponse =
             post(base, "/v1/sesion/ficha", json.encodeToString(TokenRequest.serializer(), TokenRequest(creds.deviceId, creds.deviceSecret)), TokenResponse.serializer())
+    }
+}
+
+/**
+ * El pase del segundo paso que mandó la nube después de un código bueno (vale 10 minutos y solo para esa cuenta: la nube
+ * lo revisa). Se guarda solo en la memoria y por correo: al cerrar la app se olvida. Se manda en los pedidos que siguen
+ * del mismo ingreso (elegir sucursal, quitar un equipo, entrar otra vez) para no volver a pedir el código.
+ */
+object StepTickets {
+    private class Kept(val ticket: String, val until: Long)
+    private val kept = java.util.concurrent.ConcurrentHashMap<String, Kept>()
+    /** Lo que trajo la última respuesta en este hilo ([CloudClient.http] lo anota). */
+    internal val received = ThreadLocal<String?>()
+
+    private fun key(email: String) = email.trim().lowercase()
+
+    fun ticketFor(email: String, now: Long = System.currentTimeMillis()): String = kept[key(email)]?.takeIf { now < it.until }?.ticket.orEmpty()
+
+    fun keep(email: String, ticket: String, now: Long = System.currentTimeMillis()) { kept[key(email)] = Kept(ticket, now + 9 * 60_000L) }
+
+    fun clear() = kept.clear()
+
+    /** Hace el pedido de [email] con su pase (si hay) y guarda el que llegue en la respuesta, aunque sea un error. */
+    internal fun <T> with(email: String, block: (String) -> T): T {
+        received.remove()
+        try { return block(ticketFor(email)) } finally { received.get()?.let { keep(email, it) }; received.remove() }
     }
 }

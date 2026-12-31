@@ -432,9 +432,9 @@ class ServerTest {
         // Recuperar la contraseña con el código del correo.
         c.postJson("/v1/contrasena/olvide", ForgotRequest("dueno@mitienda.com"))
         val code = Regex("\\d{6}").find(mailer.sent.last().second)!!.value
-        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/contrasena/restablecer", ResetRequest("dueno@mitienda.com", "000000", "Nueva2026")).status)
-        assertEquals(HttpStatusCode.OK, c.postJson("/v1/contrasena/restablecer", ResetRequest("dueno@mitienda.com", code, "Nueva2026")).status)
-        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/contrasena/restablecer", ResetRequest("dueno@mitienda.com", code, "Otra2026x")).status) // ya se usó
+        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/contrasena/restablecer", ResetRequest("dueno@mitienda.com", "000000", "Nueva2026ya")).status)
+        assertEquals(HttpStatusCode.OK, c.postJson("/v1/contrasena/restablecer", ResetRequest("dueno@mitienda.com", code, "Nueva2026ya")).status)
+        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/contrasena/restablecer", ResetRequest("dueno@mitienda.com", code, "Otra2026xyz")).status) // ya se usó
         // La sesión de antes ya no vale: la contraseña cambió.
         assertEquals(HttpStatusCode.Unauthorized, c.get("/v1/equipos") { header("Authorization", "Bearer ${before.token}") }.status)
         // Pedir un código para un correo que no existe responde igual (no revela cuentas).

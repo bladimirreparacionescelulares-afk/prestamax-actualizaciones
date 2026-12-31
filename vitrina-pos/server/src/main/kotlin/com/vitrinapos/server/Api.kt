@@ -73,10 +73,15 @@ data class Config(
     val trialDays: Int = 14,
     /** Dirección pública de las reservas en línea (https://reservas.facturaprord.online). Vacía = api…/reservas. */
     val bookingUrl: String = "",
+    /** Clave (base32) de la app de códigos del panel (vitrina-panel-2fa). Vacía = el panel entra solo con su clave, como antes. */
+    val panelTotp: String = "",
+    /** Direcciones desde donde se puede usar el panel (PANEL_IPS, vitrina-panel-ips). Vacía = cualquier lugar. */
+    val panelIps: List<String> = emptyList(),
 )
 
 /** [code]: el código que va en la respuesta para que la app sepa qué error es sin leer el texto ([com.vitrinapos.net.ErrorCodes]). */
-open class ApiError(val status: HttpStatusCode, message: String, val code: String? = null) : RuntimeException(message)
+/** [method] y [email]: solo con el segundo paso ([ErrorCodes.TWO_STEP]); van en la respuesta para la pantalla "Escribe el código". */
+open class ApiError(val status: HttpStatusCode, message: String, val code: String? = null, val method: String? = null, val email: String? = null) : RuntimeException(message)
 
 // ================= Pedidos y respuestas =================
 
@@ -202,6 +207,8 @@ class VitrinaServer(
      */
     /** Verificación en dos pasos, navegadores conocidos, dónde entraste y registro del panel (V33). */
     val seguridad: SeguridadCuenta by lazy { SeguridadCuenta(control, config.masterKey) }
+    /** Seguridad del panel administrativo: clave + código, sesión de 15 minutos, direcciones y registro ([PanelSeguro]). */
+    val panelSeguro: PanelSeguro by lazy { PanelSeguro(this) }
     val avisos: AvisosSeguridad by lazy { AvisosSeguridad(this) }
 
     /** Ciudad aproximada de quien pide (si el proxy de adelante la manda), para "Dónde has entrado" y los avisos. */
@@ -530,8 +537,9 @@ class VitrinaServer(
     }
 
     /** Otro negocio con la misma cuenta; autoriza este equipo en él. */
-    suspend fun newBusiness(r: NewBusinessRequest): DeviceCredentials {
-        val acc = checkOwner(r.email, r.password)
+    suspend fun newBusiness(r: NewBusinessRequest, call: ApplicationCall? = null): DeviceCredentials {
+        val acc = checkOwner(r.email, r.password, call)
+        secondStep(acc, r.code, r.backup, r.ticket, call)
         if (r.businessName.isBlank()) throw ApiError(HttpStatusCode.BadRequest, "Escribe el nombre del negocio")
         if (r.ownerName.isBlank()) throw ApiError(HttpStatusCode.BadRequest, "Escribe tu nombre")
         if (!r.ownerPin.matches(Regex("\\d{4,6}"))) throw ApiError(HttpStatusCode.BadRequest, "El PIN lleva de 4 a 6 números")
@@ -541,7 +549,22 @@ class VitrinaServer(
         val id = control.createBusiness(acc.id, r.businessName, type?.name ?: "", plan, config.trialDays, periodOf(r.period))
         seedBusiness(id, r.businessName, type, r.ownerName, r.ownerPin, plan)
         log.info("Negocio nuevo {} para la cuenta {}", id, acc.id)
-        return registerDevice(id, r.deviceName, r.platform, acc.mustChange)
+        val creds = registerDevice(id, r.deviceName, r.platform, acc.mustChange)
+        if (call != null) newDeviceNotice(acc, creds.deviceId, r.deviceName, r.platform, call)
+        return creds
+    }
+
+    /**
+     * Un equipo nuevo entró con el correo del dueño: queda en "Dónde has entrado" de Mi cuenta y le llega el correo de aviso
+     * (maqueta S5, no se puede apagar) con "No fui yo", que quita ese equipo.
+     */
+    fun newDeviceNotice(acc: Account, deviceId: String, deviceName: String, platform: String, call: ApplicationCall) {
+        runCatching {
+            val name = deviceName.trim().take(40).ifBlank { "Equipo" }
+            val where = placeOf(call)
+            seguridad.logAccess(acc.id, "app", "App en ${platform.trim().ifBlank { "un equipo" }} · $name", where)
+            avisos.newDevice(acc.id, deviceId, name, where, call.siteOrigin())
+        }.onFailure { log.warn("No se pudo avisar el equipo nuevo de la cuenta {}", acc.id, it) }
     }
 
     /** Sucursales activas del negocio. */
@@ -562,17 +585,65 @@ class VitrinaServer(
         return DeviceCredentials(id, secret, businessId, control.business(businessId)!!.name, mustChange, memberUser)
     }
 
-    /** Correo y contraseña del dueño, con bloqueo por intentos. */
-    fun checkOwner(email: String, password: String): Account {
+    /**
+     * Correo y contraseña del dueño, con bloqueo por intentos. Con [call], una contraseña mala queda en "Dónde has entrado"
+     * de Mi cuenta como intento fallido (y el bloqueo, cuando llega); sin él, como antes.
+     */
+    fun checkOwner(email: String, password: String, call: ApplicationCall? = null): Account {
         val (acc, hash) = control.accountByEmail(email) ?: run {
             Secure.checkPassword(DUMMY_HASH, password) // mismo tiempo de respuesta aunque no exista
             throw ApiError(HttpStatusCode.Unauthorized, "Correo o contraseña incorrectos")
         }
         control.lockedUntil(acc.id)?.let { throw ApiError(HttpStatusCode.Locked, "Demasiados intentos. Vuelve a intentar en 15 minutos o recupera la contraseña.") }
-        if (!Secure.checkPassword(hash, password)) { control.loginFailed(acc.id); throw ApiError(HttpStatusCode.Unauthorized, "Correo o contraseña incorrectos") }
+        if (!Secure.checkPassword(hash, password)) {
+            control.loginFailed(acc.id)
+            if (call != null) runCatching {
+                val who = SeguridadCuenta.browserName(call.request.headers["User-Agent"])
+                val where = placeOf(call)
+                seguridad.logAccess(acc.id, "fallido", who, where)
+                if (control.lockedUntil(acc.id) != null) seguridad.logAccess(acc.id, "bloqueo", who, where)
+            }.onFailure { log.warn("No se pudo anotar el intento fallido de la cuenta {}", acc.id, it) }
+            throw ApiError(HttpStatusCode.Unauthorized, "Correo o contraseña incorrectos")
+        }
         control.loginOk(acc.id)
         return acc
     }
+
+    /**
+     * El segundo paso al entrar con el correo del dueño en la app (maqueta S6), después de [checkOwner]. Sin la verificación
+     * encendida no hace nada (igual que siempre). Con ella: un pase vigente ([ticket]) basta; si no, hace falta el código de
+     * la app, del correo o uno de respaldo ([backup]). Sin código: 401 con [ErrorCodes.TWO_STEP] (y, si es por correo, se
+     * manda uno, no más de uno cada 45 s). Con un código bueno, la respuesta lleva un pase de 10 minutos en
+     * [SecondStep.HEADER] para los pedidos que siguen del mismo ingreso.
+     */
+    fun secondStep(acc: Account, code: String, backup: Boolean, ticket: String, call: ApplicationCall?) {
+        if (!seguridad.active(acc.id)) return
+        if (ticket.isNotBlank() && stepTicketOk(acc.id, ticket)) return
+        val input = code.trim()
+        if (input.isEmpty()) {
+            val method = seguridad.method(acc.id)
+            if (method == "correo") seguridad.newEmailCode(acc.id)?.let { c ->
+                mail.send(acc.email, "Tu código para entrar a Vitrina POS: $c",
+                    (if (acc.name.isBlank()) "Hola:" else "Hola ${acc.name}:") +
+                        "\n\nTu código para entrar a Vitrina POS: $c. Vence en 10 minutos. Si no fuiste tú, cambia tu contraseña.\n\n" +
+                        "Nunca te pediremos tu contraseña ni tus códigos por correo ni por WhatsApp.\n— Vitrina POS")
+            }
+            throw ApiError(HttpStatusCode.Unauthorized, SecondStep.OLD_APP, ErrorCodes.TWO_STEP, method, maskEmail(acc.email))
+        }
+        when (val r = seguridad.verify(acc.id, input, backup)) {
+            is SeguridadCuenta.Check.Ok -> call?.response?.headers?.append(SecondStep.HEADER, stepTicket(acc.id))
+            is SeguridadCuenta.Check.Wrong -> throw ApiError(HttpStatusCode.Unauthorized,
+                "El código no es correcto. " + if (r.left == 1) "Te queda 1 intento." else "Te quedan ${r.left} intentos.", ErrorCodes.TWO_STEP_WRONG)
+            is SeguridadCuenta.Check.Locked -> throw ApiError(HttpStatusCode.Locked, "Demasiados intentos con el código. Vuelve a intentar en 15 minutos.", ErrorCodes.TWO_STEP_LOCKED)
+        }
+    }
+
+    /** El pase del segundo paso: 10 minutos, de esa cuenta y con la misma contraseña (si la cambian, deja de valer). */
+    fun stepTicket(accountId: Long, now: Long = System.currentTimeMillis()): String =
+        Secure.sign(config.tokenSecret, Claims(STEP_KIND, 0, device = ownerPrint(accountId), account = accountId, exp = now + 10 * 60_000L))
+
+    fun stepTicketOk(accountId: Long, ticket: String): Boolean =
+        Secure.verify(config.tokenSecret, ticket)?.let { it.kind == STEP_KIND && it.account == accountId && Secure.same(it.device, ownerPrint(accountId)) } == true
 
     /** Huella de la contraseña que va en la sesión del dueño: si la contraseña cambia (o se recupera), la sesión deja de valer. */
     fun ownerPrint(accountId: Long): String = control.passwordHashOf(accountId)?.let { Secure.sha256("dueño|$it").take(16) } ?: ""
@@ -603,6 +674,16 @@ class VitrinaServer(
         const val USER_TTL = 8 * 60 * 60_000L
         const val OWNER_TTL = 30 * 60_000L
         const val MAX_BUSINESSES = 10
+        private const val STEP_KIND = "paso2"
+
+        /** "eldxxxxxx@gmail.com" → "eld•••••@gmail.com" (lo que se ve en la pantalla del código). */
+        fun maskEmail(email: String): String {
+            val at = email.indexOf('@')
+            if (at <= 0) return email
+            val user = email.substring(0, at)
+            val keep = when { user.length <= 2 -> 1; user.length <= 4 -> 2; else -> 3 }
+            return user.take(keep) + "•".repeat((user.length - keep).coerceIn(3, 5)) + email.substring(at)
+        }
     }
 }
 
@@ -745,16 +826,8 @@ private fun VitrinaServer.requireFiscalModule(businessId: Long) {
     if (Modules.FISCAL !in entitlements(businessId).modules) throw ApiError(HttpStatusCode.Forbidden, "Tu plan no incluye la facturación electrónica")
 }
 
-/** Intentos fallidos con la clave del panel (por dirección): se frena a quien intente adivinarla. */
-private val adminFailures = RateLimiter(10)
-
-private fun VitrinaServer.requireAdmin(call: ApplicationCall) {
-    val t = call.bearer()
-    if (config.adminToken.isBlank() || t == null || !Secure.same(t, config.adminToken)) {
-        if (!adminFailures.allow("admin:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
-        throw ApiError(HttpStatusCode.Unauthorized, "Clave incorrecta")
-    }
-}
+/** Sesión del panel (o la clave desde el mismo servidor), PANEL_IPS y el límite de intentos por dirección: ver [PanelSeguro]. */
+private fun VitrinaServer.requireAdmin(call: ApplicationCall) = panelSeguro.require(call)
 
 private val IMAGE_NAME = Regex("[A-Za-z0-9_.-]{1,80}")
 
@@ -797,7 +870,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         exception<ApiError> { call, e ->
             // Un servicio de afuera cortado: se puede volver a intentar en un minuto.
             if (e is ServiceDown) call.response.headers.append(io.ktor.http.HttpHeaders.RetryAfter, "60")
-            call.respond(e.status, ErrorBody(error = e.message ?: "Error", code = e.code))
+            call.respond(e.status, ErrorBody(error = e.message ?: "Error", code = e.code, method = e.method, email = e.email))
         }
         exception<RuleException> { call, e -> call.respond(HttpStatusCode.UnprocessableEntity, ErrorBody(error = e.message ?: "No se pudo")) }
         exception<IllegalStateException> { call, e -> call.respond(HttpStatusCode.UnprocessableEntity, ErrorBody(error = e.message ?: "No se pudo")) }
@@ -979,9 +1052,13 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 // El dueño autoriza este equipo con su correo y contraseña.
                 val r = call.receive<LoginRequest>()
                 if (!loginLimit.allow("login:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
-                val acc = s.checkOwner(r.email, r.password)
+                val acc = s.checkOwner(r.email, r.password, call)
+                // Con la verificación en dos pasos encendida, también el código (maqueta S6).
+                s.secondStep(acc, r.code, r.backup, r.ticket, call)
                 val (biz, member) = s.accessibleBusiness(acc, r.businessId)
-                call.respond(s.registerDevice(biz.id, r.deviceName, r.platform, acc.mustChange, r.branchId, member))
+                val creds = s.registerDevice(biz.id, r.deviceName, r.platform, acc.mustChange, r.branchId, member)
+                s.newDeviceNotice(acc, creds.deviceId, r.deviceName, r.platform, call)
+                call.respond(creds)
             }
             // "Quitar un equipo" en la pantalla de entrar, cuando el plan llegó a su límite (Cuenta.kt).
             sesionEquiposRoutes(s, loginLimit)
@@ -989,20 +1066,29 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 // Los negocios de la cuenta, para que el equipo elija con cuál trabajar.
                 val r = call.receive<AccountRequest>()
                 if (!loginLimit.allow("login:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
-                call.respond(s.businessChoices(s.checkOwner(r.email, r.password)))
+                // Solo la lista para elegir (no da acceso): el código se pide al autorizar el equipo (/sesion/equipo).
+                call.respond(s.businessChoices(s.checkOwner(r.email, r.password, call)))
+            }
+            post("/sesion/verificar") {
+                // Solo el segundo paso (antes de "Cambiar de negocio", que primero cierra la sesión de este equipo).
+                val r = call.receive<AccountRequest>()
+                if (!loginLimit.allow("login:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
+                val acc = s.checkOwner(r.email, r.password, call)
+                s.secondStep(acc, r.code, r.backup, r.ticket, call)
+                call.respond(Message(message = "Listo"))
             }
             post("/sesion/sucursales") {
                 // Las sucursales de un negocio, para elegir en cuál está el equipo antes de autorizarlo.
                 val r = call.receive<BranchesRequest>()
                 if (!loginLimit.allow("login:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
-                val acc = s.checkOwner(r.email, r.password)
+                val acc = s.checkOwner(r.email, r.password, call)
                 val (biz, member) = s.accessibleBusiness(acc, r.businessId)
                 call.respond(s.branchesFor(biz.id, member))
             }
             post("/negocios") {
                 // Otro negocio con la misma cuenta.
                 if (!loginLimit.allow("alta:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
-                call.respond(HttpStatusCode.Created, s.newBusiness(call.receive()))
+                call.respond(HttpStatusCode.Created, s.newBusiness(call.receive(), call))
             }
             post("/sesion/salir") {
                 // "Cerrar sesión de la cuenta": el equipo se da de baja y deja de contar en el plan.
@@ -1022,8 +1108,10 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val user = s.tenants.repo(biz).db.appUserQueries.selectById(userId).executeAsOneOrNull()?.takeIf { com.vitrinapos.data.Hr.canEnter(it) }
                     ?: throw ApiError(HttpStatusCode.Forbidden, "Tu usuario en ese negocio está desactivado o no tiene entrada al programa")
                 // Con cuenta: su misma contraseña. Sin cuenta: se crea con la contraseña nueva.
-                val acc = if (s.control.accountByEmail(email) != null) s.checkOwner(email, r.password) else {
-                    Secure.passwordProblem(r.password)?.let { throw ApiError(HttpStatusCode.BadRequest, it) }
+                // Una cuenta que ya existía, con la verificación en dos pasos: también su código.
+                val acc = if (s.control.accountByEmail(email) != null) s.checkOwner(email, r.password, call).also { s.secondStep(it, r.stepCode, r.stepBackup, r.ticket, call) } else {
+                    // Empleados invitados: siguen con 8 o más (los 10 son para el dueño).
+                    Secure.passwordProblem(r.password, 8)?.let { throw ApiError(HttpStatusCode.BadRequest, it) }
                     s.control.createMemberAccount(email, Secure.hashPassword(r.password), user.name)
                     s.control.accountByEmail(email)!!.first
                 }
@@ -1067,7 +1155,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             post("/sesion/dueno") {
                 val r = call.receive<OwnerLoginRequest>()
                 if (!loginLimit.allow("login:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
-                val acc = s.checkOwner(r.email, r.password)
+                val acc = s.checkOwner(r.email, r.password, call)
+                s.secondStep(acc, r.code, r.backup, r.ticket, call)
                 val biz = s.businessFor(acc, r.businessId)
                 val exp = System.currentTimeMillis() + VitrinaServer.OWNER_TTL
                 call.respond(OwnerTokenResponse(s.ownerToken(acc.id, biz.id, exp), exp, biz.id, acc.mustChange))
@@ -1095,14 +1184,22 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 if (acc == null || !s.control.useResetCode(acc.id, Secure.sha256("${acc.id}:${r.code.trim()}")))
                     throw ApiError(HttpStatusCode.BadRequest, "El código no es correcto o ya venció")
                 s.control.setPassword(acc.id, Secure.hashPassword(r.newPassword), false)
+                s.seguridad.untrustBrowsers(acc.id)
+                s.avisos.passwordChanged(acc.id, "Olvidé mi contraseña (código del correo)", s.placeOf(call), call.siteOrigin())
                 call.respond(Message(message = "Contraseña cambiada"))
             }
             post("/contrasena/cambiar") {
                 val r = call.receive<ChangePasswordRequest>()
                 if (!loginLimit.allow("login:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
-                val acc = s.checkOwner(r.email, r.oldPassword)
+                val acc = s.checkOwner(r.email, r.oldPassword, call)
                 Secure.passwordProblem(r.newPassword)?.let { throw ApiError(HttpStatusCode.BadRequest, it) }
+                s.secondStep(acc, r.code, r.backup, r.ticket, call)
                 s.control.setPassword(acc.id, Secure.hashPassword(r.newPassword), false)
+                // Ningún navegador queda de confianza y le llega el aviso (con "No fui yo").
+                runCatching {
+                    s.seguridad.untrustBrowsers(acc.id)
+                    s.avisos.passwordChanged(acc.id, "La app · " + r.deviceName.trim().take(60).ifBlank { "la app" }, s.placeOf(call), call.siteOrigin())
+                }.onFailure { log.warn("No se pudo avisar el cambio de contraseña de la cuenta {}", acc.id, it) }
                 call.respond(Message(message = "Contraseña cambiada"))
             }
 
@@ -1620,6 +1717,9 @@ fun Application.vitrinaApi(s: VitrinaServer) {
 
         // ================= Panel administrativo (dueño de Vitrina POS) =================
         route("/admin/v1") {
+            // Lo que cambia algo queda en "Lo que se hizo en el panel"; entrar (clave + código) y la tarjeta de seguridad.
+            install(panelAuditPlugin(s))
+            panelSeguroRoutes(s) { s.requireAdmin(it) }
             get("/negocios") {
                 s.requireAdmin(call)
                 val monthAgo = System.currentTimeMillis() - 30 * 86_400_000L

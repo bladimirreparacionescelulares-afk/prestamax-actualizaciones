@@ -17,11 +17,11 @@ class SeguridadContrasenaTest {
             "password1", "Password123", "P@ssw0rd1", "Clave2026", "clave123", "qwerty123", "Vitrina2026", "vitrina2026!", "admin1234",
             "12345678a", "a1234567", "abc12345", "abcd1234", "1q2w3e4r", "aaaaaaa1", "1212abab", "Santiago809", "dios12345", "teamo2026",
         ).forEach { assertNotNull(Secure.passwordProblem(it), "debió rechazar $it") }
-        listOf("Mostrador2026", "Nueva2027", "Otra2026x", "MiCaja#45pesos", "BladiCel8094", "Tr0mpeta-azul7", "ganado27vacas").forEach {
+        listOf("Mostrador2026", "Nueva2027ya", "Otra2026xyz", "MiCaja#45pesos", "BladiCel8094", "Tr0mpeta-azul7", "ganado27vacas").forEach {
             assertNull(Secure.passwordProblem(it), "debió aceptar $it")
         }
         // Lo de antes sigue igual.
-        assertEquals("La contraseña lleva al menos 8 caracteres", Secure.passwordProblem("ab12"))
+        assertEquals("La contraseña lleva al menos 10 caracteres", Secure.passwordProblem("ab12"))
         assertEquals("Usa letras y números", Secure.passwordProblem("solamenteletras"))
     }
 

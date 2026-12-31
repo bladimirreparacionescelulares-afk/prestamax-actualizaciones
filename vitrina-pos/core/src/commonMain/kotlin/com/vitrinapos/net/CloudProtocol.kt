@@ -27,7 +27,8 @@ import kotlinx.serialization.Serializable
     val recommended: Boolean = false,
 )
 @Serializable data class PublicPlans(val trialDays: Int, val plans: List<PublicPlan>)
-@Serializable data class LoginRequest(val email: String, val password: String, val deviceName: String, val platform: String = "", val businessId: Long? = null, val branchId: Long? = null)
+/** [code], [backup] y [ticket]: el segundo paso si la cuenta tiene la verificación en dos pasos (ver [SecondStep]). */
+@Serializable data class LoginRequest(val email: String, val password: String, val deviceName: String, val platform: String = "", val businessId: Long? = null, val branchId: Long? = null, val code: String = "", val backup: Boolean = false, val ticket: String = "")
 @Serializable data class DeviceCredentials(
     val deviceId: String, val deviceSecret: String, val businessId: Long, val businessName: String, val mustChangePassword: Boolean = false,
     /** Celular propio de un empleado: en este equipo solo entra ese usuario. */
@@ -37,23 +38,45 @@ import kotlinx.serialization.Serializable
 @Serializable data class TokenResponse(val token: String, val expires: Long, val epoch: String, val entitlements: Entitlements, val deviceName: String, val branchId: Long = 1)
 @Serializable data class UserLoginRequest(val userId: Long, val pin: String)
 @Serializable data class UserTokenResponse(val token: String, val expires: Long, val userName: String, val role: String)
-@Serializable data class OwnerLoginRequest(val email: String, val password: String, val businessId: Long? = null)
+@Serializable data class OwnerLoginRequest(val email: String, val password: String, val businessId: Long? = null, val code: String = "", val backup: Boolean = false, val ticket: String = "")
 @Serializable data class OwnerTokenResponse(val token: String, val expires: Long, val businessId: Long, val mustChangePassword: Boolean)
 @Serializable data class OpRequest(val opId: String, val op: Op)
 @Serializable data class ForgotRequest(val email: String)
 @Serializable data class ResetRequest(val email: String, val code: String, val newPassword: String)
-@Serializable data class ChangePasswordRequest(val email: String, val oldPassword: String, val newPassword: String)
+/** [deviceName]: el equipo desde donde se cambia (para el correo de aviso). */
+@Serializable data class ChangePasswordRequest(val email: String, val oldPassword: String, val newPassword: String, val deviceName: String = "", val code: String = "", val backup: Boolean = false, val ticket: String = "")
 @Serializable data class Message(val ok: Boolean = true, val message: String = "")
 /** [code]: qué error es, para que la app no tenga que leer el texto (ver [ErrorCodes]); las apps de antes lo ignoran. */
-@Serializable data class ErrorBody(val ok: Boolean = false, val error: String, val code: String? = null)
+/** [method] y [email]: con [ErrorCodes.TWO_STEP], cómo llega el código ("app" o "correo") y el correo tapado ("eld•••••@gmail.com"). */
+@Serializable data class ErrorBody(val ok: Boolean = false, val error: String, val code: String? = null, val method: String? = null, val email: String? = null)
 /** Los códigos de [ErrorBody.code]. */
 object ErrorCodes {
     /** El plan ya tiene todos sus equipos: al entrar se ofrece "Quitar un equipo" y "cambia de plan". */
     const val DEVICE_LIMIT = "limite-equipos"
+    /** La cuenta tiene la verificación en dos pasos y falta el código (401): la app muestra "Escribe el código". */
+    const val TWO_STEP = "dos-pasos"
+    /** El código del segundo paso no es correcto (401; el texto dice cuántos intentos quedan). */
+    const val TWO_STEP_WRONG = "dos-pasos-mal"
+    /** Demasiados códigos malos (423): 15 minutos sin poder probar otro. */
+    const val TWO_STEP_LOCKED = "dos-pasos-bloqueo"
+}
+
+/**
+ * Verificación en dos pasos al entrar con el correo del dueño en la app (maqueta S6). Los pedidos que dan acceso con el
+ * correo y la contraseña llevan además el código ([LoginRequest.code], o uno de respaldo con backup = true). Si falta, la
+ * nube contesta 401 con [ErrorCodes.TWO_STEP]. Con un código bueno, la respuesta trae en [HEADER] un pase de 10 minutos que
+ * la app manda como ticket en los pedidos que siguen (elegir la sucursal, quitar un equipo, entrar otra vez): así el código
+ * se escribe una sola vez. Las apps de antes no mandan nada de esto y reciben el 401 con [OLD_APP].
+ */
+object SecondStep {
+    const val HEADER = "X-Vitrina-Paso2"
+    /** Lo que lee una app que no sabe del segundo paso. */
+    const val OLD_APP = "Tu cuenta tiene la verificación en dos pasos. Actualiza la app para entrar con la verificación en dos pasos."
+    const val LENGTH = 6
 }
 @Serializable data class RenameRequest(val name: String)
 /** Correo y contraseña para ver los negocios de la cuenta (antes de autorizar el equipo). */
-@Serializable data class AccountRequest(val email: String, val password: String)
+@Serializable data class AccountRequest(val email: String, val password: String, val code: String = "", val backup: Boolean = false, val ticket: String = "")
 /** Un negocio de la cuenta, para elegir con cuál trabajar en este equipo. */
 @Serializable data class BusinessChoice(val id: Long, val name: String, val planName: String, val state: String, val devices: Int, val branches: Int = 1, val role: String = "Dueño")
 // ---------- Empleados con su propio correo (2.3) ----------
@@ -61,7 +84,9 @@ object ErrorCodes {
 /** El administrador invita a un usuario del negocio con su correo. */
 @Serializable data class InviteRequest(val userId: Long, val email: String)
 /** El empleado activa la invitación con el código del correo y su contraseña; este equipo queda autorizado. */
-@Serializable data class AcceptInviteRequest(val email: String, val code: String, val password: String, val deviceName: String = "", val platform: String = "")
+/** [stepCode], [stepBackup] y [ticket]: el segundo paso si la cuenta que ya existía tiene la verificación en dos pasos ([code] es el de la invitación). */
+@Serializable data class AcceptInviteRequest(val email: String, val code: String, val password: String, val deviceName: String = "", val platform: String = "",
+    val stepCode: String = "", val stepBackup: Boolean = false, val ticket: String = "")
 /** Acceso por correo de un usuario del negocio. status: INVITADO o ACTIVO. */
 /** Certificado digital (.p12 en base64 y su contraseña) que se sube a la nube (2.4). */
 @Serializable data class CertUpload(val p12: String, val password: String)
@@ -133,13 +158,14 @@ object ErrorCodes {
     val email: String, val password: String, val businessName: String, val businessType: String = "",
     val ownerName: String, val ownerPin: String, val deviceName: String = "", val platform: String = "",
     val plan: String = "", val period: String = "",
+    val code: String = "", val backup: Boolean = false, val ticket: String = "",
 )
 /** "Quitar un equipo" al entrar (llegó al límite de equipos): el correo y la contraseña ya escritos y el negocio. */
-@Serializable data class LoginDevicesRequest(val email: String, val password: String, val businessId: Long? = null)
+@Serializable data class LoginDevicesRequest(val email: String, val password: String, val businessId: Long? = null, val code: String = "", val backup: Boolean = false, val ticket: String = "")
 /** Un equipo del negocio para elegir cuál quitar. [version]: la de la app ("" si no se sabe). */
 @Serializable data class LoginDevice(val id: String, val name: String, val platform: String, val version: String = "", val lastUse: Long? = null)
 /** Quita [deviceId] del negocio para entrar en este equipo ([deviceName]). */
-@Serializable data class RemoveLoginDeviceRequest(val email: String, val password: String, val businessId: Long? = null, val deviceId: String, val deviceName: String = "")
+@Serializable data class RemoveLoginDeviceRequest(val email: String, val password: String, val businessId: Long? = null, val deviceId: String, val deviceName: String = "", val code: String = "", val backup: Boolean = false, val ticket: String = "")
 
 
 /** Lo que el plan del negocio permite (módulos, equipos, usuarios) y su estado de pago. */

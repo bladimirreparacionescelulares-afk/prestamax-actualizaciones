@@ -26,7 +26,9 @@ class PanelShots {
         DriverManager.getConnection(baseUrl).use { it.createStatement().execute("CREATE DATABASE $dbName") }
         val url = baseUrl.replace(Regex("/[A-Za-z0-9_]+\\?"), "/$dbName?")
         val token = "panel-prueba"
-        val cfg = Config(url, Files.createTempDirectory("negocios").toFile(), Secure.bytes(32), Secure.bytes(32), token)
+        // PANELSHOTS_2FA=1: el panel pide también el código de la app (la clave va en la tercera línea de listo.txt).
+        val totp = if (System.getenv("PANELSHOTS_2FA") == "1") Totp.newSecret() else ""
+        val cfg = Config(url, Files.createTempDirectory("negocios").toFile(), Secure.bytes(32), Secure.bytes(32), token, panelTotp = totp)
         val tenants = Tenants(cfg.dataDir, cfg.masterKey)
         val backups = Backups(cfg.dataDir, tenants, url, Secure.bytes(32), null)
         val server = VitrinaServer(cfg, ControlStore(url), tenants, LogMailer(), backups)
@@ -111,6 +113,16 @@ class PanelShots {
         log(0.3, "Agregó un módulo", "negocio ${ids[7]} · pedido")
         log(0.2, "Pidió hacer las copias ahora", "")
         log(0.1, "Algo nuevo del servidor", "negocio ${ids[2]} el ${now - day}")
+        // Registro del panel (Seguridad): entradas y cambios de los últimos días.
+        fun plog(minAgo: Long, action: String, detail: String = "Chrome en Windows", place: String = "Santiago, RD") =
+            sql("INSERT INTO panel_registro(accion, detalle, lugar, cuando) VALUES (?, ?, ?, ?)", action, detail, place, Timestamp(now - minAgo * 60_000))
+        plog(26 * 60 + 40, PanelSeguro.LOGIN)
+        plog(26 * 60 + 30, "Cambió el precio del plan Pro")
+        plog(5 * 60, PanelSeguro.LOGIN, "Safari en iPhone")
+        plog(5 * 60 - 3, "Aprobó el pago de Comercial Ángel", "Safari en iPhone")
+        plog(4 * 60, "Intento fallido de entrar", "Clave incorrecta", "Miami, EE. UU.")
+        plog(40, "Suspendió a Spa Armonía Zen")
+        plog(12, "Restableció la contraseña de dueno2@ejemplo.com.do")
         // Vigilancia y errores.
         c.addPastAlert("caida", "El servidor no respondía", "Volvió a funcionar.", now - day - 11 * 60_000, now - day)
         c.addAppError("fp-ejemplo", ids[0], "eq_x", AppErrorReport("IllegalStateException: la báscula no respondió", "ScaleReader.kt:88", "Vender", "java.lang.IllegalStateException: la báscula no respondió\n\tat ScaleReader.read(ScaleReader.kt:88)", "1.86.1", "Android", "Galaxy A15", now - 3_600_000))
@@ -119,7 +131,7 @@ class PanelShots {
 
         val port = 18095
         val engine = embeddedServer(Netty, port = port, host = "127.0.0.1") { vitrinaApi(server) }.start(false)
-        File(dir, "listo.txt").writeText("http://127.0.0.1:$port/panel\n$token\n")
+        File(dir, "listo.txt").writeText("http://127.0.0.1:$port/panel\n$token\n$totp\n")
         val stop = File(dir, "parar")
         val until = System.currentTimeMillis() + 60 * 60_000L
         while (!stop.exists() && System.currentTimeMillis() < until) Thread.sleep(500)

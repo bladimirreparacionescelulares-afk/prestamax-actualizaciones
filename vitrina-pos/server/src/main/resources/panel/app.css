@@ -46,6 +46,12 @@ button { cursor: pointer; }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand b { display: block; font-size: 17px; font-weight: 900; }
 .brand small { display: block; color: var(--mu); font-size: 12px; font-weight: 600; }
+.login-card form { margin-top: 14px; }
+.login-note { background: var(--ws); color: var(--w); border-radius: 12px; padding: 10px 12px; font-size: 13px; font-weight: 700; margin: 16px 0 0; line-height: 1.4; }
+.login-foot { margin: 12px 0 0; text-align: center; }
+.code-boxes { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 6px; }
+.code-boxes input { margin: 0; padding: 0; height: 52px; text-align: center; font-size: 22px; font-weight: 900; min-width: 0; }
+#login-go { margin-top: 18px; }
 .lg { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, #0e7c66, #3ee08f); display: grid; place-items: center; font-weight: 900; color: #fff; flex: none; font-size: 17px; }
 
 /* ---------- Formularios ---------- */
@@ -460,3 +466,18 @@ a.si { text-decoration: none; }
   .g3 b { font-size: 17px; }
 }
 @media (prefers-color-scheme: light) { .grab { background: rgba(0,0,0,.18); } }
+
+/* ---------- Seguridad del panel ---------- */
+.lnk { background: none; border: 0; padding: 0; color: var(--g); font-weight: 800; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.cmd { font: 700 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--cd2); border: 1px solid var(--ln); border-radius: 8px; padding: 2px 7px; white-space: nowrap; color: var(--ink); }
+.sec-off { border-color: rgba(243,180,74,.45); background: var(--ws); }
+.sec-off > b { display: block; font-size: 15px; font-weight: 900; }
+.sec-off p { margin: 6px 0; font-size: 13.5px; line-height: 1.45; }
+.sec-off ol { margin: 8px 0; padding-left: 20px; font-size: 13.5px; line-height: 1.7; }
+.sec .kv > span:first-child { max-width: 60%; }
+.log .kv > span:first-child { flex: none; min-width: 120px; }
+.log .kv > b { white-space: normal; }
+.cmds { background: var(--cd2); border: 1px solid var(--ln); border-radius: 14px; padding: 4px 14px 14px; margin: 10px 0; }
+.cmds p { margin: 10px 0 5px; font-size: 12.5px; font-weight: 800; color: var(--mu); }
+.cmds .cmd { display: block; white-space: normal; overflow-wrap: anywhere; padding: 8px 10px; font-size: 13px; background: var(--cd); }
+.login-card .error:empty { display: none; }

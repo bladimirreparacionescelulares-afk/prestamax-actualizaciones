@@ -18,16 +18,26 @@
 <body>
 <div id="login" class="login hidden">
   <div class="login-card">
-    <div class="brand"><span class="lg">V</span><span><b>Panel Vitrina</b><small>Vitrina POS</small></span></div>
-    <h1>Entrar al panel</h1>
-    <p class="mu">Escribe la clave del panel (la que te mostró el instalador del servidor).</p>
-    <form id="login-form">
+    <div class="brand"><span class="lg">V</span><span><b>Panel de Vitrina</b><small>Solo para el administrador</small></span></div>
+    <p id="login-note" class="login-note hidden" role="status"></p>
+    <form id="login-form" autocomplete="off">
       <label for="login-key">Clave del panel</label>
       <input id="login-key" type="password" autocomplete="current-password" required>
-      <button class="btn wide" type="submit">Entrar</button>
+      <div id="login-2fa" class="hidden">
+        <label for="code-0" id="code-label">Código de tu app de códigos</label>
+        <div class="code-boxes" id="code-boxes" role="group" aria-labelledby="code-label">
+          <input id="code-0" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Número 1 del código">
+          <input id="code-1" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="Número 2 del código">
+          <input id="code-2" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="Número 3 del código">
+          <input id="code-3" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="Número 4 del código">
+          <input id="code-4" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="Número 5 del código">
+          <input id="code-5" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="Número 6 del código">
+        </div>
+      </div>
+      <button class="btn wide" id="login-go" type="submit">Entrar</button>
       <p id="login-error" class="error" role="alert"></p>
     </form>
-    <p class="mu small">La clave se guarda solo en esta pestaña. Al cerrarla, hay que escribirla otra vez.</p>
+    <p class="mu small login-foot">La sesión del panel se cierra a los 15 minutos sin uso.</p>
   </div>
 </div>
 

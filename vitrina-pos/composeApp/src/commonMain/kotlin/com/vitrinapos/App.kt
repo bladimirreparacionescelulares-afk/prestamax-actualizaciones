@@ -235,6 +235,8 @@ fun App(graph: AppGraph, onReady: (AppState) -> Unit = {}) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 com.vitrinapos.ui.screens.CloseAccountDialog()
                 com.vitrinapos.ui.screens.SwitchBusinessDialog()
+                // "Escribe el código" de la verificación en dos pasos (encima de todo, la pida quien la pida).
+                com.vitrinapos.ui.screens.SecondStepHost()
                 when {
                     app.cloudEntry != null -> com.vitrinapos.ui.screens.CloudAccountScreen(app.cloudEntry!!, onClose = { app.cloudEntry = null })
                     connecting -> NetworkScreen(onClose = { connecting = false })

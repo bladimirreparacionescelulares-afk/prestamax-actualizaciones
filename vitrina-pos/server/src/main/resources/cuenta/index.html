@@ -15,13 +15,27 @@
    <button class="bt g" type="submit">Entrar</button>
    <button class="lk" type="button" id="a-olvide">Olvidé mi contraseña</button>
   </form>
+  <!-- Paso 2 con la verificación en dos pasos (maquetas S3 y S8). -->
+  <form id="f-codigo" novalidate hidden>
+   <div class="ehd"><span class="elo">V</span><span><b>Mi cuenta</b><small>Vitrina POS</small></span></div>
+   <h1>Escribe el código</h1>
+   <p class="mut" id="t-codigo"></p>
+   <div class="otp" id="otp-entrar"></div>
+   <label class="fl" id="l-respaldo" hidden><span>Código de respaldo</span><input name="backup" autocomplete="off" maxlength="12" placeholder="XXXX-XXXX" spellcheck="false"></label>
+   <label class="sw mt"><input type="checkbox" name="trust" checked> <span id="t-confiar">No pedir el código en este navegador por 30 días</span></label>
+   <div class="err" id="e-codigo" hidden></div>
+   <button class="bt g" type="submit" id="b-codigo">Entrar</button>
+   <div class="lks"><button class="lk3" type="button" id="a-reenviar" hidden>Mandarlo otra vez</button><button class="lk3" type="button" id="a-respaldo">Usar un código de respaldo</button><button class="lk3" type="button" id="a-perdi">Perdí mi celular</button></div>
+   <div class="al mt" id="perdi" hidden>Usa uno de tus <b>códigos de respaldo</b> (los que guardaste al activar la verificación). Si no tienes ninguno, escríbenos por WhatsApp desde el número del negocio: te pedimos unos datos para confirmar que eres tú. Nunca te pediremos tu contraseña.</div>
+   <button class="lk" type="button" id="a-volver2">← Volver a entrar</button>
+  </form>
   <form id="f-olvide" novalidate hidden>
    <h1>Recuperar la contraseña</h1>
    <p class="mut" id="t-olvide">Te enviaremos un código de 6 números al correo de tu cuenta.</p>
    <label class="fl" id="l-correo2"><span>Correo</span><input name="email" type="email" autocomplete="username" maxlength="80"></label>
    <div id="paso2" hidden>
     <label class="fl"><span>Código de 6 números</span><input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
-    <label class="fl"><span>Contraseña nueva (8 o más, letras y números)</span><input name="password" type="password" autocomplete="new-password" maxlength="128"></label>
+    <label class="fl"><span>Contraseña nueva (10 o más, letras y números)</span><input name="password" type="password" autocomplete="new-password" maxlength="128"></label>
    </div>
    <div class="err" id="e-olvide" hidden></div>
    <button class="bt g" type="submit" id="b-olvide">Enviar código</button>
@@ -62,6 +76,24 @@
 </div>
 
 <div class="modal" id="modal" hidden><div class="mbox"><h3 id="m-t"></h3><div id="m-x" class="mut"></div><div class="macts"><button class="ob" type="button" id="m-no">Cancelar</button><button class="bt" type="button" id="m-si">Sí</button></div></div></div>
+<!-- "Confirma que eres tú" antes de lo delicado (maqueta S4). -->
+<div class="modal" id="conf" hidden><form class="mbox" id="f-conf" novalidate>
+ <div class="ic y">🔒</div><h3 class="mt">Confirma que eres tú</h3>
+ <div class="mut" id="conf-x"></div>
+ <label class="fl"><span>Contraseña</span><input name="password" type="password" autocomplete="current-password" maxlength="128"></label>
+ <div id="conf-2p" hidden><div class="fl"><span id="conf-t">Código de tu app (porque tienes la verificación encendida)</span></div><div class="otp sm" id="otp-conf"></div>
+  <div class="lks"><button class="lk3" type="button" id="conf-reenviar" hidden>Mandarme el código</button><button class="lk3" type="button" id="conf-resp">Usar un código de respaldo</button></div>
+  <label class="fl" id="conf-l-resp" hidden><span>Código de respaldo</span><input name="backup" autocomplete="off" maxlength="12" placeholder="XXXX-XXXX" spellcheck="false"></label></div>
+ <div class="mut mt">Después no se vuelve a pedir por 10 minutos.</div>
+ <div class="err" id="e-conf" hidden></div>
+ <div class="macts"><button class="ob" type="button" id="conf-no">Cancelar</button><button class="bt g" type="submit" id="conf-si">Confirmar</button></div>
+</form></div>
+<!-- Activar la verificación en dos pasos: 3 pasos en una ventana (maqueta S2). -->
+<div class="modal" id="dp" hidden><div class="mbox wide">
+ <div class="dph"><h3 id="dp-t">Activar la verificación en dos pasos</h3><button class="x" type="button" id="dp-x" aria-label="Cerrar">✕</button></div>
+ <div class="dps" id="dp-body"></div>
+</div></div>
 <div class="toast" id="toast" hidden></div>
+<div class="printcodes" id="printcodes"></div>
 <script src="/sitio/a/precios.js?v={{V}}"></script><script src="/cuenta/a/cuenta.js?v={{V}}"></script>
 </body></html>

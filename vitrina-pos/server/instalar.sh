@@ -87,7 +87,7 @@ trap limpiar EXIT
 
 paso "1/8 Programas del sistema (Java, PostgreSQL, Caddy, cortafuegos)"
 apt-get update -q
-apt-get install -y -q openjdk-17-jre-headless postgresql caddy ufw fail2ban curl openssl unattended-upgrades
+apt-get install -y -q openjdk-17-jre-headless postgresql caddy ufw fail2ban curl openssl qrencode unattended-upgrades
 systemctl enable --now postgresql fail2ban
 
 paso "2/8 Memoria de apoyo (swap de 2 GB)"
@@ -757,6 +757,126 @@ echo "Listo: claves de $P guardadas. En el panel → Cobros verás «Claves pues
 exit 0
 COBROS
 
+# Código del panel (maqueta S7): "vitrina-panel-2fa" enciende la verificación en dos pasos del panel administrativo. Sale un
+# QR en la pantalla del servidor, se escanea con la app de códigos y se confirma con un código: nunca pasa por el chat.
+# "vitrina-panel-2fa apagar" la apaga (el panel vuelve a entrar solo con su clave).
+poner_comando vitrina-panel-2fa <<'PANEL2FA'
+#!/usr/bin/env bash
+set -euo pipefail
+ENVF=/etc/vitrina/vitrina.env
+[ "$(id -u)" = 0 ] || { echo "Ejecuta esto como root"; exit 1; }
+verde() { printf '\n\033[1;32m%s\033[0m\n' "$*"; }
+rojo() { printf '\n\033[1;31m%s\033[0m\n' "$*"; }
+reiniciar() {
+  systemctl restart vitrina
+  printf 'Reiniciando el servidor'
+  for i in $(seq 1 60); do curl -fs http://127.0.0.1:8080/salud >/dev/null && break; printf '.'; sleep 2; done; echo
+}
+# El código de 6 números de un paso de 30 segundos (RFC 6238, como Google Authenticator): solo con openssl y coreutils.
+totp() {
+  local key msg mac off n
+  key=$(printf '%s' "$1" | base32 -d 2>/dev/null | od -An -v -tx1 | tr -d ' \n')
+  msg=$(printf '%016x' "$2" | sed 's/../\\x&/g')
+  mac=$(printf "$msg" | openssl dgst -sha1 -mac HMAC -macopt "hexkey:$key" | awk '{print $NF}')
+  off=$(( 16#${mac:39:1} ))
+  n=$(( 16#${mac:$((off * 2)):8} & 0x7fffffff ))
+  printf '%06d' $(( n % 1000000 ))
+}
+if [ "${1:-}" = "apagar" ]; then
+  grep -q '^PANEL_TOTP=' "$ENVF" || { echo "El código del panel ya está apagado."; exit 0; }
+  read -rp "¿Apagar el código del panel? Para entrar bastará la clave del panel. Escribe SI para seguir: " R
+  [ "$R" = "SI" ] || { echo "No se cambió nada."; exit 1; }
+  sed -i '/^PANEL_TOTP=/d' "$ENVF"
+  reiniciar
+  echo "Listo: el código del panel quedó apagado. Lo vuelves a encender con:  vitrina-panel-2fa"
+  exit 0
+fi
+[ -z "${1:-}" ] || { echo "Uso: vitrina-panel-2fa   (o: vitrina-panel-2fa apagar)"; exit 1; }
+verde "Código del panel de Vitrina POS (verificación en dos pasos)"
+echo "Después de esto, para entrar al panel harán falta la clave del panel y el código de tu app de códigos"
+echo "(Google Authenticator, Microsoft Authenticator…). Las sesiones abiertas del panel se cierran."
+if grep -q '^PANEL_TOTP=' "$ENVF"; then
+  echo
+  echo "Ya está encendido. Si sigues, el código de antes deja de servir (por ejemplo, si cambiaste de celular)."
+  read -rp "¿Seguir? Escribe SI: " R
+  [ "$R" = "SI" ] || { echo "No se cambió nada."; exit 1; }
+fi
+command -v qrencode >/dev/null || apt-get install -y -q qrencode >/dev/null 2>&1 || true
+SECRETO=$(head -c 20 /dev/urandom | base32 | tr -d '=\n')
+URI="otpauth://totp/Vitrina%20POS:Panel%20de%20Vitrina?secret=$SECRETO&issuer=Vitrina%20POS&algorithm=SHA1&digits=6&period=30"
+echo
+echo "1. Abre tu app de códigos en el celular, toca «+» y escanea este QR:"
+echo
+if command -v qrencode >/dev/null; then qrencode -t ANSIUTF8 "$URI"; else echo "   (no se pudo mostrar el QR: falta el programa qrencode)"; fi
+echo "   Si no puedes escanearlo, elige «Ingresar clave» y escribe esta clave (tipo: basada en el tiempo):"
+printf '   \033[1m%s\033[0m\n' "$(printf '%s' "$SECRETO" | sed 's/..../& /g; s/ $//')"
+echo
+OK=0
+for intento in 1 2 3; do
+  read -rp "2. Escribe los 6 números que te muestra la app ahora: " C
+  C=$(printf '%s' "$C" | tr -cd '0-9')
+  AHORA=$(( $(date +%s) / 30 ))
+  for paso in $((AHORA - 1)) "$AHORA" $((AHORA + 1)); do
+    if [ "${#C}" = 6 ] && [ "$(totp "$SECRETO" "$paso")" = "$C" ]; then OK=1; break; fi
+  done
+  [ "$OK" = 1 ] && break
+  echo "Ese código no coincide. Revisa que la hora del celular esté en automático y escribe el que sale ahora."
+done
+[ "$OK" = 1 ] || { rojo "No se pudo confirmar el código. No se cambió nada: vuelve a ejecutar vitrina-panel-2fa."; exit 1; }
+sed -i '/^PANEL_TOTP=/d' "$ENVF"
+printf 'PANEL_TOTP=%s\n' "$SECRETO" >> "$ENVF"
+SECRETO=""; URI=""
+reiniciar
+verde "Listo: el código del panel quedó encendido."
+echo "Desde ahora, al entrar al panel escribe la clave del panel y el código de tu app."
+echo "Si pierdes el celular, entra aquí al servidor y ejecuta otra vez vitrina-panel-2fa con el celular nuevo."
+PANEL2FA
+
+# Desde dónde se puede usar el panel: "vitrina-panel-ips 1.2.3.4,5.6.7.8" (o un rango 200.88.1.0/24); "vitrina-panel-ips todos"
+# lo deja abrir desde cualquier lugar. Los comandos del mismo servidor siempre pueden.
+poner_comando vitrina-panel-ips <<'PANELIPS'
+#!/usr/bin/env bash
+set -euo pipefail
+ENVF=/etc/vitrina/vitrina.env
+[ "$(id -u)" = 0 ] || { echo "Ejecuta esto como root"; exit 1; }
+reiniciar() {
+  systemctl restart vitrina
+  printf 'Reiniciando el servidor'
+  for i in $(seq 1 60); do curl -fs http://127.0.0.1:8080/salud >/dev/null && break; printf '.'; sleep 2; done; echo
+}
+ACTUAL=$(sed -n 's/^PANEL_IPS=//p' "$ENVF")
+SSH_IP=${SSH_CLIENT:-}; SSH_IP=${SSH_IP%% *}
+if [ -z "${1:-}" ]; then
+  echo "El panel se puede usar desde: ${ACTUAL:-cualquier lugar}"
+  echo
+  echo "Uso:  vitrina-panel-ips 1.2.3.4            solo desde esa dirección"
+  echo "      vitrina-panel-ips 1.2.3.4,5.6.7.8    desde varias (o un rango: 200.88.1.0/24)"
+  echo "      vitrina-panel-ips todos              desde cualquier lugar"
+  echo
+  echo "Tu dirección la ves en el panel → Seguridad → limitar.${SSH_IP:+ Esta conexión al servidor viene de: $SSH_IP}"
+  exit 0
+fi
+if [ "$1" = "todos" ]; then
+  sed -i '/^PANEL_IPS=/d' "$ENVF"
+  reiniciar
+  echo "Listo: el panel se puede usar desde cualquier lugar."
+  exit 0
+fi
+LISTA=$(printf '%s' "$*" | tr ' ;' ',,' | tr -s ',' | sed 's/^,//; s/,$//')
+IFS=',' read -ra PARTES <<< "$LISTA"
+for p in "${PARTES[@]}"; do
+  if ! [[ "$p" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$ || "$p" =~ ^[0-9A-Fa-f:]+(/[0-9]{1,3})?$ ]]; then
+    echo "«$p» no es una dirección de internet (ejemplo: 190.80.12.34). No se cambió nada."; exit 1
+  fi
+done
+sed -i '/^PANEL_IPS=/d' "$ENVF"
+printf 'PANEL_IPS=%s\n' "$LISTA" >> "$ENVF"
+reiniciar
+echo "Listo: el panel solo abre desde: $LISTA"
+echo "Si tu internet cambia de dirección y el panel dice «No disponible», entra aquí al servidor y vuelve a ejecutar este"
+echo "comando con la dirección nueva (o «vitrina-panel-ips todos»)."
+PANELIPS
+
 paso "7/8 Copia de la base central antes de actualizar"
 # Sin copia no se actualiza: si la versión nueva cambia la base y sale mal, esta copia permite volver atrás.
 mkdir -p "$COPIAS_BASE"
@@ -901,6 +1021,9 @@ if [ "$NUEVO" = 1 ]; then
    $(sed -n 's/^ADMIN_TOKEN=//p' "$ENVF")
 
  Siempre la puedes volver a ver con:  grep ADMIN_TOKEN $ENVF
+
+ Para que el panel pida también un código de tu celular
+ (recomendado):  vitrina-panel-2fa
 ================================================================
 EOF
 fi

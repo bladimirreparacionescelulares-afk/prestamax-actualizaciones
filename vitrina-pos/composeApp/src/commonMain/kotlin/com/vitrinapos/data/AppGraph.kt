@@ -212,17 +212,18 @@ class AppGraph(val platform: Platform) {
     }
 
     /** Entra con la cuenta del negocio: este equipo se autoriza y recibe los datos de la nube. */
-    suspend fun cloudLogin(email: String, password: String, businessId: Long? = null, url: String = cloudUrl, branchId: Long? = null): DeviceCredentials {
+    /** [code] y [backup]: el de la verificación en dos pasos, si la cuenta la tiene (ver SecondStepGate). */
+    suspend fun cloudLogin(email: String, password: String, businessId: Long? = null, url: String = cloudUrl, branchId: Long? = null, code: String = "", backup: Boolean = false): DeviceCredentials {
         checkCanJoin()
-        val creds = CloudClient.login(url, LoginRequest(email.trim(), password, deviceName, platform.platformName, businessId, branchId))
+        val creds = CloudClient.login(url, LoginRequest(email.trim(), password, deviceName, platform.platformName, businessId, branchId, code = code, backup = backup))
         join(creds, email.trim().lowercase(), url)
         return creds
     }
 
     /** Un empleado activa la invitación que le llegó por correo; este equipo queda solo para él. */
-    suspend fun acceptInvite(email: String, code: String, password: String, url: String = cloudUrl) {
+    suspend fun acceptInvite(email: String, code: String, password: String, url: String = cloudUrl, stepCode: String = "", stepBackup: Boolean = false) {
         checkCanJoin()
-        val creds = CloudClient.acceptInvite(url, com.vitrinapos.net.AcceptInviteRequest(email.trim(), code.trim(), password, deviceName, platform.platformName))
+        val creds = CloudClient.acceptInvite(url, com.vitrinapos.net.AcceptInviteRequest(email.trim(), code.trim(), password, deviceName, platform.platformName, stepCode, stepBackup))
         join(creds, email.trim().lowercase(), url)
     }
 

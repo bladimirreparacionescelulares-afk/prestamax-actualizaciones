@@ -29,7 +29,14 @@ fun main() {
         trialPlan = env("TRIAL_PLAN") ?: "pro",
         trialDays = env("TRIAL_DAYS")?.toIntOrNull() ?: 14,
         bookingUrl = env("RESERVAS_URL")?.trimEnd('/') ?: "",
+        // Panel: código de la app de códigos (vitrina-panel-2fa) y direcciones permitidas (vitrina-panel-ips).
+        panelTotp = env("PANEL_TOTP")?.uppercase()?.filter { it in 'A'..'Z' || it in '2'..'7' } ?: "",
+        panelIps = PanelSeguro.parseIps(env("PANEL_IPS")),
     )
+    if (config.panelTotp.isNotEmpty() && Totp.unbase32(config.panelTotp).size < 10)
+        log.warn("PANEL_TOTP es muy corta: el panel no va a aceptar ningún código. Vuelve a configurarla con vitrina-panel-2fa")
+    log.info("Panel: verificación en dos pasos {}; entrar desde {}", if (config.panelTotp.isNotEmpty()) "encendida" else "apagada",
+        if (config.panelIps.isEmpty()) "cualquier lugar" else "${config.panelIps.size} direcciones")
     val control = ControlStore(config.databaseUrl)
     // Bases de negocios abiertas a la vez según la memoria del Droplet (unas 10 por GB, entre 20 y 200).
     val maxOpen = Tenants.maxOpenFor(Tenants.totalRam())

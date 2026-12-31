@@ -1,8 +1,12 @@
-// Panel Vitrina: el panel del dueño de Vitrina POS. Usa la API /admin/v1 del mismo servidor con la clave del panel.
+// Panel Vitrina: el panel del dueño de Vitrina POS. Usa la API /admin/v1 del mismo servidor: con la clave del panel (y el
+// código de la app de códigos, si está encendido) se pide una sesión corta que se cierra a los 15 minutos sin uso.
 // En el celular: menú abajo (Inicio, Negocios, Cobros, Planes, Más). En la computadora: menú a la izquierda.
 "use strict";
 
-const KEY = "vitrina.panel.clave";
+/** La sesión del panel (no la clave): se guarda solo en esta pestaña y cada pedido la renueva. */
+const KEY = "vitrina.panel.sesion";
+sessionStorage.removeItem("vitrina.panel.clave"); // la de antes guardaba la clave del panel
+const IDLE_MS = 15 * 60000;
 const DAY = 86400000;
 const MODULES = {
   ventas: "Ventas y caja", inventario: "Inventario", taller: "Taller", imei: "IMEI y serie", variantes: "Variantes",
@@ -127,6 +131,8 @@ function askText(title, text, value, ok) {
   });
 }
 
+/** Último uso del panel (tocar, escribir) y último pedido al servidor: para cerrar la sesión a los 15 minutos sin uso. */
+let lastUse = Date.now(), lastCall = Date.now();
 async function api(path, opts = {}) {
   const key = sessionStorage.getItem(KEY);
   const res = await fetch("/admin/v1" + path, {
@@ -134,7 +140,10 @@ async function api(path, opts = {}) {
     headers: { Authorization: "Bearer " + key, ...(opts.body ? { "Content-Type": "application/json" } : {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
-  if (res.status === 401) { logout(); throw new Error("Clave incorrecta"); }
+  // Cada pedido bueno trae la sesión renovada (otros 15 minutos).
+  const renewed = res.headers.get("X-Panel-Sesion");
+  if (renewed && sessionStorage.getItem(KEY)) { sessionStorage.setItem(KEY, renewed); lastCall = Date.now(); }
+  if (res.status === 401) { logout(sessionStorage.getItem(KEY) ? "closed" : ""); throw new Error("La sesión del panel se cerró"); }
   if (!res.ok) {
     let msg = "El servidor respondió " + res.status;
     try { msg = (await res.json()).error || msg; } catch (_) {}
@@ -145,19 +154,93 @@ async function api(path, opts = {}) {
 const post = (path, body = {}) => api(path, { method: "POST", body });
 
 // ---------- entrar / salir ----------
-function logout() { sessionStorage.removeItem(KEY); $("app").classList.add("hidden"); closeSheet(); $("login").classList.remove("hidden"); }
+const LOGOUT_NOTE = {
+  idle: "La sesión del panel se cerró porque pasaron 15 minutos sin uso. Entra otra vez.",
+  closed: "La sesión del panel se cerró. Entra otra vez.",
+};
+/** [why]: "idle" (15 minutos sin uso), "closed" (el servidor la cerró) o nada (tocó Salir). */
+function logout(why) {
+  sessionStorage.removeItem(KEY); $("app").classList.add("hidden"); closeSheet(); closeModal();
+  const note = typeof why === "string" ? LOGOUT_NOTE[why] : "";
+  $("login-note").textContent = note || ""; $("login-note").classList.toggle("hidden", !note);
+  $("login").classList.remove("hidden");
+  loginInfo();
+}
+/** Si el servidor pide el código de la app (vitrina-panel-2fa), se muestran los 6 cuadritos. */
+let needCode = false;
+async function loginInfo() {
+  try {
+    const r = await fetch("/admin/v1/entrar", { cache: "no-store" });
+    if (r.status === 403) { $("login-error").textContent = "El panel no está disponible desde esta conexión."; return; }
+    needCode = !!(await r.json()).twoFactor;
+  } catch (_) { needCode = true; }
+  $("login-2fa").classList.toggle("hidden", !needCode);
+}
+const codeBoxes = () => [...$("code-boxes").querySelectorAll("input")];
+const codeValue = () => codeBoxes().map((i) => i.value).join("");
+function fillCode(digits, from = 0) {
+  const boxes = codeBoxes();
+  [...digits].slice(0, 6 - from).forEach((d, i) => { boxes[from + i].value = d; });
+  const next = boxes.find((b) => !b.value);
+  (next || boxes[5]).focus();
+  if (!next && $("login-key").value.trim()) $("login-form").requestSubmit();
+}
+codeBoxes().forEach((box, i) => {
+  box.addEventListener("input", () => {
+    const d = box.value.replace(/\D/g, "");
+    box.value = "";
+    if (d) fillCode(d, i);
+  });
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Backspace" && !box.value && i > 0) { e.preventDefault(); const p = codeBoxes()[i - 1]; p.value = ""; p.focus(); }
+    else if (e.key === "ArrowLeft" && i > 0) codeBoxes()[i - 1].focus();
+    else if (e.key === "ArrowRight" && i < 5) codeBoxes()[i + 1].focus();
+  });
+  box.addEventListener("paste", (e) => {
+    const d = (e.clipboardData?.getData("text") || "").replace(/\D/g, "");
+    if (d) { e.preventDefault(); codeBoxes().forEach((b) => (b.value = "")); fillCode(d, 0); }
+  });
+});
 $("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("login-error").textContent = "";
-  sessionStorage.setItem(KEY, $("login-key").value.trim());
+  const code = codeValue();
+  if (needCode && code.length !== 6) { $("login-error").textContent = "Escribe los 6 números de tu app de códigos."; (codeBoxes().find((b) => !b.value) || codeBoxes()[0]).focus(); return; }
+  $("login-go").disabled = true;
   try {
+    const res = await fetch("/admin/v1/entrar", { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: $("login-key").value.trim(), code }) });
+    let body = {};
+    try { body = await res.json(); } catch (_) {}
+    if (!res.ok) throw new Error(body.error || "No se pudo entrar (" + res.status + ")");
+    sessionStorage.setItem(KEY, body.token);
+    lastUse = lastCall = Date.now();
     await load();
-    $("login-key").value = "";
+    $("login-key").value = ""; codeBoxes().forEach((b) => (b.value = ""));
+    $("login-note").classList.add("hidden");
     $("login").classList.add("hidden"); $("app").classList.remove("hidden");
     route(); loadSide();
-  } catch (err) { sessionStorage.removeItem(KEY); $("login-error").textContent = err.message; }
+  } catch (err) {
+    sessionStorage.removeItem(KEY); $("login-error").textContent = err.message;
+    codeBoxes().forEach((b) => (b.value = ""));
+    if (needCode) codeBoxes()[0].focus();
+  } finally { $("login-go").disabled = false; }
 });
-for (const id of ["side-logout", "sheet-logout"]) $(id).addEventListener("click", logout);
+// 15 minutos sin tocar el panel: se cierra solo. Mientras se usa, cada 4 minutos se le avisa al servidor (renueva la sesión).
+const loggedIn = () => !!sessionStorage.getItem(KEY) && !$("app").classList.contains("hidden");
+function checkIdle() { if (loggedIn() && Date.now() - lastUse >= IDLE_MS) logout("idle"); }
+for (const ev of ["pointerdown", "keydown", "wheel", "touchstart"]) {
+  document.addEventListener(ev, () => {
+    if (!loggedIn()) return;
+    checkIdle();
+    if (!loggedIn()) return;
+    lastUse = Date.now();
+    if (lastUse - lastCall > 4 * 60000) { lastCall = lastUse; api("/sesion").catch(() => {}); }
+  }, { passive: true, capture: true });
+}
+setInterval(checkIdle, 20000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkIdle(); });
+for (const id of ["side-logout", "sheet-logout"]) $(id).addEventListener("click", () => logout());
 for (const id of ["side-install", "sheet-install"]) $(id).addEventListener("click", installApp);
 
 async function load() {
@@ -207,8 +290,9 @@ const ROUTES = [
   [/^temporadas$/, () => renderSeasons(), "temporadas"],
   [/^actividad$/, () => renderActivity(), "actividad"],
   [/^ajustes$/, () => renderSettings(), "ajustes"],
+  [/^seguridad$/, () => renderSecurity(), "seguridad"],
 ];
-const MORE = ["temporadas", "vigilancia", "copias", "errores", "versiones", "actividad", "ajustes"];
+const MORE = ["temporadas", "vigilancia", "copias", "errores", "versiones", "actividad", "seguridad", "ajustes"];
 
 function route() {
   const path = decodeURIComponent(location.hash.replace(/^#\/?/, "")) || "inicio";
@@ -235,7 +319,7 @@ document.addEventListener("click", (e) => {
 function renderNav() {
   const pay = reviewCount(), errs = S.errors?.length || 0, probs = S.vig?.health.problems.length || 0;
   const main = [["inicio", "🏠", "Inicio"], ["negocios", "🏪", "Negocios"], ["cobros", "💳", "Cobros", pay], ["planes", "📦", "Planes"]];
-  const server = [["vigilancia", "🩺", "Vigilancia", probs], ["copias", "💾", "Copias"], ["errores", "🐞", "Errores", errs], ["versiones", "📲", "Versiones"], ["actividad", "🕑", "Actividad"], ["ajustes", "⚙️", "Ajustes"]];
+  const server = [["vigilancia", "🩺", "Vigilancia", probs], ["copias", "💾", "Copias"], ["errores", "🐞", "Errores", errs], ["versiones", "📲", "Versiones"], ["actividad", "🕑", "Actividad"], ["seguridad", "🛡️", "Seguridad"], ["ajustes", "⚙️", "Ajustes"]];
   const si = ([k, i, t, n]) => `<a class="si ${S.tab === k ? "on" : ""}" href="#/${k}" ${S.tab === k ? 'aria-current="page"' : ""}><span aria-hidden="true">${i}</span>${t}${n ? `<span class="chip ${k === "cobros" ? "cb" : "cr"}">${n}</span>` : ""}</a>`;
   const apps = [["temporadas", "🎄", "Temporadas"]];
   $("side-nav").innerHTML = main.map(si).join("") + `<div class="sep">Apps</div>` + apps.map(si).join("") + `<div class="sep">Servidor</div>` + server.map(si).join("");
@@ -277,6 +361,7 @@ function fillSheet() {
     tile("errores", "🐞", "Errores", S.errors ? `<span class="chip ${errs ? "cr" : "cm"}">${errs}</span>` : ""),
     tile("versiones", "📲", "Versiones", S.vig ? `<span class="chip cm">${esc(S.vig.health.version)}</span>` : ""),
     tile("actividad", "🕑", "Actividad"),
+    tile("seguridad", "🛡️", "Seguridad"),
     tile("ajustes", "⚙️", "Ajustes"),
   ].join("");
   $("sheet-install").textContent = standalone() ? "✅ El panel ya está instalado como app" : "⬇️ Instalar el panel como app";
@@ -1756,14 +1841,56 @@ function renderSettings() {
     </div>
     <div class="h">Este panel</div>
     <div class="cd kvs">
+      <button class="kv" type="button" data-go="seguridad"><span>Seguridad del panel</span><b>Código, lugares y registro ›</b></button>
       <button class="kv" type="button" id="set-install"><span>Instalar el panel como app</span><b>${standalone() ? "Ya instalado" : "›"}</b></button>
       <div class="kv"><span>Versión del servidor</span><b>${esc(S.vig?.health.version || "—")}</b></div>
       <button class="kv" type="button" id="set-out"><span class="rd">Salir</span><b></b></button>
     </div>
-    <p class="note">La clave del panel se guarda solo en esta pestaña o en la app instalada mientras está abierta.</p></div>`;
+    <p class="note">La clave del panel no se guarda en el navegador: al entrar se abre una sesión que se cierra a los 15 minutos sin uso.</p></div>`;
   $("set-alerts").addEventListener("click", () => { go("vigilancia"); setTimeout(() => $("vig-edit")?.classList.remove("hidden"), 400); });
   $("set-install").addEventListener("click", installApp);
   $("set-out").addEventListener("click", logout);
+}
+
+// ---------- Seguridad del panel ----------
+/** "hoy 2:44 p. m.", "ayer 9:10 p. m." o "28 dic · 9:10 p. m.". */
+const whenText = (ms) => { const d = dd(ms); return d === 0 ? "hoy " + hm(ms) : d === -1 ? "ayer " + hm(ms) : dT(ms); };
+const cmd = (t) => `<code class="cmd">${esc(t)}</code>`;
+async function renderSecurity() {
+  setTop({ back: "ajustes", title: "Seguridad", sub: "Quién entra al panel y lo que se hizo" });
+  loading();
+  let v;
+  try { v = await api("/seguridad"); } catch (err) { return failed(err); }
+  if (S.path !== "seguridad") return;
+  const place = v.ips.length ? v.ips.join(", ") : "Cualquier lugar";
+  const last = v.lastLogin ? [whenText(v.lastLogin.at), v.lastLogin.place].filter(Boolean).join(" · ") : "—";
+  $("view").innerHTML = `<div class="grid2 sec"><div>
+    <div class="h">🛡️ Seguridad del panel</div>
+    <div class="cd kvs">
+      <div class="kv"><span>Verificación en dos pasos</span><b>${v.twoFactor ? '<span class="chip cg">Encendida</span>' : '<span class="chip cr">Apagada</span>'}</b></div>
+      <div class="kv"><span>Entrar solo desde</span><b>${esc(place)} · <button type="button" class="lnk" id="sec-limit">${v.ips.length ? "cambiar" : "limitar"}</button></b></div>
+      <div class="kv"><span>Último ingreso</span><b>${esc(last)}</b></div>
+      <div class="kv"><span>Intentos fallidos (24 h)</span><b class="${v.failed24h ? "rd" : ""}">${v.failed24h}</b></div>
+    </div>
+    ${v.twoFactor ? `<p class="note">Para entrar hacen falta la clave del panel y el código de tu app de códigos. La sesión se cierra a los ${v.idleMinutes} minutos sin uso.</p>`
+      : `<div class="cd sec-off"><b>Enciende el código del panel</b><p class="mu">Así, aunque alguien consiga la clave del panel, no puede entrar sin tu celular. Se hace una sola vez en el servidor:</p>
+      <ol><li>Entra al servidor (la consola de DigitalOcean o SSH).</li><li>Escribe ${cmd("vitrina-panel-2fa")} y escanea el QR con tu app de códigos.</li><li>Escribe el código que te muestra la app para confirmar.</li></ol>
+      <p class="mu small">El código nunca pasa por el chat ni por este panel.</p></div>`}
+  </div><div>
+    <div class="h">📜 Lo que se hizo en el panel</div>
+    <div class="cd kvs log">${v.log.length ? v.log.map((r) => `<div class="kv"><span>${esc(whenText(r.at))}</span><b title="${esc([r.detail, r.place].filter(Boolean).join(" · "))}">${esc(r.action)}</b></div>`).join("")
+      : `<p class="empty">Todavía no hay nada anotado.</p>`}</div>
+    <p class="note">Se anota cada entrada al panel y cada cambio (pagos, planes, precios, contraseñas, suspensiones). Nunca se anotan claves ni contraseñas.</p>
+  </div></div>`;
+  $("sec-limit").addEventListener("click", () => modal(`<h2>Entrar solo desde tus lugares</h2>
+    <p class="mu">Si lo limitas, el panel solo abre desde las direcciones de internet que escribas (la de tu casa o tu oficina). Se cambia en el servidor, no desde aquí:</p>
+    <div class="cmds">
+      <p>Solo desde esta conexión</p>${cmd("vitrina-panel-ips " + (v.yourIp || "TU-DIRECCIÓN"))}
+      <p>Desde varias direcciones</p>${cmd("vitrina-panel-ips 1.2.3.4,5.6.7.8")}
+      <p>Volver a cualquier lugar</p>${cmd("vitrina-panel-ips todos")}
+    </div>
+    ${v.yourIp ? `<p class="note">Tu dirección ahora: <b>${esc(v.yourIp)}</b>. Si tu internet cambia de dirección, el panel no abrirá: entra al servidor y escríbela otra vez.</p>` : ""}
+    <div class="end"><button class="btn" data-close type="button">Entendido</button></div>`));
 }
 
 // Al pasar de celular a computadora (o al revés) se acomoda Inicio.

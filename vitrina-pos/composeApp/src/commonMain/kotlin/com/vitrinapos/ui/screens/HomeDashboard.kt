@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -100,6 +101,9 @@ object TallerNav {
     var chip by mutableStateOf<String?>(null)
 }
 
+/** El Inicio en el celular (o pantalla angosta): caja en tres partes, contenido centrado y barras de "antes" más claras en oscuro. */
+internal val LocalHomePhone = androidx.compose.runtime.compositionLocalOf { false }
+
 // ---------------- Colores ----------------
 
 internal object HomeColors {
@@ -113,7 +117,7 @@ internal object HomeColors {
     @Composable fun blueBg() = if (AppTheme.extra.isDark) Color(0xFF1E2A44) else Color(0xFFEAF0FD)
     @Composable fun yellowBg() = if (AppTheme.extra.isDark) Color(0xFF332A17) else Color(0xFFFFF6E0)
     @Composable fun barNow() = if (AppTheme.extra.isDark) Color(0xFF4FC3A1) else green
-    @Composable fun barBefore() = if (AppTheme.extra.isDark) Color(0xFF3A4240) else Color(0xFFDDE4E1)
+    @Composable fun barBefore() = if (AppTheme.extra.isDark) (if (LocalHomePhone.current) Color(0xFF7D8F89) else Color(0xFF3A4240)) else Color(0xFFDDE4E1)
     @Composable fun grid() = if (AppTheme.extra.isDark) Color(0xFF2E3432) else Color(0xFFEDF1EF)
 
     fun method(m: String): Color = when (m) {
@@ -160,7 +164,9 @@ private fun IconTile(icon: ImageVector, bg: Color, size: Dp = 26.dp) {
 internal fun KpiCard(icon: ImageVector, iconBg: Color, label: String, value: String, sub: @Composable () -> Unit, modifier: Modifier, onClick: (() -> Unit)? = null) {
     Surface(modifier.then(if (onClick != null) Modifier.clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick) else Modifier),
         shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line)) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+        val phone = LocalHomePhone.current
+        Column(Modifier.then(if (phone) Modifier.fillMaxHeight() else Modifier).padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = if (phone) Arrangement.Center else Arrangement.Top) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconTile(icon, iconBg)
                 Spacer(Modifier.width(8.dp))
@@ -454,6 +460,10 @@ internal fun CashBlock() {
     val accent = if (open != null) ex.ok.let { if (dark) it else HomeColors.green } else ex.cta
     val bg = if (open != null) (if (dark) Color(0xFF1C3029) else Color(0xFFE3F5EE)) else (if (dark) Color(0xFF3A2418) else Color(0xFFFDEDE7))
     val onAccent = if (dark) Color(0xFF10201B) else Color.White
+    if (LocalHomePhone.current) {
+        CashBlockPhone(open, blind, expected, lastClosed, accent, bg)
+        return
+    }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bg).border(1.5.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
             .clickable { app.open(Screen.Cash) }.padding(horizontal = 14.dp, vertical = 12.dp).testTag(if (open != null) "inicio-caja-abierta" else "inicio-caja-cerrada"),
@@ -486,6 +496,98 @@ internal fun CashBlock() {
         val btn = if (open != null) ex.cta else (if (dark) ex.ok else HomeColors.green)
         Text(if (open != null) "Cerrar caja" else "Abrir caja", color = if (open != null) ex.onCta else onAccent, fontWeight = FontWeight.Black, fontSize = 13.sp, maxLines = 1,
             modifier = Modifier.clip(RoundedCornerShape(11.dp)).background(btn).clickable { app.open(Screen.Cash) }.padding(horizontal = 14.dp, vertical = 9.dp))
+    }
+}
+
+/**
+ * La caja en el celular (maqueta aprobada): arriba la caja registradora, "Caja" y ABIERTA/CERRADA; en el medio dos
+ * cuadros (desde cuándo y cuánto hay); abajo el botón a todo lo ancho.
+ */
+@Composable
+private fun CashBlockPhone(open: CashSession?, blind: Boolean, expected: Long?, lastClosed: CashSession?, accent: Color, bg: Color) {
+    val app = LocalAppState.current
+    val ex = AppTheme.extra
+    val dark = ex.isDark
+    val onAccent = if (dark) Color(0xFF10201B) else Color.White
+    val shape = RoundedCornerShape(16.dp)
+    fun whenText(at: Long) = "${Time.relativeDay(at)} ${Time.time(at)}"
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(bg).border(1.5.dp, accent.copy(alpha = 0.45f), shape)
+            .clickable { app.open(Screen.Cash) }.padding(14.dp).testTag(if (open != null) "inicio-caja-abierta" else "inicio-caja-cerrada"),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val tile = if (open != null) listOf(Color(0xFF5FD3B0), Color(0xFF2F9E7F)) else listOf(Color(0xFFFFA06B), Color(0xFFE86F35))
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(tile)), contentAlignment = Alignment.Center) {
+                CashRegisterIcon(locked = open == null, modifier = Modifier.size(30.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("Caja", fontWeight = FontWeight.Black, fontSize = 16.sp)
+                Spacer(Modifier.height(3.dp))
+                Row(Modifier.clip(RoundedCornerShape(99.dp)).background(accent).padding(horizontal = 9.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(onAccent))
+                    Spacer(Modifier.width(5.dp))
+                    Text(if (open != null) "ABIERTA" else "CERRADA", color = onAccent, fontWeight = FontWeight.Black, fontSize = 11.sp, letterSpacing = 0.4.sp)
+                }
+            }
+        }
+        val boxes = buildList {
+            if (open != null) {
+                add("Abierta desde" to whenText(open.openedAt))
+                if (!blind && expected != null) add("En caja" to Money.format(expected, app.settings.currencySymbol))
+            } else {
+                val closed = lastClosed?.closedAt
+                add((if (closed != null) "Se cerró" else "Todavía") to (closed?.let(::whenText) ?: "Sin abrir"))
+                add("Para vender" to "Ábrela")
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            boxes.forEach { (label, value) ->
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().heightIn(min = 62.dp).clip(RoundedCornerShape(12.dp))
+                        .background(if (dark) Color.Black.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.7f)).padding(horizontal = 6.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = ex.muted, textAlign = TextAlign.Center, maxLines = 1)
+                    Text(value, fontSize = 16.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        val btn = if (open != null) ex.cta else (if (dark) ex.ok else HomeColors.green)
+        Box(
+            Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(12.dp)).background(btn).clickable { app.open(Screen.Cash) }.testTag("inicio-caja-boton"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(if (open != null) "Cerrar caja" else "Abrir caja", color = if (open != null) ex.onCta else onAccent, fontWeight = FontWeight.Black, fontSize = 14.5.sp, maxLines = 1)
+        }
+    }
+}
+
+/** La caja registradora (pantalla, teclas y gaveta) en blanco; cerrada lleva un candadito en la esquina. */
+@Composable
+internal fun CashRegisterIcon(locked: Boolean, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val k = size.minDimension / 48f
+        fun r(x: Float, y: Float, w: Float, h: Float, rad: Float, c: Color) =
+            drawRoundRect(c, Offset(x * k, y * k), Size(w * k, h * k), CornerRadius(rad * k))
+        val w = Color.White; val shade = Color.Black.copy(alpha = 0.16f)
+        r(10f, 5f, 20f, 9f, 2.5f, w.copy(alpha = 0.95f)); r(13f, 8f, 14f, 3f, 1f, shade)
+        r(18f, 13f, 4f, 5f, 0f, w)
+        val body = Path().apply {
+            moveTo(11f * k, 17f * k); lineTo(37f * k, 17f * k)
+            quadraticBezierTo(40f * k, 17f * k, 40f * k, 20f * k); lineTo(42f * k, 34f * k)
+            lineTo(6f * k, 34f * k); lineTo(8f * k, 20f * k); quadraticBezierTo(8f * k, 17f * k, 11f * k, 17f * k); close()
+        }
+        drawPath(body, w)
+        for (row in 0..1) for (col in 0..2) drawCircle(shade, 1.6f * k, Offset((14f + col * 5.5f) * k, (23f + row * 5f) * k))
+        r(30f, 21f, 6f, 9f, 1.5f, shade)
+        r(4f, 34f, 40f, 9f, 2.5f, w); r(19f, 37.5f, 10f, 2f, 1f, shade)
+        if (locked) {
+            val c = Offset(38f * k, 35f * k)
+            drawCircle(Color(0xFF2A1305), 10f * k, c); drawCircle(w, 10f * k, c, style = Stroke(1.6f * k))
+            drawArc(w, 180f, 180f, false, Offset(34.5f * k, 28.5f * k), Size(7f * k, 7f * k), style = Stroke(2f * k))
+            r(33f, 33f, 10f, 7f, 1.8f, w)
+        }
     }
 }
 
@@ -540,7 +642,7 @@ private fun TallerTile(n: Int, label: String, fg: Color, bg: Color, modifier: Mo
         modifier.offset(y = if (on) (-2).dp else 0.dp).clip(RoundedCornerShape(12.dp)).background(bg)
             .border(1.5.dp, if (on) fg else Color.Transparent, RoundedCornerShape(12.dp))
             .hoverable(hover).clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         Text(n.toString(), color = fg, fontWeight = FontWeight.Black, fontSize = 22.sp)
         Text(label, color = fg, fontWeight = FontWeight.ExtraBold, fontSize = 11.5.sp, maxLines = 1)
@@ -763,11 +865,13 @@ internal fun HomeKpis(todaySales: List<Sale>, allSales: List<Sale>, wide: Boolea
 @Composable
 internal fun QuickTiles(items: List<Triple<ImageVector, String, Screen>>) {
     val app = LocalAppState.current
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Los cuatro del mismo alto, con el ícono y el nombre en el medio (aunque uno tenga una línea y otro dos).
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items.forEach { (icon, label, screen) ->
             Surface(onClick = { app.open(screen) }, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, AppTheme.extra.line), modifier = Modifier.weight(1f)) {
-                Column(Modifier.padding(vertical = 10.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                border = BorderStroke(1.dp, AppTheme.extra.line), modifier = Modifier.weight(1f).fillMaxHeight()) {
+                Column(Modifier.fillMaxSize().padding(vertical = 10.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center) {
                     val c = com.vitrinapos.ui.theme.IconColors.of(icon, AppTheme.extra.isDark) ?: MaterialTheme.colorScheme.primary
                     Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(c.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
                         com.vitrinapos.ui.theme.AppIcon(icon, null, 19.dp)
