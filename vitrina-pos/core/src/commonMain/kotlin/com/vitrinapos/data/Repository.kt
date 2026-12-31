@@ -7688,6 +7688,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     suspend fun unitsOf(productId: Long) = withContext(io) { db.inventoryQueries.unitsByProduct(productId).executeAsList() }
 
+    /** De estos IMEI, los que ya están en existencia (en cualquier producto): IMEI → (producto, nombre). Así la ficha avisa antes de guardar. */
+    suspend fun unitOwners(serials: List<String>): Map<String, Pair<Long, String>> = withContext(io) {
+        cleanSerials(serials).distinct().mapNotNull { sn ->
+            db.inventoryQueries.availableUnit(sn).executeAsOneOrNull()?.let { u ->
+                sn to (u.productId to (db.productQueries.selectById(u.productId).executeAsOneOrNull()?.fullName ?: "otro producto"))
+            }
+        }.toMap()
+    }
+
     suspend fun searchUnits(q: String) = withContext(io) { db.inventoryQueries.searchUnits(q.trim().uppercase()).executeAsList() }
 
     /** Kardex de un producto: saldo anterior y movimientos del periodo. */

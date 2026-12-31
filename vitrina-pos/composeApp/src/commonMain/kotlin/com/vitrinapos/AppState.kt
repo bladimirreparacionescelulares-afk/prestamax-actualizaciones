@@ -951,6 +951,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     // ---------- Carrito ----------
 
+    /** Ficha del producto: "Es el código del modelo" (no es un IMEI). "producto:código"; no vuelve a avisar mientras la app siga abierta. */
+    val modelCodesOk = mutableStateListOf<String>()
     val cart = mutableStateListOf<CartLine>()
     var cartClient by mutableStateOf<Client?>(null)
     var cartDiscount by mutableStateOf(0L)

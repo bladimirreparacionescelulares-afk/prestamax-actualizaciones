@@ -569,6 +569,11 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     var variantName by remember { mutableStateOf("") }
     // Los IMEI en existencia de este producto, siempre al día (al volver de registrar IMEI ya no dice "Faltan").
     val liveUnits by app.repo.availableUnits.collectAsState()
+    // IMEI escritos en la ficha (maqueta maq-imei-ficha): se registran al guardar. Los que ya están en existencia salen en rojo.
+    val newImeis = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    var imeiOwners by remember { mutableStateOf<Map<String, Pair<Long, String>>>(emptyMap()) }
+    val newImeiList = newImeis.toList()
+    LaunchedEffect(newImeiList) { imeiOwners = if (newImeiList.isEmpty()) emptyMap() else runCatching { app.repo.unitOwners(newImeiList) }.getOrDefault(emptyMap()) }
     val packs = remember { androidx.compose.runtime.mutableStateListOf<com.vitrinapos.data.Pack>() }
     // Envases retornables (74): "Lleva envase" (el depósito que se cobra aparte al venderlo).
     val envForm = rememberEnvaseForm(id)
@@ -698,7 +703,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     val belowCost = cutPrice != null && com.vitrinapos.data.Offers.belowCost(cutPrice, cost ?: 0)
     val recipeOn = !isService && !serialized && recipeForm.active
     val recipeCost = if (recipeOn) recipeForm.cost(recipeIngs) else null
-    val snapshot = listOf(name, code, categoryId, areaId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh, offerPrice, offerUntil, askPrice, askDetail, buyUnit, carcass, cutMode, discountText, discountUntil, recipeForm.dirty(), wholesale, bookSpa)
+    val snapshot = listOf(name, code, categoryId, areaId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh, offerPrice, offerUntil, askPrice, askDetail, buyUnit, carcass, cutMode, discountText, discountUntil, recipeForm.dirty(), wholesale, bookSpa, newImeiList)
     val asks = isService && askPrice && (sessions ?: 0.0) <= 0
     val bookSpaShown = app.sees(com.vitrinapos.data.Feature.SPA, s) && isService && (sessions ?: 0.0) <= 0 && !membership
     val bookSpaNow = if (bookSpaTouched) bookSpa else com.vitrinapos.data.Bookings.looksSpa(name, "", "", 0, 0)
@@ -713,7 +718,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     /** El producto como queda con lo que hay en la ficha (al guardar; y al abrirla, lo que se veía). */
     fun draft(): ProductDraft = ProductDraft(
         id = id, name = name, code = code, categoryId = categoryId, supplierId = supplierId,
-        cost = recipeCost ?: cost ?: 0, price = price ?: 0, initialStock = if (id == null) stock ?: 0.0 else 0.0,
+        cost = recipeCost ?: cost ?: 0, price = price ?: 0, initialStock = if (id == null) (if (serialized && !isService && newImeis.isNotEmpty()) 0.0 else stock ?: 0.0) else 0.0,
         minStock = minStock ?: 0.0, unit = unit, taxable = com.vitrinapos.data.Itbis.draftOf(taxChoice).first,
         taxRate = com.vitrinapos.data.Itbis.draftOf(taxChoice).second, trackStock = (if (recipeOn) recipeForm.trackStock(trackStock) else trackStock) && !isService,
         imagePath = imagePath, description = description, isService = isService,
@@ -752,6 +757,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
             errorTry++
             return
         }
+        val imeiBoxOn = serialized && !isService && app.can(com.vitrinapos.data.Permission.ADJUST_STOCK)
+        if (imeiBoxOn && newImeis.any { it in imeiOwners }) { app.toast("Hay IMEI en rojo que ya están en existencia: quítalos para guardar"); return }
         // Con la rebaja debajo del costo: se avisa y se pregunta (quien no ve el costo no recibe el aviso).
         if (belowCost && !belowOk && (app.can(com.vitrinapos.data.Permission.COST_EDIT) || app.can(com.vitrinapos.data.Permission.REPORTS)) && !asks) { belowAsk = another; return }
         saving = true
@@ -760,13 +767,26 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
             if (original?.imagePath != null && original?.imagePath != imagePath) app.repo.deleteImage(original?.imagePath)
             if (!isService) envForm.saveIfChanged(app, newId, if (sellsByPack) packs.toList() else emptyList())
             if (!isService) recipeForm.saveIfChanged(app, newId)?.let { app.toast("La receta no se guardó: $it") }
+            // Los IMEI de la ficha, ya con el producto guardado (con "Con IMEI" encendido). Si no entran, el producto queda
+            // guardado y se abre su pantalla de IMEI para registrarlos ahí (no se vuelve a guardar la ficha: crearía otro).
+            val imeis = if (imeiBoxOn) newImeis.toList() else emptyList()
+            if (imeis.isNotEmpty()) {
+                val err = runCatching { app.repo.addUnits(newId, imeis) }.exceptionOrNull()
+                if (err != null) {
+                    saved = true; app.unsaved = null
+                    app.toast("El producto se guardó, pero los IMEI no: ${err.message ?: "inténtalo otra vez"}")
+                    app.replace(Screen.ProductUnits(newId))
+                    return@launch
+                }
+            }
             // Por peso y con algo nuevo para la báscula: "¿Enviarlo a la báscula ahora?" (con IP) o el recordatorio. Se lee
             // antes de salir de la pantalla (al salir, esto se detiene).
             val scaleNext = runCatching { app.repo.productById(newId) }.getOrNull()?.let { app.scaleAfterSave(original, it) }
                 ?: com.vitrinapos.data.ScaleSend.AfterSave.NONE
             saved = true
             app.unsaved = null
-            app.toast(if (id == null) (if (isService) "Servicio guardado" else "Producto guardado") else "Cambios guardados")
+            app.toast((if (id == null) (if (isService) "Servicio guardado" else "Producto guardado") else "Cambios guardados") +
+                (if (imeis.isNotEmpty()) " · ${imeis.size} IMEI ${if (imeis.size == 1) "listo" else "listos"} para vender" else ""))
             if (another) app.replace(Screen.ProductForm(key = newId, weighed = weighed)) else app.back()
             val askLabels = id == null && !another && app.settingsNow.labelAskOnSave
             // "Guardar y crear otro" (entrando varios): sin la pregunta, solo el recordatorio.
@@ -972,6 +992,17 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                         TextButton(onClick = { code = "" }, contentPadding = PaddingValues(0.dp)) { Text("Quitar este código ›", fontWeight = FontWeight.Bold, color = fg) }
                     }
                 }
+                // Producto con IMEI y 15 números en "Código de barras": casi siempre es el IMEI de una unidad puesto en el lugar equivocado.
+                val imeiCodeKey = "${id ?: 0}:${code.trim()}"
+                if (serialized && !isService && app.can(com.vitrinapos.data.Permission.ADJUST_STOCK) && ImeiPlan.looksLikeImei(code) && imeiCodeKey !in app.modelCodesOk)
+                    ImeiInCodeWarning(
+                        onMove = {
+                            val c = code.trim().uppercase()
+                            if (c !in newImeis && liveUnits.none { it.productId == id && it.serial == c }) newImeis += c
+                            code = ""
+                        },
+                        onKeep = { app.modelCodesOk += imeiCodeKey },
+                    )
             }
         }
 
@@ -1167,7 +1198,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                                     .padding(horizontal = 14.dp, vertical = 8.dp),
                             ) {
                                 Text("Hay ahora", fontSize = 12.sp, color = AppTheme.extra.muted)
-                                Text(com.vitrinapos.data.Units.count(products.firstOrNull { it.id == id }?.stock ?: original?.stock ?: 0.0, unit) + " · " + (if (serialized) "IMEI" else "Ajustar"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                Text(com.vitrinapos.data.Units.count(products.firstOrNull { it.id == id }?.stock ?: original?.stock ?: 0.0, unit) + " · " + (if (serialized) "${liveUnits.count { it.productId == id }} con IMEI" else "Ajustar"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                 original?.let { o -> com.vitrinapos.data.Packs.stockText(o.copy(packs = com.vitrinapos.data.Packs.encode(packs.toList()))) }?.let {
                                     Text(it, fontSize = 12.sp, color = AppTheme.extra.muted)
                                 }
@@ -1177,7 +1208,13 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                     }
                     if (app.sees(com.vitrinapos.data.Feature.IMEI, s) || serialized) ToggleRow("Con IMEI o número de serie", "Celulares y equipos: cada unidad se registra y se vende por su IMEI",
                         serialized, { serialized = it; if (it) trackStock = true }, tag = "con-imei")
-                    if (serialized && id != null) {
+                    val imeiBoxOn = serialized && !isService && app.can(com.vitrinapos.data.Permission.ADJUST_STOCK)
+                    if (imeiBoxOn) ProductImeiBox(
+                        productId = id, stock = id?.let { pid -> products.firstOrNull { it.id == pid }?.stock ?: original?.stock } ?: 0.0,
+                        existing = if (id == null) emptyList() else liveUnits.filter { it.productId == id }.map { it.serial },
+                        pending = newImeis, owners = imeiOwners, wide = wide,
+                        onOpenUnits = id?.let { pid -> { app.open(Screen.ProductUnits(pid)) } },
+                    ) else if (serialized && id != null) {
                         // La existencia al día (registrar IMEI de más la sube) y no la de cuando se abrió la ficha.
                         val stockNow = products.firstOrNull { it.id == id }?.stock ?: original?.stock ?: 0.0
                         val unitsWithImei = liveUnits.count { it.productId == id }
@@ -1193,7 +1230,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                             }
                         }
                     }
-                    if (serialized && id == null) Text("Las unidades entran con una compra (Más → Inventario) o registrando sus IMEI después de guardar.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    if (serialized && id == null && !imeiBoxOn) Text("Las unidades entran con una compra (Más → Inventario) o registrando sus IMEI después de guardar.", fontSize = 12.sp, color = AppTheme.extra.muted)
                     if (app.pharmaOn(s) && id != null && !serialized) original?.let { o -> ProductLotsSection(products.firstOrNull { it.id == o.id } ?: o) }
                 }
             }
