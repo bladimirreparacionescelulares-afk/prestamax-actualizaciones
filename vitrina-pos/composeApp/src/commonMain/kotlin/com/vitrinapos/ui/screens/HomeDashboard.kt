@@ -236,10 +236,14 @@ internal fun SalesChartCard(modifier: Modifier, reload: Any?) {
     // "En vivo": cada venta lo recarga y la raya de "Ahora" camina sola.
     val now by produceState(Time.now()) { while (true) { delay(60_000); value = Time.now() } }
     val dayStart = Time.startOfDay(now)
-    val chart by produceState<HomeStats.Chart?>(null, mode, reload, dayStart, now / 600_000) {
-        val sales = app.repo.salesBetween(HomeStats.from(mode, dayStart), Long.MAX_VALUE)
-        value = HomeStats.chart(mode, sales, dayStart, Time.now())
+    // La gráfica guarda de qué periodo es: al cambiar de Mes a Semana, mientras llega la nueva, la del mes (31 barras)
+    // no se usa con los nombres de la semana (7): eso cerraba la app.
+    val loaded by produceState<Pair<HomeStats.Mode, HomeStats.Chart>?>(null, mode, reload, dayStart, now / 600_000) {
+        val m = mode
+        val sales = app.repo.salesBetween(HomeStats.from(m, dayStart), Long.MAX_VALUE)
+        value = m to HomeStats.chart(m, sales, dayStart, Time.now())
     }
+    val chart = loaded?.takeIf { it.first == mode }?.second
     HomeCard(
         when (mode) { HomeStats.Mode.DAY -> "Cómo va el día"; HomeStats.Mode.WEEK -> "Cómo va la semana"; HomeStats.Mode.MONTH -> "Cómo va el mes" },
         modifier.testTag("inicio-grafico"),
@@ -251,10 +255,13 @@ internal fun SalesChartCard(modifier: Modifier, reload: Any?) {
                 HomeStats.Mode.WEEK -> "Esta semana" to "La pasada"
                 HomeStats.Mode.MONTH -> "Este mes" to HomeStats.monthName(HomeStats.lastMonthToDate(now).first).replaceFirstChar { it.uppercase() }
             }
-            LegendDot(HomeColors.barNow(), nowName)
-            Spacer(Modifier.width(12.dp))
-            LegendDot(HomeColors.barBefore(), beforeName)
-            Spacer(Modifier.weight(1f))
+            // La leyenda cede espacio (se mide después): Hoy / Semana / Mes nunca se corta.
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                LegendDot(HomeColors.barNow(), nowName, Modifier.weight(1f, fill = false))
+                Spacer(Modifier.width(12.dp))
+                LegendDot(HomeColors.barBefore(), beforeName, Modifier.weight(1f, fill = false))
+            }
+            Spacer(Modifier.width(8.dp))
             Segmented(HomeStats.Mode.entries.map { it.label }, mode.ordinal) { mode = HomeStats.Mode.entries[it] }
         }
         val c = chart
@@ -274,11 +281,11 @@ internal fun SalesChartCard(modifier: Modifier, reload: Any?) {
 
 private fun barName(mode: HomeStats.Mode, i: Int, c: HomeStats.Chart): String = when (mode) {
     HomeStats.Mode.DAY -> {
-        val l = c.bars[i].label
-        val h = l.dropLast(1).toInt().let { if (l.endsWith("p")) (if (it == 12) 12 else it + 12) else (if (it == 12) 0 else it) }
+        val l = c.bars.getOrNull(i)?.label.orEmpty()
+        val h = (l.dropLast(1).toIntOrNull() ?: 0).let { if (l.endsWith("p")) (if (it == 12) 12 else it + 12) else (if (it == 12) 0 else it) }
         HomeStats.hourName(h)
     }
-    HomeStats.Mode.WEEK -> listOf("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")[i]
+    HomeStats.Mode.WEEK -> listOf("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo").getOrElse(i) { c.bars.getOrNull(i)?.label.orEmpty() }
     HomeStats.Mode.MONTH -> "Día ${i + 1}"
 }
 
@@ -292,11 +299,11 @@ private fun LiveDot() {
 }
 
 @Composable
-private fun LegendDot(color: Color, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun LegendDot(color: Color, label: String, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
         Spacer(Modifier.width(5.dp))
-        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted, maxLines = 1)
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -308,6 +315,7 @@ internal fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> 
         options.forEachIndexed { i, o ->
             val on = i == selected
             Text(o, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, color = if (on) AppTheme.extra.ink else AppTheme.extra.muted,
+                maxLines = 1, softWrap = false,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).then(if (on) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier)
                     .clickable { onSelect(i) }.padding(horizontal = 11.dp, vertical = 5.dp).testTag("grafico-$o"))
         }
