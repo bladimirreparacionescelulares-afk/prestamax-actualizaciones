@@ -2,6 +2,8 @@
 
 package com.vitrinapos.ui.screens
 
+import com.vitrinapos.data.isInitial
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -267,6 +269,8 @@ fun ReceivablesScreen() {
     var paying by remember { mutableStateOf<Debts.Row?>(null) }
     var creditPay by remember { mutableStateOf<OweItem?>(null) }
     var fiadoPay by remember { mutableStateOf<Long?>(null) }
+    var showCollected by remember { mutableStateOf(false) }
+    if (showCollected) data?.let { d -> CollectedSheet(d, tab == 1, sym) { showCollected = false } }
     fiadoPay?.let { id -> FiadoCollectSheet(id) { fiadoPay = null } }
     if (adding) AddDebtSheet(onDismiss = { adding = false; DebtPreview.addOpen = false }) { kind -> adding = false; DebtPreview.addOpen = false; app.open(Screen.DebtForm(kind)) }
     paying?.let { r -> DebtPayDialog(r) { paying = null } }
@@ -312,7 +316,7 @@ fun ReceivablesScreen() {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (wide) 16.dp else 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OweHero(d, tab == 1, sym, wide)
+                    OweHero(d, tab == 1, sym, wide) { showCollected = true }
                     val tabs: @Composable (Modifier) -> Unit = { m ->
                         if (canPersonal) Box(m) {
                             SegPills(listOf("0" to "🏪 Del negocio · ${biz.size}", "1" to "🔒 Personales · ${mine.size}"), tab.toString(), "tab",
@@ -363,7 +367,7 @@ fun ReceivablesScreen() {
 
 /** Arriba: cuánto te deben en grande (verde lo del negocio, morado lo personal) con lo vencido, lo cobrado este mes y los intereses. */
 @Composable
-private fun OweHero(d: ReceivablesData, personal: Boolean, sym: String, wide: Boolean) {
+private fun OweHero(d: ReceivablesData, personal: Boolean, sym: String, wide: Boolean, onCollected: () -> Unit = {}) {
     val owed: Long; val late: Long; val collected: Long; val interest: Long
     if (personal) {
         val s = debtSummary(d.debts.filter { it.personal })
@@ -374,7 +378,7 @@ private fun OweHero(d: ReceivablesData, personal: Boolean, sym: String, wide: Bo
         // Fiados de equipos: su venta vence con la última cuota; lo vencido es lo de sus cuotas atrasadas.
         val fiadoSales = d.fiados.mapNotNull { it.f.saleId }.toSet()
         late = d.sales.filter { it.id !in fiadoSales && overdueDays(it) > 0 }.sumOf { it.balance } + ds.lateAmount + d.fiados.filter { it.lateDays > 0 }.sumOf { it.owed }
-        collected = d.credits.filter { it.status == CreditStatus.OK }.sumOf { it.amount } + ds.collectedMonth
+        collected = d.credits.filter { it.status == CreditStatus.OK && !it.isInitial() }.sumOf { it.amount } + ds.collectedMonth
         interest = ds.interestYear
     }
     val brush = androidx.compose.ui.graphics.Brush.linearGradient(
@@ -388,8 +392,13 @@ private fun OweHero(d: ReceivablesData, personal: Boolean, sym: String, wide: Bo
             com.vitrinapos.ui.components.FitText(Money.whole(owed, sym), 40.sp, fontWeight = FontWeight.Black, color = Color.White, minSize = 24.sp)
         }
         stats.forEach { (l, v, red) ->
-            AppCard(Modifier.weight(1f).fillMaxHeight(), padding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)) {
-                Text(l, fontSize = 13.5.sp, color = AppTheme.extra.muted, fontWeight = FontWeight.SemiBold)
+            val isCollected = l.startsWith("Cobrado")
+            AppCard(Modifier.weight(1f).fillMaxHeight().then(if (isCollected) Modifier.testTag("cobrado-mes-tarjeta") else Modifier),
+                onClick = if (isCollected) onCollected else null, padding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(l, fontSize = 13.5.sp, color = AppTheme.extra.muted, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    if (isCollected) Text("Ver ›", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
                 com.vitrinapos.ui.components.FitText(Money.whole(v, sym), 26.sp, fontWeight = FontWeight.Black, minSize = 16.sp,
                     color = when { red && v > 0 -> AppTheme.extra.danger; l.startsWith("Cobrado") && v > 0 -> MaterialTheme.colorScheme.primary; else -> MaterialTheme.colorScheme.onSurface })
             }
@@ -399,7 +408,8 @@ private fun OweHero(d: ReceivablesData, personal: Boolean, sym: String, wide: Bo
         com.vitrinapos.ui.components.FitText(Money.whole(owed, sym), 32.sp, fontWeight = FontWeight.Black, color = Color.White, minSize = 20.sp)
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             stats.forEach { (l, v, red) ->
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.13f)).padding(horizontal = 8.dp, vertical = 7.dp)) {
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.13f))
+                    .then(if (l.startsWith("Cobrado")) Modifier.clickable(onClick = onCollected).testTag("cobrado-mes-tarjeta") else Modifier).padding(horizontal = 8.dp, vertical = 7.dp)) {
                     Text(l, fontSize = 11.sp, color = Color.White.copy(alpha = 0.85f), maxLines = 1)
                     com.vitrinapos.ui.components.FitText(Money.whole(v, sym), 15.sp, fontWeight = FontWeight.Black, minSize = 11.sp,
                         color = if (red && v > 0) Color(0xFFFFD2CD) else Color.White)
@@ -1464,3 +1474,49 @@ fun DebtDueCard() {
     }
 }
 
+
+/** Un cobro del mes en la lista de "Cobrado este mes". */
+private class CollectedRow(val name: String, val detail: String, val amount: Long, val at: Long, val saleId: Long?)
+
+/**
+ * "Cobrado este mes", abierto: cada abono que entró este mes (de quién, cuándo, cómo y de qué venta o deuda), con el total.
+ * No entra el abono inicial de una venta a crédito: se pagó al comprar, no es una deuda cobrada.
+ */
+@Composable
+private fun CollectedSheet(d: ReceivablesData, personal: Boolean, sym: String, onDismiss: () -> Unit) {
+    val app = LocalAppState.current
+    val month = Time.startOfMonth()
+    val rows = buildList {
+        if (!personal) d.credits.filter { it.status == CreditStatus.OK && !it.isInitial() }.forEach { p ->
+            val who = p.clientId?.let { d.clients[it]?.name } ?: "Cliente"
+            add(CollectedRow(who, "Recibo #${p.number} · ${p.method}" + if (p.note.isNotBlank()) " · ${p.note}" else "", p.amount, p.createdAt, p.saleId))
+        }
+        d.debts.filter { it.personal == personal }.forEach { r ->
+            r.ok.filter { it.createdAt >= month }.forEach { p ->
+                add(CollectedRow(r.d.clientName, "Deuda · ${p.method}" + if (p.interest > 0) " · interés ${Money.format(p.interest, sym)}" else "", p.amount, p.createdAt, null))
+            }
+        }
+    }.sortedByDescending { it.at }
+    AdaptiveSheet(onDismiss = onDismiss, width = 560.dp, maxHeight = 700.dp, tag = "cobrado-mes-ventana") { _ ->
+        SheetTitle("Cobrado este mes", onDismiss, "${rows.size} ${if (rows.size == 1) "abono" else "abonos"} · ${Money.format(rows.sumOf { it.amount }, sym)}")
+        Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState())) {
+            if (rows.isEmpty()) Text("Este mes todavía no se ha cobrado nada.", color = AppTheme.extra.muted, modifier = Modifier.padding(vertical = 16.dp))
+            rows.forEachIndexed { i, r ->
+                if (i > 0) com.vitrinapos.ui.components.Divider()
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                    .then(if (r.saleId != null) Modifier.clickable { onDismiss(); app.open(Screen.SaleDetail(r.saleId)) } else Modifier)
+                    .padding(vertical = 10.dp, horizontal = 4.dp).testTag("cobrado-fila"), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(r.name, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text("${Time.shortDate(r.at)} ${Time.time(r.at)} · ${r.detail}", fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 2)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(Money.format(r.amount, sym), fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("No cuenta el abono inicial de las ventas a crédito: ese dinero se pagó al momento de comprar, no es una deuda cobrada.",
+                fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(bottom = 8.dp))
+        }
+    }
+}

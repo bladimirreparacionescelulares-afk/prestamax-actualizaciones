@@ -1,5 +1,7 @@
 package com.vitrinapos.ui.screens
 
+import com.vitrinapos.data.isInitial
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -367,7 +369,7 @@ fun SaleCreditCard(sale: Sale) {
         }
         rows.forEach { r ->
             KeyValue(
-                "${if (r.note == "Abono inicial") "Abono inicial" else "Recibo #${r.number}"} · ${Time.shortDate(r.createdAt)} · ${r.method}" +
+                "${if (r.isInitial()) com.vitrinapos.data.INITIAL_PAYMENT_NOTE else "Recibo #${r.number}"} · ${Time.shortDate(r.createdAt)} · ${r.method}" +
                     if (r.status == CreditStatus.VOID) " · anulado" else "",
                 Money.format(r.amount, sym),
             )

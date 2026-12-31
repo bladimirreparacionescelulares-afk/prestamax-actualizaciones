@@ -308,6 +308,14 @@ data class DiscountBatch(val done: Int, val replaced: Int, val skipped: List<Str
 @Serializable
 data class EntryLine(val productId: Long, val qty: Double, val newCost: Long?)
 
+/**
+ * El primer recibo de una venta a crédito: lo que el cliente dejó al comprar. No es una deuda cobrada (se pagó en el momento
+ * de la venta), así que "Cobrado este mes" de Por cobrar no lo cuenta.
+ */
+const val INITIAL_PAYMENT_NOTE = "Abono inicial"
+
+fun com.vitrinapos.db.CreditPayment.isInitial(): Boolean = note == INITIAL_PAYMENT_NOTE
+
 object PaymentMethods {
     const val CASH = "Efectivo"
     const val CARD = "Tarjeta"
@@ -6466,7 +6474,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             if (paid > 0) {
                 val n = db.creditQueries.nextNumber().executeAsOne()
                 db.creditQueries.insert(n, op.clientId, saleId, paid, op.downMethod.ifBlank { PaymentMethods.CASH },
-                    "Abono inicial", op.userName, op.deviceId, op.createdAt)
+                    INITIAL_PAYMENT_NOTE, op.userName, op.deviceId, op.createdAt)
                 tagBranch("creditPayment", db.creditQueries.lastId().executeAsOne())
                 bankForCredit(n, op.downMethod.ifBlank { PaymentMethods.CASH }, paid, op.pays.singleOrNull()?.accountId, op.clientName, op.deviceId, op.userName, op.createdAt)
             }

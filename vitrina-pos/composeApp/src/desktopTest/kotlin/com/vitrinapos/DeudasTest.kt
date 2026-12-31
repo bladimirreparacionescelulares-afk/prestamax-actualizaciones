@@ -16,6 +16,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
@@ -233,6 +235,43 @@ class DeudasTest {
             waitFor { has("Por cobrar") }
             assertTrue(!has("Personales", substring = true))
             assertTrue(!has("Juan", substring = true))
+        }
+        g.repo.close()
+    }
+
+    /**
+     * "Cobrado este mes" no cuenta el abono inicial de una venta a crédito (se pagó al comprar) y, al tocarlo, sale la lista de
+     * los abonos: el de RD$300 sí, el inicial de RD$500 no. En la computadora y el celular.
+     */
+    @Test
+    fun cobradoDelMesSinAbonoInicialYConSuLista() {
+        val g = graph()
+        runBlocking {
+            val r = g.repo
+            val pid = r.saveProduct(com.vitrinapos.data.ProductDraft(null, "Abanico", "ABA-1", null, null, 50_000, 100_000, 10.0, 1.0, "und", false, true, null, ""))
+            val cid = r.applyLocal(com.vitrinapos.data.Op.SaveClient(null, "Marta Gómez", "", "", "", "", "", creditLimit = 1_000_000)).toString().trim('"').toLong()
+            val juan = r.db.clientQueries.selectById(cid).executeAsOne()
+            r.openCashSession(0)
+            val sale = r.recordSale(listOf(com.vitrinapos.data.CartLine.of(r.productById(pid)!!, 1.0)), juan, 0, com.vitrinapos.data.PaymentMethods.CREDIT,
+                50_000, null, downMethod = com.vitrinapos.data.PaymentMethods.CASH)
+            r.receiveCreditPayment(juan.id, sale, 30_000, com.vitrinapos.data.PaymentMethods.CASH)
+            val pays = r.db.creditQueries.bySale(sale).executeAsList()
+            assertEquals(listOf(50_000L, 30_000L), pays.sortedBy { it.id }.map { it.amount }, "abono inicial y abono")
+        }
+        for (phone in listOf(false, true)) app(g, phone, { it.selectTab(Screen.More); it.open(Screen.Receivables) }) {
+            waitFor { has("Por cobrar") }
+            waitFor { has("RD$300", substring = true) }
+            assertTrue(!has("RD$800", substring = true), "el abono inicial no entra en Cobrado este mes")
+            onNode(hasTestTag("cobrado-mes-tarjeta")).tap(); settle()
+            waitFor { has("1 abono · RD$300.00") }
+            onNode(hasTestTag("cobrado-fila")).assertExists()
+            onNode(hasTestTag("cobrado-fila") and hasText("Marta Gómez", substring = true), useUnmergedTree = false).assertExists()
+            onNodeWithText("No cuenta el abono inicial", substring = true).assertExists()
+            System.getProperty("screenshots")?.let { dir ->
+                val img = onAllNodes(androidx.compose.ui.test.isRoot()).onLast().captureToImage()
+                java.io.File(dir, "cobrado-mes-${if (phone) "celular" else "pc"}.png").writeBytes(
+                    org.jetbrains.skia.Image.makeFromBitmap(img.asSkiaBitmap()).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
+            }
         }
         g.repo.close()
     }
