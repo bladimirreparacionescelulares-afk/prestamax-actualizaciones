@@ -395,6 +395,16 @@ jobs:
             gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=false -f make_latest=false >/dev/null
           fi
 
+  # Revisión de seguridad completa con cada publicación (claves en toda la historia, CodeQL y librerías con fallas).
+  # No frena la publicación: los hallazgos salen en la pestaña Security de GitHub.
+  revision-seguridad:
+    name: Revisión de seguridad
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publicar }}
+    uses: ./.github/workflows/seguridad.yml
+    permissions:
+      contents: write
+      security-events: write
+
   # Firma propia de las actualizaciones (S6). Va en un trabajo aparte, sin permiso de escribir en el repositorio y en el
   # ambiente "publicar": la llave secreta (VITRINA_FIRMA_APPS) solo llega aquí, nunca a las compilaciones. Firma cada
   # instalador con su nombre, su versión y su huella; la app lo revisa con la llave pública que lleva dentro.
