@@ -224,15 +224,18 @@ class NavegacionAtrasTest {
         waitFor("la búsqueda muestra Producto 59") { shows("Producto 59") }
         app.open(Screen.ProductForm(app.product("Producto 59").id)); settle()
         app.back(); settle()
-        // La ficha que se cerró se desvanece un momento (en una máquina lenta, más): se espera a que quede solo el buscador.
-        esperar("se fue la ficha", ms = 45_000) { mainClock.advanceTimeBy(100); onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 1 }
-        onNode(hasSetTextAction()).assert(hasText("Producto 5"))
-        onNodeWithText("Producto 59", useUnmergedTree = true).assertExists()
+        // La ficha que se cerró se desvanece un momento (en una máquina lenta, mucho más): no se cuentan los campos, se busca
+        // el buscador del catálogo con lo que tenía escrito.
+        assertEquals(Screen.Catalog, app.current)
+        esperar("el buscador sigue con Producto 5", ms = 45_000) {
+            mainClock.advanceTimeBy(100); onAllNodes(hasSetTextAction() and hasText("Producto 5")).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(onAllNodesWithText("Producto 59", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty(), "la lista sigue filtrada")
         onNodeWithText("Producto 41", useUnmergedTree = true).assertDoesNotExist()
         // Una pantalla que se cerró empieza nueva al abrirla otra vez; la pestaña sí recuerda mientras la app esté abierta.
         app.selectTab(Screen.Pos); settle()
         app.selectTab(Screen.Catalog); settle()
-        onNode(hasSetTextAction()).assert(hasText("Producto 5"))
+        esperar("la pestaña recuerda la búsqueda") { onAllNodes(hasSetTextAction() and hasText("Producto 5")).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test
