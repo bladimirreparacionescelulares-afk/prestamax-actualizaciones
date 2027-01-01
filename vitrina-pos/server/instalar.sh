@@ -881,6 +881,53 @@ echo "Desde ahora, al entrar al panel escribe la clave del panel y el código de
 echo "Si pierdes el celular, entra aquí al servidor y ejecuta otra vez vitrina-panel-2fa con el celular nuevo."
 PANEL2FA
 
+# Llave de la firma de las actualizaciones de las apps (S6): "vitrina-llave-apps" crea una pareja de llaves y la muestra UNA
+# vez para copiarla a GitHub (la secreta como secreto VITRINA_FIRMA_APPS del ambiente "publicar"; la pública como
+# variable VITRINA_FIRMA_APPS_PUB). En el servidor no queda nada guardado. Desde la versión que se compile con la llave
+# pública, las apps de Windows y Mac solo instalan actualizaciones firmadas con ella.
+poner_comando vitrina-llave-apps <<'LLAVEAPPS'
+#!/usr/bin/env bash
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Ejecuta esto como root"; exit 1; }
+verde() { printf '\n\033[1;32m%s\033[0m\n' "$*"; }
+verde "Llave de la firma de las actualizaciones de Vitrina POS"
+echo "Crea la llave con la que GitHub firma cada actualización de las apps. Las apps nuevas solo instalan"
+echo "actualizaciones con esa firma: aunque alguien cambie un instalador en GitHub, la app no lo acepta."
+echo
+echo "Antes de seguir, ten abierto GitHub en la computadora (Settings del repositorio). Esto se hace UNA sola vez:"
+echo "si la vuelves a crear, las apps que ya tienen la llave de antes no se actualizan solas (hay que bajarlas de la página)."
+read -rp "¿Crear la llave? Escribe SI: " R
+[ "$R" = "SI" ] || { echo "No se creó nada."; exit 1; }
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+chmod 700 "$T"
+openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -outform PEM > "$T/k.pem"
+SECRETA=$(base64 -w0 "$T/k.pem")
+PUBLICA=$(openssl ec -in "$T/k.pem" -pubout -outform DER 2>/dev/null | base64 -w0)
+rm -f "$T/k.pem"
+echo
+echo "1. En GitHub: Settings → Environments → «publicar» (si no está, New environment y ponle publicar)."
+echo "   En «Deployment branches and tags» elige «Selected branches and tags» y agrega la rama:"
+echo "   claude/android-product-catalog-app-oef20t"
+echo
+echo "2. En ese mismo ambiente «publicar» → Add environment secret. Nombre: VITRINA_FIRMA_APPS. Valor (todo en una línea):"
+echo
+printf '\033[1m%s\033[0m\n' "$SECRETA"
+echo
+echo "   Es la llave SECRETA: va solo en GitHub. Guarda también una copia en tu administrador de contraseñas."
+echo "   No la mandes por chat, correo ni WhatsApp."
+echo
+echo "3. Settings → Secrets and variables → Actions → pestaña Variables → New repository variable."
+echo "   Nombre: VITRINA_FIRMA_APPS_PUB. Valor (esta es la pública, no es secreta):"
+echo
+printf '\033[1m%s\033[0m\n' "$PUBLICA"
+SECRETA=""; PUBLICA=""
+echo
+read -rp "Cuando termines de copiar las dos, pulsa Enter para borrar la pantalla. " _ || true
+clear 2>/dev/null || printf '\033c'
+verde "Listo. En el servidor no quedó guardada ninguna llave."
+echo "La próxima versión que se publique lleva la llave pública y queda firmada."
+LLAVEAPPS
+
 # Desde dónde se puede usar el panel: "vitrina-panel-ips 1.2.3.4,5.6.7.8" (o un rango 200.88.1.0/24); "vitrina-panel-ips todos"
 # lo deja abrir desde cualquier lugar. Los comandos del mismo servidor siempre pueden.
 poner_comando vitrina-panel-ips <<'PANELIPS'

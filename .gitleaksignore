@@ -1,0 +1,6 @@
+# Valores de prueba inventados (no son claves reales): revisados el 1 de enero de 2027.
+1aff10a1f113894370f69449b28b7296b09b32d5:vitrina-pos/server/src/test/kotlin/com/vitrinapos/server/SitioRegistroTest.kt:generic-api-key:65
+bcacc51dfdcaeee66df90451231ad225a2f2a28f:vitrina-pos/composeApp/src/desktopTest/kotlin/com/vitrinapos/WhatsAppUiTest.kt:generic-api-key:36
+5ef29587750fc5a657f2db89d849475f3ae21a1b:vitrina-pos/composeApp/src/desktopTest/kotlin/com/vitrinapos/VenderReciboTallerTest.kt:generic-api-key:45
+0a6ad6513bef5465495578d5bdd66d3b48af6cc6:vitrina-pos/composeApp/src/desktopTest/kotlin/com/vitrinapos/TallerEnlaceTest.kt:generic-api-key:69
+0a6ad6513bef5465495578d5bdd66d3b48af6cc6:vitrina-pos/core/src/jvmTest/kotlin/com/vitrinapos/TallerEnlaceCoreTest.kt:generic-api-key:28

@@ -51,6 +51,7 @@ Usa el mismo núcleo (`:core`) que la app, así que las reglas del negocio (caja
 | `vitrina-copias restaurar-central ARCHIVO` | Abre una copia de la noche de la base central (`.dump` del servidor o `.dump.enc` bajada de Spaces) en una base NUEVA `vitrina_restaurada_FECHA`, sin tocar la de uso. Pide escribir SI y al final muestra los pasos exactos para cambiarla. Para copias de otro servidor, poner su llave en `BACKUP_KEYS_ANTERIORES=` de `/etc/vitrina/vitrina.env` |
 | `vitrina-panel-2fa` | Enciende el código del panel: muestra un QR en la pantalla del servidor, se escanea con la app de códigos y se confirma con un código (guarda `PANEL_TOTP` y reinicia). `vitrina-panel-2fa apagar` lo apaga |
 | `vitrina-panel-ips 1.2.3.4,5.6.7.0/24` | El panel solo abre desde esas direcciones (`PANEL_IPS`); `vitrina-panel-ips todos` = desde cualquier lugar. Los comandos del servidor siempre pueden |
+| `vitrina-llave-apps` | Crea la llave de la firma de las actualizaciones de las apps (una sola vez): muestra la secreta para el secreto `VITRINA_FIRMA_APPS` del ambiente `publicar` de GitHub y la pública para la variable `VITRINA_FIRMA_APPS_PUB`. En el servidor no queda guardada. Desde la versión compilada con la pública, Windows y Mac solo instalan actualizaciones firmadas |
 
 Qué hace cada actualización:
 

@@ -26,6 +26,8 @@ data class AppUpdate(
     val size: Long,
     /** SHA-256 que publica GitHub para el archivo (vacío si no lo trae). */
     val sha256: String,
+    /** La firma de Vitrina POS del archivo (el archivo "<nombre>.firma" de la misma entrega); vacío si no la trae. */
+    val signatureUrl: String = "",
 )
 
 /**
@@ -76,14 +78,19 @@ object Updater {
             val asset = (r["assets"] as? JsonArray)?.map { it.jsonObject }
                 ?.firstOrNull { it["name"]?.jsonPrimitive?.content?.endsWith(if (extension.startsWith("-")) extension else ".$extension", ignoreCase = true) == true } ?: return@mapNotNull null
             val body = r["body"]?.jsonPrimitive?.content.orEmpty()
+            val name = asset["name"]!!.jsonPrimitive.content
+            val signature = (r["assets"] as? JsonArray)?.map { it.jsonObject }
+                ?.firstOrNull { it["name"]?.jsonPrimitive?.content == "$name$SIGNATURE_SUFFIX" }
+                ?.get("browser_download_url")?.jsonPrimitive?.content.orEmpty()
             AppUpdate(
                 version = version,
                 notes = body.replace("[importante]", "", ignoreCase = true).trim(),
                 important = body.contains("[importante]", ignoreCase = true),
-                fileName = asset["name"]!!.jsonPrimitive.content,
+                fileName = name,
                 url = asset["browser_download_url"]?.jsonPrimitive?.content ?: return@mapNotNull null,
                 size = asset["size"]?.jsonPrimitive?.longOrNull ?: 0,
                 sha256 = asset["digest"]?.jsonPrimitive?.content?.removePrefix("sha256:")?.lowercase().orEmpty(),
+                signatureUrl = signature,
             )
         }.filter { isNewer(it.version, current) }.maxWithOrNull { x, y -> if (isNewer(x.version, y.version)) 1 else if (x.version == y.version) 0 else -1 }
     }
@@ -97,6 +104,45 @@ object Updater {
         try {
             if (c.responseCode != 200) throw IOException("GitHub respondió ${c.responseCode}")
             return pick(c.inputStream.bufferedReader().readText(), extension)
+        } finally { c.disconnect() }
+    }
+
+    // ---------- Firma propia de Vitrina POS (S6) ----------
+
+    /** Nombre del archivo de la firma en la entrega: el del instalador más esto. */
+    const val SIGNATURE_SUFFIX = ".firma"
+    const val UNSIGNED = "Esta actualización no trae la firma de Vitrina POS. Por seguridad no se instala: bájala desde la página de Vitrina POS."
+    const val BAD_SIGNATURE = "La firma de esta actualización no es la de Vitrina POS. Por seguridad no se instala: bájala desde la página de Vitrina POS."
+
+    /**
+     * Lo que se firma: el nombre del instalador, su versión y su huella. Así una firma buena no sirve para otro archivo,
+     * ni para hacer pasar un instalador viejo por una versión nueva.
+     */
+    fun signedText(fileName: String, version: String, sha256: String) = "vitrina-pos|$fileName|$version|${sha256.lowercase()}"
+
+    /** La firma (ECDSA P-256 con SHA-256, como la hace openssl) es de alguna de las llaves públicas [keys] (X.509 en base64). */
+    fun signatureOk(fileName: String, version: String, sha256: String, signature: ByteArray, keys: List<String>): Boolean {
+        val text = signedText(fileName, version, sha256).toByteArray()
+        return keys.any { k ->
+            runCatching {
+                val pub = java.security.KeyFactory.getInstance("EC")
+                    .generatePublic(java.security.spec.X509EncodedKeySpec(java.util.Base64.getDecoder().decode(k.trim())))
+                java.security.Signature.getInstance("SHA256withECDSA").run { initVerify(pub); update(text); verify(signature) }
+            }.getOrDefault(false)
+        }
+    }
+
+    /** Baja la firma (un archivo chico). */
+    private fun fetchSignature(url: String): ByteArray {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 15_000; c.readTimeout = 30_000
+        c.instanceFollowRedirects = true
+        c.setRequestProperty("User-Agent", "VitrinaPOS/${AppInfo.VERSION}")
+        try {
+            if (c.responseCode != 200) throw IOException("La firma respondió ${c.responseCode}")
+            val bytes = c.inputStream.use { it.readNBytes(4096) }
+            if (bytes.isEmpty()) throw IOException("La firma llegó vacía")
+            return bytes
         } finally { c.disconnect() }
     }
 
@@ -116,7 +162,7 @@ object Updater {
      * partes, se baja entero por una sola conexión, como antes; si una parte falla, lo que falta se sigue bajando por una
      * sola conexión. Si se corta, lo ya bajado se queda guardado (archivos .partN) y el próximo intento sigue desde ahí.
      */
-    fun download(u: AppUpdate, dir: File, parts: Int = PARTS, progress: (Float) -> Unit): File {
+    fun download(u: AppUpdate, dir: File, parts: Int = PARTS, keys: List<String> = UpdateKeys.KEYS, progress: (Float) -> Unit): File {
         dir.mkdirs()
         val dest = File(dir, File(u.fileName).name)
         val info = File(dir, dest.name + ".info")
@@ -127,7 +173,7 @@ object Updater {
         val key = listOf(dest.name, u.size, u.sha256.ifBlank { u.url }, ranges.size).joinToString("\n")
         val resume = ranges.isNotEmpty() && info.isFile && runCatching { info.readText() }.getOrNull() == key
         dir.listFiles()?.forEach { if (!resume || (it != info && it !in pieces)) it.delete() } // descargas viejas
-        if (ranges.isEmpty()) return downloadWhole(u, dest, progress)
+        if (ranges.isEmpty()) return downloadWhole(u, dest, keys, progress)
         info.writeText(key)
 
         val lock = Any()
@@ -148,13 +194,13 @@ object Updater {
             if (errors.any { it is NoRangeException }) {
                 // Este servidor no da partes: entero por una sola conexión.
                 pieces.forEach { it.delete() }; info.delete()
-                return downloadWhole(u, dest, progress)
+                return downloadWhole(u, dest, keys, progress)
             }
             // Si alguna falló, lo que falta va por una sola conexión (una parte detrás de otra).
             for (i in pending()) downloadRange(u.url, u.size, ranges[i], pieces[i], done, report)
         } catch (e: NoRangeException) {
             pieces.forEach { it.delete() }; info.delete()
-            return downloadWhole(u, dest, progress)
+            return downloadWhole(u, dest, keys, progress)
         }
         // Se juntan las partes en orden y se comprueba la huella del archivo entero.
         val part = File(dir, dest.name + ".part")
@@ -173,7 +219,7 @@ object Updater {
         } catch (e: Exception) { part.delete(); throw e }
         pieces.forEach { it.delete() }; info.delete()
         if (part.length() != u.size) { part.delete(); throw IOException("La descarga quedó incompleta") }
-        return finish(u, md, part, dest)
+        return finish(u, md, part, dest, keys)
     }
 
     /** Cuántos bytes tiene el tramo (sin recorrerlo). */
@@ -227,7 +273,7 @@ object Updater {
     }
 
     /** Baja el archivo entero por una sola conexión (cuando no se puede por partes). */
-    private fun downloadWhole(u: AppUpdate, dest: File, progress: (Float) -> Unit): File {
+    private fun downloadWhole(u: AppUpdate, dest: File, keys: List<String>, progress: (Float) -> Unit): File {
         val part = File(dest.parentFile, dest.name + ".part")
         val c = URL(u.url).openConnection() as HttpURLConnection
         c.connectTimeout = 15_000; c.readTimeout = 60_000
@@ -255,13 +301,22 @@ object Updater {
         } catch (e: Exception) {
             part.delete(); throw e
         } finally { c.disconnect() }
-        return finish(u, md, part, dest)
+        return finish(u, md, part, dest, keys)
     }
 
-    /** Comprueba la huella publicada y le pone al instalador su nombre final. */
-    private fun finish(u: AppUpdate, md: MessageDigest, part: File, dest: File): File {
+    /**
+     * Comprueba la huella publicada y, si la app trae llaves de Vitrina POS ([keys]), la firma: sin firma buena no se
+     * instala (aunque alguien haya cambiado el instalador en GitHub, no tiene la llave secreta). Después le pone al
+     * instalador su nombre final.
+     */
+    private fun finish(u: AppUpdate, md: MessageDigest, part: File, dest: File, keys: List<String>): File {
         val hash = md.digest().joinToString("") { "%02x".format(it) }
         if (u.sha256.isNotBlank() && hash != u.sha256) { part.delete(); throw IOException("El archivo descargado no coincide con el publicado. Inténtalo otra vez.") }
+        if (keys.isNotEmpty()) {
+            if (u.signatureUrl.isBlank()) { part.delete(); throw IOException(UNSIGNED) }
+            val sig = try { fetchSignature(u.signatureUrl) } catch (e: IOException) { part.delete(); throw IOException("No se pudo bajar la firma de la actualización. Inténtalo otra vez.", e) }
+            if (!signatureOk(u.fileName, u.version, hash, sig, keys)) { part.delete(); throw IOException(BAD_SIGNATURE) }
+        }
         if (!moveIntoPlace(part, dest)) { part.delete(); throw IOException("No se pudo guardar el instalador descargado") }
         return dest
     }

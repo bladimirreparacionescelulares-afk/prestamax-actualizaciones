@@ -25,8 +25,12 @@ on:
 permissions:
   contents: read
 env:
-  # Única rama desde la que se puede publicar el servidor de la nube.
+  # Única rama desde la que se publica (apps y servidor). Las claves de firma (secretos VITRINA_*) solo llegan a las
+  # corridas de esta rama: en cualquier otra rama se compila sin firma propia.
   RAMA_PUBLICAR: claude/android-product-catalog-app-oef20t
+  # Llave PÚBLICA de la firma de las actualizaciones (variable de GitHub, no es secreta): va dentro de la app, que con
+  # ella solo instala actualizaciones firmadas. Vacía = la app revisa solo la huella, como antes.
+  VITRINA_FIRMA_APPS_PUB: ${{ vars.VITRINA_FIRMA_APPS_PUB }}
 concurrency:
   # Un cambio nuevo (push) cancela la compilación anterior de la misma rama. Una ejecución manual (la que publica)
   # va en su propio grupo y nunca se cancela a mitad: así no queda una versión publicada a medias.
@@ -43,14 +47,14 @@ jobs:
       run:
         working-directory: vitrina-pos
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
       - name: Pruebas
         run: |
           # Si una prueba se queda pegada, a los 40 minutos se anota en qué estaba cada hilo (para saber dónde).
@@ -58,7 +62,7 @@ jobs:
           ./gradlew :core:jvmTest :composeApp:desktopTest --no-daemon
       - name: Guardar el informe si una prueba falla
         if: failure() || cancelled()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: informe-pruebas
           retention-days: 7  # el informe de pruebas solo sirve para revisar un fallo reciente
@@ -67,7 +71,7 @@ jobs:
             vitrina-pos/composeApp/build/test-results
       - name: Firma propia de la app
         env:
-          KEYSTORE_B64: ${{ secrets.VITRINA_KEYSTORE_B64 }}
+          KEYSTORE_B64: ${{ github.ref == 'refs/heads/claude/android-product-catalog-app-oef20t' && secrets.VITRINA_KEYSTORE_B64 || '' }}
           PUBLICAR: ${{ inputs.publicar }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
@@ -79,13 +83,13 @@ jobs:
           fi
       - name: Compilar APK
         env:
-          VITRINA_KEYSTORE_PASSWORD: ${{ secrets.VITRINA_KEYSTORE_PASSWORD }}
-          VITRINA_KEY_PASSWORD: ${{ secrets.VITRINA_KEYSTORE_PASSWORD }}
+          VITRINA_KEYSTORE_PASSWORD: ${{ github.ref == 'refs/heads/claude/android-product-catalog-app-oef20t' && secrets.VITRINA_KEYSTORE_PASSWORD || '' }}
+          VITRINA_KEY_PASSWORD: ${{ github.ref == 'refs/heads/claude/android-product-catalog-app-oef20t' && secrets.VITRINA_KEYSTORE_PASSWORD || '' }}
         run: |
           ./gradlew :composeApp:assembleRelease --no-daemon
           VERSION=$(sed -n 's/.*VERSION = "\(.*\)".*/\1/p' core/src/commonMain/kotlin/com/vitrinapos/AppInfo.kt)
           cp composeApp/build/outputs/apk/release/*.apk "VitrinaPOS-$VERSION.apk"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: VitrinaPOS-android
           retention-days: 1  # solo se usa dentro de la misma corrida: lo que bajan las apps y el servidor está en las entregas
@@ -95,14 +99,26 @@ jobs:
       # pedidosApp/build.gradle.kts (aparte de la de Vitrina POS).
       - name: Compilar Vitrina Pedidos (APK de los clientes)
         env:
-          VITRINA_KEYSTORE_PASSWORD: ${{ secrets.VITRINA_KEYSTORE_PASSWORD }}
-          VITRINA_KEY_PASSWORD: ${{ secrets.VITRINA_KEYSTORE_PASSWORD }}
+          VITRINA_KEYSTORE_PASSWORD: ${{ github.ref == 'refs/heads/claude/android-product-catalog-app-oef20t' && secrets.VITRINA_KEYSTORE_PASSWORD || '' }}
+          VITRINA_KEY_PASSWORD: ${{ github.ref == 'refs/heads/claude/android-product-catalog-app-oef20t' && secrets.VITRINA_KEYSTORE_PASSWORD || '' }}
         run: |
           ./gradlew :pedidosApp:assembleRelease --no-daemon
           PVERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' pedidosApp/build.gradle.kts)
           cp pedidosApp/build/outputs/apk/release/*.apk "VitrinaPedidos-$PVERSION.apk"
+      # El mapa de R8 de esta versión: sin él, los errores que manda Android salen con nombres achicados (a.b.c) y no se
+      # sabe en qué pantalla pasó. Se guarda 90 días en la corrida (no va en la entrega pública).
+      - name: Guardar el mapa de R8 de la versión
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publicar }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mapa-r8-android
+          retention-days: 90
+          path: |
+            vitrina-pos/composeApp/build/outputs/mapping/release/mapping.txt
+            vitrina-pos/pedidosApp/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: warn
       # Nombre aparte a propósito: la publicación de Vitrina POS baja solo los VitrinaPOS-*.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: VitrinaPedidos-android
           retention-days: 1  # solo se usa dentro de la misma corrida: lo que bajan los clientes está en la entrega pedidos-v
@@ -127,14 +143,14 @@ jobs:
       run:
         working-directory: vitrina-pos
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
       # A veces el repositorio de complementos de Gradle falla por un momento: se reintenta la descarga antes de probar.
       - name: Descargar lo necesario (con reintentos)
         run: for i in 1 2 3; do ./gradlew :server:help --no-daemon -q && break || { echo "Reintento $i"; sleep $((i*20)); }; done
@@ -143,8 +159,8 @@ jobs:
       # La llave se borra enseguida; no se muestra nada secreto.
       - name: Huella de la app Vitrina Pedidos (assetlinks.json)
         env:
-          KEYSTORE_B64: ${{ secrets.VITRINA_KEYSTORE_B64 }}
-          VITRINA_KEYSTORE_PASSWORD: ${{ secrets.VITRINA_KEYSTORE_PASSWORD }}
+          KEYSTORE_B64: ${{ github.ref == 'refs/heads/claude/android-product-catalog-app-oef20t' && secrets.VITRINA_KEYSTORE_B64 || '' }}
+          VITRINA_KEYSTORE_PASSWORD: ${{ github.ref == 'refs/heads/claude/android-product-catalog-app-oef20t' && secrets.VITRINA_KEYSTORE_PASSWORD || '' }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then echo "Sin la firma propia: el servidor no tendrá assetlinks.json."; exit 0; fi
           umask 077
@@ -167,7 +183,7 @@ jobs:
             || { echo "::error::Al instalador le falta su marca de final."; exit 1; }
       - name: Construir la imagen Docker
         run: docker build -t vitrina-servidor:prueba server
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: vitrina-server
           retention-days: 1  # solo se usa dentro de la misma corrida: lo que bajan las apps y el servidor está en las entregas
@@ -182,14 +198,14 @@ jobs:
       run:
         working-directory: vitrina-pos
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
       - name: Crear instalador .msi
         run: ./gradlew :composeApp:packageMsi --no-daemon
       # Actualizar sin pasos: el mismo script que usa la app (resources/actualizar), con una carpeta con espacio y acento
@@ -225,7 +241,7 @@ jobs:
           if ($code -ne "0") { Get-Content $env:VITRINA_LOG -Tail 80; throw "msiexec terminó con $code." }
           if (-not (Test-Path $env:VITRINA_EXE)) { Get-ChildItem -Recurse "C:\Vitrina Prueba" -ErrorAction SilentlyContinue | Select-Object -First 20; throw "No quedó instalada en la carpeta de siempre." }
           "Instalada sola en $env:VITRINA_DIR"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: VitrinaPOS-windows
           retention-days: 1  # solo se usa dentro de la misma corrida: lo que bajan las apps y el servidor está en las entregas
@@ -250,14 +266,14 @@ jobs:
       run:
         working-directory: vitrina-pos
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
       - name: Crear instalador .dmg
         run: |
           ./gradlew :composeApp:packageDmg --no-daemon
@@ -300,7 +316,7 @@ jobs:
           cat "$T/dos/registro.log"
           [ "$(cat "$T/dos/resultado.txt" 2>/dev/null)" = 0 ] || { echo "::error::No notó que la pasaron."; exit 1; }
           echo "Al pasarla, se abre sola."
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: VitrinaPOS-mac-${{ matrix.tipo }}
           retention-days: 1  # solo se usa dentro de la misma corrida: lo que bajan las apps y el servidor está en las entregas
@@ -326,10 +342,10 @@ jobs:
             echo "::error::El servidor solo se publica desde la rama $RAMA_PUBLICAR (esta es $GITHUB_REF_NAME)."
             exit 1
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: vitrina-server
           path: srv
@@ -343,7 +359,7 @@ jobs:
       # pública en /etc/vitrina/minisign.pub. Sin el secreto todo funciona igual (solo con la huella sha256).
       - name: Firma opcional (minisign)
         env:
-          FIRMA: ${{ secrets.VITRINA_MINISIGN_KEY }}
+          FIRMA: ${{ github.ref == 'refs/heads/claude/android-product-catalog-app-oef20t' && secrets.VITRINA_MINISIGN_KEY || '' }}
         run: |
           if [ -z "$FIRMA" ]; then echo "Sin firma (no hay secreto VITRINA_MINISIGN_KEY)."; exit 0; fi
           sudo apt-get install -y -q minisign >/dev/null
@@ -379,11 +395,77 @@ jobs:
             gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=false -f make_latest=false >/dev/null
           fi
 
+  # Firma propia de las actualizaciones (S6). Va en un trabajo aparte, sin permiso de escribir en el repositorio y en el
+  # ambiente "publicar": la llave secreta (VITRINA_FIRMA_APPS) solo llega aquí, nunca a las compilaciones. Firma cada
+  # instalador con su nombre, su versión y su huella; la app lo revisa con la llave pública que lleva dentro.
+  firmar:
+    name: Firmar las actualizaciones
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.publicar && needs.android.result == 'success' && needs.windows.result == 'success' }}
+    needs: [android, windows, mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: publicar
+    permissions:
+      contents: read
+    steps:
+      - name: Solo desde la rama del proyecto
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/$RAMA_PUBLICAR" ]; then
+            echo "::error::Las apps solo se firman desde la rama $RAMA_PUBLICAR (esta es $GITHUB_REF_NAME)."
+            exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: vitrina-pos/core/src/commonMain/kotlin/com/vitrinapos/AppInfo.kt
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: entregas
+          pattern: VitrinaPOS-*
+          merge-multiple: true
+      - name: Firmar cada instalador
+        env:
+          FIRMA: ${{ github.ref == 'refs/heads/claude/android-product-catalog-app-oef20t' && secrets.VITRINA_FIRMA_APPS || '' }}
+        run: |
+          mkdir -p firmas
+          if [ -z "$FIRMA" ]; then
+            if [ -n "$VITRINA_FIRMA_APPS_PUB" ]; then
+              echo "::error::Las apps revisan la firma (variable VITRINA_FIRMA_APPS_PUB) pero falta el secreto VITRINA_FIRMA_APPS: no se actualizarían solas."
+              exit 1
+            fi
+            echo "Sin firma propia todavía (no hay secreto VITRINA_FIRMA_APPS): las apps revisan solo la huella."
+            exit 0
+          fi
+          [ -n "$VITRINA_FIRMA_APPS_PUB" ] || { echo "::error::Falta la variable VITRINA_FIRMA_APPS_PUB (la llave pública) junto al secreto."; exit 1; }
+          umask 077
+          LLAVE="$RUNNER_TEMP/firma-apps.pem"
+          trap 'rm -f "$LLAVE"' EXIT
+          printf '%s' "$FIRMA" | base64 -d > "$LLAVE" 2>/dev/null || { echo "::error::El secreto VITRINA_FIRMA_APPS no tiene el formato de vitrina-llave-apps."; exit 1; }
+          PUB=$(openssl ec -in "$LLAVE" -pubout -outform DER 2>/dev/null | base64 -w0)
+          if [ -z "$PUB" ] || [ "$PUB" != "$VITRINA_FIRMA_APPS_PUB" ]; then
+            echo "::error::El secreto VITRINA_FIRMA_APPS no es la pareja de la variable VITRINA_FIRMA_APPS_PUB. Revisa que copiaste las dos del mismo vitrina-llave-apps."
+            exit 1
+          fi
+          VERSION=$(sed -n 's/.*VERSION = "\(.*\)".*/\1/p' vitrina-pos/core/src/commonMain/kotlin/com/vitrinapos/AppInfo.kt)
+          for f in entregas/*; do
+            n=$(basename "$f" | tr ' ' '.')   # el nombre con que GitHub lo guarda (los espacios quedan como puntos)
+            SHA=$(sha256sum "$f" | cut -d' ' -f1)
+            printf 'vitrina-pos|%s|%s|%s' "$n" "$VERSION" "$SHA" | openssl dgst -sha256 -sign "$LLAVE" -out "firmas/$n.firma"
+            echo "Firmado: $n"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: VitrinaPOS-firmas
+          retention-days: 1
+          path: firmas/*.firma
+          if-no-files-found: ignore
+
   publicar:
     name: Publicar la versión
     # Si GitHub no tiene máquina Mac libre, se publica igual lo de Android y Windows (el de Mac sale en la próxima).
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.publicar && needs.android.result == 'success' && needs.windows.result == 'success' }}
-    needs: [android, windows, mac]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.publicar && needs.android.result == 'success' && needs.windows.result == 'success' && needs.firmar.result == 'success' }}
+    needs: [android, windows, mac, firmar]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Una publicación a la vez y sin cancelar la que está en curso.
@@ -393,10 +475,16 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - name: Solo desde la rama del proyecto
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/$RAMA_PUBLICAR" ]; then
+            echo "::error::Las apps solo se publican desde la rama $RAMA_PUBLICAR (esta es $GITHUB_REF_NAME)."
+            exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: entregas
           pattern: VitrinaPOS-*
@@ -417,6 +505,8 @@ jobs:
             FALTAN=0
             for f in entregas/*; do
               n=$(basename "$f" | tr ' ' '.')   # GitHub guarda los espacios del nombre como puntos
+              # La firma de un instalador que ya estaba publicado no se agrega: es de la compilación nueva, no de ese archivo.
+              if [[ "$n" == *.firma ]] && grep -qxF "${n%.firma}" <<< "$TIENE"; then continue; fi
               if ! grep -qxF "$n" <<< "$TIENE"; then echo "Falta $n: se agrega."; gh release upload "$TAG" "$f"; FALTAN=$((FALTAN+1)); fi
             done
             if [ "$FALTAN" = 0 ]; then
@@ -442,7 +532,7 @@ jobs:
       # apps viejas de Vitrina POS toman el primer .apk de la vitrina-v como su actualización. Solo se publica cuando su
       # versión (pedidosApp/build.gradle.kts) es nueva; si ya está, no se toca (volver a publicar Vitrina POS no falla).
       # Corre aunque el paso de arriba haya parado (por ejemplo, "ya está publicada").
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: ${{ !cancelled() }}
         with:
           name: VitrinaPedidos-android

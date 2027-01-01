@@ -9,6 +9,24 @@ plugins {
     id("app.cash.sqldelight")
 }
 
+// Llaves públicas con las que la app revisa la firma de sus actualizaciones (S6, fase 3 de seguridad). Salen del archivo
+// llaves-de-actualizacion.txt (una por línea) y de la variable VITRINA_FIRMA_APPS_PUB (la pone la publicación desde la
+// variable de GitHub del mismo nombre). No son secretas. Sin ninguna, la app revisa solo la huella, como antes.
+val updateKeys: List<String> = run {
+    val fromFile = file("llaves-de-actualizacion.txt").takeIf { it.isFile }?.readLines().orEmpty()
+    val fromEnv = System.getenv("VITRINA_FIRMA_APPS_PUB").orEmpty().split(',', ' ', '\n')
+    (fromFile + fromEnv).map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.distinct().onEach {
+        require(Regex("[A-Za-z0-9+/=]{80,400}").matches(it)) { "Llave de actualización con formato raro: revisa llaves-de-actualizacion.txt o VITRINA_FIRMA_APPS_PUB" }
+    }
+}
+val updateKeysDir: File = layout.buildDirectory.dir("generated/llaves/kotlin").get().asFile
+run {
+    val f = File(updateKeysDir, "com/vitrinapos/data/UpdateKeys.kt")
+    val text = "package com.vitrinapos.data\n\n/** Generado por core/build.gradle.kts: llaves públicas de la firma de las actualizaciones. */\n" +
+        "object UpdateKeys {\n    val KEYS: List<String> = listOf(" + updateKeys.joinToString(", ") { "\"$it\"" } + ")\n}\n"
+    if (!f.isFile || f.readText() != text) { f.parentFile.mkdirs(); f.writeText(text) }
+}
+
 kotlin {
     androidTarget {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
@@ -18,6 +36,7 @@ kotlin {
     }
 
     sourceSets {
+        commonMain { kotlin.srcDir(updateKeysDir) }
         commonMain.dependencies {
             api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
             api("org.jetbrains.kotlinx:kotlinx-datetime:0.6.1")

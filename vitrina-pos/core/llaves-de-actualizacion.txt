@@ -1,0 +1,2 @@
+# Llaves PÚBLICAS de la firma de las actualizaciones de Vitrina POS (una por línea). No son secretas.
+# La llave secreta va solo en GitHub (secreto VITRINA_FIRMA_APPS). Ver server/LEEME.md → vitrina-llave-apps.
