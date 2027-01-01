@@ -2,20 +2,20 @@ name: Vitrina POS · revisión de seguridad
 # Fase 3 de seguridad. No publica nada ni toca las entregas:
 #  - Claves en el código (gitleaks): en cada cambio que se sube, se revisa que no lleve una clave, un token o una
 #    contraseña. Si aparece una, la corrida sale en rojo (hay que cambiar esa clave: ya quedó en GitHub).
-#  - Revisión del código (CodeQL): una vez por semana y a mano, busca fallas de seguridad en el servidor, el núcleo y
+#  - Revisión del código (CodeQL): con cada publicación (la llama vitrina-pos.yml) y a mano, busca fallas de seguridad en el servidor, el núcleo y
 #    la app de computadora. Los hallazgos salen en la pestaña Security → Code scanning.
 #  - Librerías con fallas conocidas: se le pasa a GitHub la lista de librerías (Gradle) para que avise en
 #    Security → Dependabot si alguna tiene una falla publicada (hay que tener encendidas las alertas de Dependabot).
+# (Lo semanal de GitHub solo corre en la rama principal, que es la de PrestaMax: por eso va con cada publicación.)
 on:
   push:
-  schedule:
-    - cron: "17 7 * * 1"   # los lunes temprano (hora de RD: 3:17 de la madrugada)
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 concurrency:
   group: seguridad-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 jobs:
   claves:
     name: Claves en el código (gitleaks)
@@ -35,7 +35,7 @@ jobs:
         env:
           ANTES: ${{ github.event.before }}
         run: |
-          # En un cambio subido: solo lo nuevo. Cada semana o a mano: toda la historia.
+          # En un cambio subido: solo lo nuevo. Al publicar o a mano: toda la historia.
           OPCIONES=""
           if [ "$GITHUB_EVENT_NAME" = "push" ] && [ -n "$ANTES" ] && ! [[ "$ANTES" =~ ^0+$ ]] && git cat-file -e "$ANTES^{commit}" 2>/dev/null; then
             OPCIONES="$ANTES..$GITHUB_SHA"
