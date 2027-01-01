@@ -79,6 +79,8 @@ jobs:
     if: ${{ github.event_name != 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Si el "Dependency graph" no está encendido en Settings → Code security, GitHub no recibe la lista: solo avisa.
+    continue-on-error: true
     permissions:
       contents: write   # lo pide GitHub para recibir la lista (no cambia el código)
     steps:
