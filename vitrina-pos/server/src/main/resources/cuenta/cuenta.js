@@ -100,7 +100,7 @@
     var ins = [];
     for (var i = 0; i < 6; i++) {
       var el = document.createElement('input');
-      el.inputMode = 'numeric'; el.maxLength = 6; el.autocomplete = i ? 'off' : 'one-time-code'; el.setAttribute('aria-label', 'Número ' + (i + 1));
+      el.inputMode = 'numeric'; el.maxLength = 12; el.autocomplete = i ? 'off' : 'one-time-code'; el.setAttribute('aria-label', 'Número ' + (i + 1));
       box.appendChild(el); ins.push(el);
     }
     function fill(from, digits) {
