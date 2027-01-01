@@ -30,11 +30,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.PointOfSale
-import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.PointOfSale
+import androidx.compose.material.icons.outlined.ShoppingBag
+import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -231,6 +236,113 @@ internal fun HeroSales(
     }
 }
 
+// ---------------- El Inicio con las 5 reglas (maqueta maq-inicio-reglas, aprobada) ----------------
+// 1) Espacios de 8, 16 o 24. 2) Tarjetas con esquinas de 24 y 16 por dentro: lo de adentro lleva 24 − 16 = 8.
+// 3) Íconos de línea (Outlined), de un mismo grosor, sin emojis. 4) Un solo protagonista: Ventas de hoy con la caja.
+// 5) Un solo acento (el verde de la marca); rojo, amarillo y verde de estado, solo para estados.
+
+internal object Inicio {
+    val CardRadius = 24.dp
+    val Pad = 16.dp
+    val Inner = CardRadius - Pad
+    val Gap = 16.dp
+    val Small = 8.dp
+}
+
+/** La acción del momento: con la caja cerrada es "Abrir caja", y Vender (abajo o arriba) queda en gris para no competir. */
+object HomeFocus {
+    var cashFirst by mutableStateOf(false)
+}
+
+@Composable
+internal fun LineIcon(icon: ImageVector, size: Dp = 20.dp, tint: Color = AppTheme.extra.ink) =
+    androidx.compose.material3.Icon(icon, null, tint = tint, modifier = Modifier.size(size))
+
+/** Una tarjeta del Inicio: esquinas de 24, 16 por dentro, 16 entre bloques, y su título con la acción a la derecha. */
+@Composable
+internal fun InicioCard(
+    title: String?, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null,
+    extra: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(modifier, shape = RoundedCornerShape(Inicio.CardRadius), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line)) {
+        Column(Modifier.padding(Inicio.Pad), verticalArrangement = Arrangement.spacedBy(Inicio.Gap)) {
+            if (title != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Inicio.Small)) {
+                    Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, lineHeight = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    extra()
+                }
+                if (action != null && onAction != null) Text(action, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, lineHeight = 24.sp,
+                    maxLines = 1, modifier = Modifier.clip(RoundedCornerShape(Inicio.Inner)).clickable(onClick = onAction))
+            }
+            content()
+        }
+    }
+}
+
+/** Etiqueta de 24 de alto. Gris si no es un estado; roja, amarilla o verde solo para estados. */
+@Composable
+internal fun InicioChip(text: String, fg: Color = AppTheme.extra.muted, bg: Color = MaterialTheme.colorScheme.surfaceVariant, dot: Color? = null, modifier: Modifier = Modifier) {
+    Row(modifier.height(24.dp).clip(RoundedCornerShape(12.dp)).background(bg).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (dot != null) Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+        Text(text, color = fg, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** El círculo de 40 de una fila (ícono, iniciales o número). */
+@Composable
+private fun InicioBadge(bg: Color = MaterialTheme.colorScheme.surfaceVariant, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) =
+    Box(Modifier.size(40.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center, content = content)
+
+/** Una fila de lista: 56 de alto mínimo, 8 arriba y abajo, 16 entre sus partes. */
+@Composable
+private fun InicioRow(onClick: (() -> Unit)?, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(Inicio.Inner))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp), content = content,
+    )
+}
+
+@Composable
+private fun RowTitle(text: String, modifier: Modifier = Modifier) =
+    Text(text, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
+
+@Composable
+private fun RowSub(text: String, maxLines: Int = 1) =
+    Text(text, fontSize = 12.sp, lineHeight = 16.sp, color = AppTheme.extra.muted, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+
+/** Botón de 48 de alto, esquinas de 8 (va dentro de una tarjeta). Relleno solo el protagonista; los demás, con borde. */
+@Composable
+internal fun InicioButton(text: String, main: Boolean, modifier: Modifier = Modifier, height: Dp = 48.dp, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(Inicio.Inner)
+    Box(
+        modifier.height(height).clip(shape)
+            .then(if (main) Modifier.background(MaterialTheme.colorScheme.primary) else Modifier.border(1.dp, AppTheme.extra.line, shape))
+            .clickable(onClick = onClick).padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = if (main) MaterialTheme.colorScheme.onPrimary else AppTheme.extra.ink, fontWeight = FontWeight.ExtraBold,
+            fontSize = if (height >= 48.dp) 16.sp else 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Hoy / Semana / Mes: esquinas de 8 por fuera y por dentro (sin espacio entre los dos: 8 − 0 = 8). */
+@Composable
+private fun InicioSegmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    val r = RoundedCornerShape(Inicio.Inner)
+    val on = if (AppTheme.extra.isDark) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surface
+    Row(Modifier.clip(r).background(MaterialTheme.colorScheme.surfaceVariant)) {
+        options.forEachIndexed { i, o ->
+            val sel = i == selected
+            Text(o, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.ExtraBold, color = if (sel) AppTheme.extra.ink else AppTheme.extra.muted,
+                maxLines = 1, softWrap = false,
+                modifier = Modifier.clip(r).then(if (sel) Modifier.background(on) else Modifier)
+                    .clickable { onSelect(i) }.padding(horizontal = 16.dp, vertical = 8.dp).testTag("grafico-$o"))
+        }
+    }
+}
+
 // ---------------- Cómo va el día ----------------
 
 @Composable
@@ -250,10 +362,10 @@ internal fun SalesChartCard(modifier: Modifier, reload: Any?) {
         value = m to HomeStats.chart(m, sales, dayStart, Time.now())
     }
     val chart = loaded?.takeIf { it.first == mode }?.second
-    HomeCard(
+    InicioCard(
         when (mode) { HomeStats.Mode.DAY -> "Cómo va el día"; HomeStats.Mode.WEEK -> "Cómo va la semana"; HomeStats.Mode.MONTH -> "Cómo va el mes" },
         modifier.testTag("inicio-grafico"),
-        extra = { LiveDot() },
+        extra = { InicioChip("En vivo", dot = AppTheme.extra.ok) },
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val (nowName, beforeName) = when (mode) {
@@ -262,13 +374,12 @@ internal fun SalesChartCard(modifier: Modifier, reload: Any?) {
                 HomeStats.Mode.MONTH -> "Este mes" to HomeStats.monthName(HomeStats.lastMonthToDate(now).first).replaceFirstChar { it.uppercase() }
             }
             // La leyenda cede espacio (se mide después): Hoy / Semana / Mes nunca se corta.
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 LegendDot(HomeColors.barNow(), nowName, Modifier.weight(1f, fill = false))
-                Spacer(Modifier.width(12.dp))
                 LegendDot(HomeColors.barBefore(), beforeName, Modifier.weight(1f, fill = false))
             }
             Spacer(Modifier.width(8.dp))
-            Segmented(HomeStats.Mode.entries.map { it.label }, mode.ordinal) { mode = HomeStats.Mode.entries[it] }
+            InicioSegmented(HomeStats.Mode.entries.map { it.label }, mode.ordinal) { mode = HomeStats.Mode.entries[it] }
         }
         val c = chart
         val detail = c?.let { ch ->
@@ -278,10 +389,10 @@ internal fun SalesChartCard(modifier: Modifier, reload: Any?) {
                 "${barName(mode, i, ch)}: ${Money.whole(b.now, sym)} · antes ${Money.whole(b.before, sym)}"
             } else ch.best?.let { "${if (mode == HomeStats.Mode.DAY) "Mejor hora" else "Mejor día"}: ${barName(mode, it, ch)} · ${Money.whole(ch.bars[it].now, sym)}" }
         }
-        Text(detail ?: "Todavía no hay ventas en este periodo", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
+        Text(detail ?: "Todavía no hay ventas en este periodo", fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (c != null) BarChart(c, mode, picked) { picked = if (picked == it) null else it }
-        else Spacer(Modifier.height(190.dp))
+        else Spacer(Modifier.height(184.dp))
     }
 }
 
@@ -296,66 +407,43 @@ private fun barName(mode: HomeStats.Mode, i: Int, c: HomeStats.Chart): String = 
 }
 
 @Composable
-private fun LiveDot() {
-    Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(7.dp).clip(CircleShape).background(HomeColors.barNow()))
-        Spacer(Modifier.width(5.dp))
-        Text("En vivo", color = HomeColors.barNow(), fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
-    }
-}
-
-@Composable
 private fun LegendDot(color: Color, label: String, modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
-        Spacer(Modifier.width(5.dp))
-        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** Hoy / Semana / Mes. */
-@Composable
-internal fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    val bg = if (AppTheme.extra.isDark) Color(0xFF262B29) else Color(0xFFF1F4F3)
-    Row(Modifier.clip(RoundedCornerShape(10.dp)).background(bg).padding(3.dp)) {
-        options.forEachIndexed { i, o ->
-            val on = i == selected
-            Text(o, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, color = if (on) AppTheme.extra.ink else AppTheme.extra.muted,
-                maxLines = 1, softWrap = false,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).then(if (on) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier)
-                    .clickable { onSelect(i) }.padding(horizontal = 11.dp, vertical = 5.dp).testTag("grafico-$o"))
-        }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+        Text(label, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
 private fun BarChart(c: HomeStats.Chart, mode: HomeStats.Mode, picked: Int?, onPick: (Int) -> Unit) {
     val top = HomeStats.niceMax(c.max)
-    val nowC = HomeColors.barNow(); val beforeC = HomeColors.barBefore(); val gridC = HomeColors.grid(); val cta = AppTheme.extra.cta
+    val nowC = HomeColors.barNow(); val beforeC = HomeColors.barBefore(); val gridC = HomeColors.grid()
+    // "Ahora" en gris: el único color de acento es el de las barras de hoy.
+    val nowLine = AppTheme.extra.muted
     val n = c.bars.size
     val side = n <= 16
     Row(Modifier.fillMaxWidth()) {
         // El eje: tres rayas parejas (3k, 2k, 1k) y el cero.
-        Column(Modifier.width(34.dp).height(170.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            (3 downTo 0).forEach { k -> Text(if (k == 0) "0" else HomeStats.short(top * k / 3), fontSize = 10.5.sp, color = AppTheme.extra.muted, maxLines = 1) }
+        Column(Modifier.width(32.dp).height(160.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            (3 downTo 0).forEach { k -> Text(if (k == 0) "0" else HomeStats.short(top * k / 3), fontSize = 10.sp, color = AppTheme.extra.muted, maxLines = 1) }
         }
-        Column(Modifier.weight(1f)) {
-            Canvas(Modifier.fillMaxWidth().height(170.dp).pointerInput(n) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Canvas(Modifier.fillMaxWidth().height(160.dp).pointerInput(n) {
                 detectTapGestures { o -> onPick((o.x / (size.width.toFloat() / n)).toInt().coerceIn(0, n - 1)) }
             }) {
                 val h = size.height; val w = size.width
-                val pad = 6.dp.toPx()
+                val pad = 8.dp.toPx()
                 val usable = h - pad
                 (0..3).forEach { k -> val y = pad + usable * k / 3f; drawLine(gridC, Offset(0f, y), Offset(w, y), 1f) }
                 val slot = w / n
-                val r = CornerRadius(3.dp.toPx())
+                val r = CornerRadius(2.dp.toPx())
                 c.bars.forEachIndexed { i, b ->
                     val x0 = slot * i
                     val hb = usable * (b.before.toFloat() / top)
                     val hn = usable * (b.now.toFloat() / top)
                     val dim = picked != null && picked != i
                     if (side) {
-                        val bw = minOf(slot * 0.3f, 13.dp.toPx())
+                        val bw = minOf(slot * 0.3f, 12.dp.toPx())
                         val cx = x0 + slot / 2
                         drawRoundRect(beforeC, Offset(cx + 1.dp.toPx(), h - hb), Size(bw, hb), r)
                         drawRoundRect(nowC.copy(alpha = if (dim) 0.45f else 1f), Offset(cx - bw - 1.dp.toPx(), h - hn), Size(bw, hn), r)
@@ -367,12 +455,12 @@ private fun BarChart(c: HomeStats.Chart, mode: HomeStats.Mode, picked: Int?, onP
                 }
                 // "Ahora": dónde va el día (o la semana, o el mes).
                 val xNow = slot * (c.nowIndex + c.nowFraction)
-                if (c.nowIndex in 0 until n) drawLine(cta, Offset(xNow, 0f), Offset(xNow, h), 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+                if (c.nowIndex in 0 until n) drawLine(nowLine, Offset(xNow, 0f), Offset(xNow, h), 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
             }
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            Row(Modifier.fillMaxWidth()) {
                 c.bars.forEachIndexed { i, b ->
                     val show = when { n <= 16 -> true; else -> i == 0 || (i + 1) % 5 == 0 }
-                    Text(if (show) b.label else "", fontSize = 10.5.sp, color = if (i == c.nowIndex) cta else AppTheme.extra.muted,
+                    Text(if (show) b.label else "", fontSize = 10.sp, color = if (i == c.nowIndex) AppTheme.extra.ink else AppTheme.extra.muted,
                         fontWeight = if (i == c.nowIndex) FontWeight.ExtraBold else FontWeight.Normal, textAlign = TextAlign.Center, maxLines = 1,
                         softWrap = false, modifier = Modifier.weight(1f))
                 }
@@ -381,42 +469,43 @@ private fun BarChart(c: HomeStats.Chart, mode: HomeStats.Mode, picked: Int?, onP
     }
 }
 
-// ---------------- Cómo te pagaron hoy + la caja ----------------
+// ---------------- Cómo te pagaron hoy (y la caja, en la computadora) ----------------
+
+/** Los tonos del acento, del que más entró al que menos (el verde de la marca y sus claros; lo último en gris). */
+@Composable
+private fun rankTone(i: Int): Color {
+    val a = HomeColors.barNow()
+    return when (i) { 0 -> a; 1 -> a.copy(alpha = 0.7f); 2 -> a.copy(alpha = 0.45f); 3 -> a.copy(alpha = 0.25f); else -> HomeColors.barBefore() }
+}
 
 @Composable
-internal fun PaymentsCard(modifier: Modifier, todaySales: List<Sale>, showPays: Boolean, reload: Any?) {
+internal fun PaymentsCard(modifier: Modifier, todaySales: List<Sale>, showPays: Boolean, reload: Any?, cash: Boolean = LocalAppState.current.can(Permission.CASH)) {
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
     val dayStart = Time.startOfDay()
     val methods by produceState(emptyMap<String, Pair<Long, Int>>(), todaySales, reload) {
         value = if (showPays) app.repo.methodTotals(dayStart, Long.MAX_VALUE, todaySales) else emptyMap()
     }
-    val canCash = app.can(Permission.CASH)
-    HomeCard(if (showPays) "Cómo te pagaron hoy" else null, modifier) {
+    InicioCard(if (showPays) "Cómo te pagaron hoy" else null, modifier) {
         if (showPays) {
             val rows = methods.entries.filter { it.value.first > 0 }.sortedByDescending { it.value.first }
             val count = todaySales.count { it.status == SaleStatus.OK }
-            if (rows.isEmpty()) Text("Todavía no hay ventas hoy.", color = AppTheme.extra.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
-            else Row(verticalAlignment = Alignment.CenterVertically) {
-                Donut(rows.map { HomeColors.method(it.key) to it.value.first }, count, Modifier.size(104.dp))
-                Spacer(Modifier.width(16.dp))
+            if (rows.isEmpty()) Text("Todavía no hay ventas hoy.", color = AppTheme.extra.muted, fontSize = 14.sp, lineHeight = 24.sp)
+            else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Donut(rows.indices.map { rankTone(it) }.zip(rows.map { it.value.first }), count, Modifier.size(96.dp))
                 Column(Modifier.weight(1f)) {
                     rows.forEachIndexed { i, (m, v) ->
                         if (i > 0) Divider()
-                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(9.dp).clip(RoundedCornerShape(3.dp)).background(HomeColors.method(m)))
-                            Spacer(Modifier.width(7.dp))
-                            Text("$m · ${v.second}", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            Text(Money.whole(v.first, sym), fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(rankTone(i)))
+                            Text("$m · ${v.second}", fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text(Money.whole(v.first, sym), fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
                         }
                     }
                 }
             }
         }
-        if (canCash) {
-            if (showPays) Spacer(Modifier.height(14.dp))
-            CashBlock()
-        }
+        if (cash) CashBlock()
     }
 }
 
@@ -438,15 +527,19 @@ private fun Donut(parts: List<Pair<Color, Long>>, count: Int, modifier: Modifier
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(count.toString(), fontWeight = FontWeight.Black, fontSize = 20.sp)
-            Text(if (count == 1) "venta" else "ventas", fontSize = 11.sp, color = AppTheme.extra.muted)
+            Text(count.toString(), fontWeight = FontWeight.Black, fontSize = 20.sp, lineHeight = 24.sp)
+            Text(if (count == 1) "venta" else "ventas", fontSize = 12.sp, lineHeight = 16.sp, color = AppTheme.extra.muted)
         }
     }
 }
 
-/** La caja, que se note: verde y ABIERTA con "Cerrar caja", o naranja y CERRADA con "Abrir caja". */
+/**
+ * La caja. En el celular va dentro de "Ventas de hoy" (el protagonista): "Caja" con su estado, dos cuadros y el botón a
+ * todo lo ancho. En la computadora, una fila dentro de "Cómo te pagaron hoy". Cerrada, "Abrir caja" es el único botón
+ * relleno de la pantalla; abierta, "Cerrar caja" va con borde y Vender vuelve a ser lo principal.
+ */
 @Composable
-internal fun CashBlock() {
+internal fun CashBlock(phone: Boolean = LocalHomePhone.current) {
     val app = LocalAppState.current
     val s = app.settings
     val cash by app.repo.openCash.collectAsState()
@@ -455,139 +548,65 @@ internal fun CashBlock() {
     val blind = s.blindClose && app.needsAdminAuth
     val expected by produceState<Long?>(null, open, recent) { value = open?.let { app.repo.expectedCash(it) } }
     val lastClosed by produceState<CashSession?>(null, open) { value = if (open == null) app.repo.cashHistory().firstOrNull { it.closedAt != null } else null }
-    val dark = AppTheme.extra.isDark
     val ex = AppTheme.extra
-    val accent = if (open != null) ex.ok.let { if (dark) it else HomeColors.green } else ex.cta
-    val bg = if (open != null) (if (dark) Color(0xFF1C3029) else Color(0xFFE3F5EE)) else (if (dark) Color(0xFF3A2418) else Color(0xFFFDEDE7))
-    val onAccent = if (dark) Color(0xFF10201B) else Color.White
-    if (LocalHomePhone.current) {
-        CashBlockPhone(open, blind, expected, lastClosed, accent, bg)
+    androidx.compose.runtime.DisposableEffect(open == null) {
+        HomeFocus.cashFirst = open == null
+        onDispose { HomeFocus.cashFirst = false }
+    }
+    val state: @Composable () -> Unit = {
+        if (open != null) InicioChip("Abierta", ex.ok, ex.okSoft, dot = ex.ok) else InicioChip("Cerrada", ex.warn, ex.warnSoft, dot = ex.warn)
+    }
+    val tag = if (open != null) "inicio-caja-abierta" else "inicio-caja-cerrada"
+    val btnText = if (open != null) "Cerrar caja" else "Abrir caja"
+    fun whenText(at: Long) = "${Time.relativeDay(at)} ${Time.time(at)}"
+    if (phone) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Inicio.Inner)).clickable { app.open(Screen.Cash) }.testTag(tag),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LineIcon(Icons.Outlined.PointOfSale)
+                Text("Caja", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, lineHeight = 24.sp, modifier = Modifier.weight(1f))
+                state()
+            }
+            val boxes = buildList {
+                if (open != null) {
+                    add("Abierta desde" to whenText(open.openedAt))
+                    if (!blind && expected != null) add("En caja" to Money.format(expected!!, s.currencySymbol))
+                } else {
+                    val closed = lastClosed?.closedAt
+                    add((if (closed != null) "Se cerró" else "Todavía") to (closed?.let(::whenText) ?: "Sin abrir"))
+                    add("Para vender" to "Ábrela")
+                }
+            }
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                boxes.forEach { (label, value) ->
+                    Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(Inicio.Inner)).background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text(label, fontSize = 12.sp, lineHeight = 16.sp, color = ex.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(value, fontSize = 14.sp, lineHeight = 24.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            InicioButton(btnText, main = open == null, modifier = Modifier.fillMaxWidth().testTag("inicio-caja-boton")) { app.open(Screen.Cash) }
+        }
         return
     }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bg).border(1.5.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-            .clickable { app.open(Screen.Cash) }.padding(horizontal = 14.dp, vertical = 12.dp).testTag(if (open != null) "inicio-caja-abierta" else "inicio-caja-cerrada"),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Inicio.Inner)).clickable { app.open(Screen.Cash) }.testTag(tag),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(accent), contentAlignment = Alignment.Center) {
-            androidx.compose.material3.Icon(if (open != null) Icons.Rounded.PointOfSale else Icons.Rounded.Lock, null, tint = onAccent, modifier = Modifier.size(22.dp))
-        }
-        Spacer(Modifier.width(12.dp))
+        InicioBadge { LineIcon(Icons.Outlined.PointOfSale) }
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Caja", fontWeight = FontWeight.Black, fontSize = 15.sp)
-                Spacer(Modifier.width(8.dp))
-                Row(Modifier.clip(RoundedCornerShape(99.dp)).background(accent).padding(horizontal = 9.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(onAccent))
-                    Spacer(Modifier.width(5.dp))
-                    Text(if (open != null) "ABIERTA" else "CERRADA", color = onAccent, fontWeight = FontWeight.Black, fontSize = 11.sp, letterSpacing = 0.4.sp)
-                }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Caja", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, lineHeight = 24.sp)
+                state()
             }
             val line = if (open != null) {
                 "Desde ${if (open.openedAt >= Time.startOfDay()) "" else Time.relativeDay(open.openedAt).lowercase() + " "}${Time.time(open.openedAt)}" +
-                    if (!blind && expected != null) " · en caja " else ""
+                    if (!blind && expected != null) " · en caja ${Money.format(expected!!, s.currencySymbol)}" else ""
             } else lastClosed?.closedAt?.let { "Cerrada ${Time.relativeDay(it).lowercase()} ${Time.time(it)} · ábrela para vender" } ?: "Ábrela al empezar el día"
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(line, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = ex.muted, maxLines = 3, modifier = Modifier.weight(1f, fill = false))
-                if (open != null && !blind && expected != null) Text(Money.format(expected!!, s.currencySymbol), fontSize = 12.5.sp, fontWeight = FontWeight.Black, maxLines = 1)
-            }
+            RowSub(line, maxLines = 3)
         }
-        Spacer(Modifier.width(10.dp))
-        val btn = if (open != null) ex.cta else (if (dark) ex.ok else HomeColors.green)
-        Text(if (open != null) "Cerrar caja" else "Abrir caja", color = if (open != null) ex.onCta else onAccent, fontWeight = FontWeight.Black, fontSize = 13.sp, maxLines = 1,
-            modifier = Modifier.clip(RoundedCornerShape(11.dp)).background(btn).clickable { app.open(Screen.Cash) }.padding(horizontal = 14.dp, vertical = 9.dp))
-    }
-}
-
-/**
- * La caja en el celular (maqueta aprobada): arriba la caja registradora, "Caja" y ABIERTA/CERRADA; en el medio dos
- * cuadros (desde cuándo y cuánto hay); abajo el botón a todo lo ancho.
- */
-@Composable
-private fun CashBlockPhone(open: CashSession?, blind: Boolean, expected: Long?, lastClosed: CashSession?, accent: Color, bg: Color) {
-    val app = LocalAppState.current
-    val ex = AppTheme.extra
-    val dark = ex.isDark
-    val onAccent = if (dark) Color(0xFF10201B) else Color.White
-    val shape = RoundedCornerShape(16.dp)
-    fun whenText(at: Long) = "${Time.relativeDay(at)} ${Time.time(at)}"
-    Column(
-        Modifier.fillMaxWidth().clip(shape).background(bg).border(1.5.dp, accent.copy(alpha = 0.45f), shape)
-            .clickable { app.open(Screen.Cash) }.padding(14.dp).testTag(if (open != null) "inicio-caja-abierta" else "inicio-caja-cerrada"),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val tile = if (open != null) listOf(Color(0xFF5FD3B0), Color(0xFF2F9E7F)) else listOf(Color(0xFFFFA06B), Color(0xFFE86F35))
-            Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(tile)), contentAlignment = Alignment.Center) {
-                CashRegisterIcon(locked = open == null, modifier = Modifier.size(30.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text("Caja", fontWeight = FontWeight.Black, fontSize = 16.sp)
-                Spacer(Modifier.height(3.dp))
-                Row(Modifier.clip(RoundedCornerShape(99.dp)).background(accent).padding(horizontal = 9.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(onAccent))
-                    Spacer(Modifier.width(5.dp))
-                    Text(if (open != null) "ABIERTA" else "CERRADA", color = onAccent, fontWeight = FontWeight.Black, fontSize = 11.sp, letterSpacing = 0.4.sp)
-                }
-            }
-        }
-        val boxes = buildList {
-            if (open != null) {
-                add("Abierta desde" to whenText(open.openedAt))
-                if (!blind && expected != null) add("En caja" to Money.format(expected, app.settings.currencySymbol))
-            } else {
-                val closed = lastClosed?.closedAt
-                add((if (closed != null) "Se cerró" else "Todavía") to (closed?.let(::whenText) ?: "Sin abrir"))
-                add("Para vender" to "Ábrela")
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            boxes.forEach { (label, value) ->
-                Column(
-                    Modifier.weight(1f).fillMaxHeight().heightIn(min = 62.dp).clip(RoundedCornerShape(12.dp))
-                        .background(if (dark) Color.Black.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.7f)).padding(horizontal = 6.dp, vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = ex.muted, textAlign = TextAlign.Center, maxLines = 1)
-                    Text(value, fontSize = 16.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-        val btn = if (open != null) ex.cta else (if (dark) ex.ok else HomeColors.green)
-        Box(
-            Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(12.dp)).background(btn).clickable { app.open(Screen.Cash) }.testTag("inicio-caja-boton"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(if (open != null) "Cerrar caja" else "Abrir caja", color = if (open != null) ex.onCta else onAccent, fontWeight = FontWeight.Black, fontSize = 14.5.sp, maxLines = 1)
-        }
-    }
-}
-
-/** La caja registradora (pantalla, teclas y gaveta) en blanco; cerrada lleva un candadito en la esquina. */
-@Composable
-internal fun CashRegisterIcon(locked: Boolean, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val k = size.minDimension / 48f
-        fun r(x: Float, y: Float, w: Float, h: Float, rad: Float, c: Color) =
-            drawRoundRect(c, Offset(x * k, y * k), Size(w * k, h * k), CornerRadius(rad * k))
-        val w = Color.White; val shade = Color.Black.copy(alpha = 0.16f)
-        r(10f, 5f, 20f, 9f, 2.5f, w.copy(alpha = 0.95f)); r(13f, 8f, 14f, 3f, 1f, shade)
-        r(18f, 13f, 4f, 5f, 0f, w)
-        val body = Path().apply {
-            moveTo(11f * k, 17f * k); lineTo(37f * k, 17f * k)
-            quadraticBezierTo(40f * k, 17f * k, 40f * k, 20f * k); lineTo(42f * k, 34f * k)
-            lineTo(6f * k, 34f * k); lineTo(8f * k, 20f * k); quadraticBezierTo(8f * k, 17f * k, 11f * k, 17f * k); close()
-        }
-        drawPath(body, w)
-        for (row in 0..1) for (col in 0..2) drawCircle(shade, 1.6f * k, Offset((14f + col * 5.5f) * k, (23f + row * 5f) * k))
-        r(30f, 21f, 6f, 9f, 1.5f, shade)
-        r(4f, 34f, 40f, 9f, 2.5f, w); r(19f, 37.5f, 10f, 2f, 1f, shade)
-        if (locked) {
-            val c = Offset(38f * k, 35f * k)
-            drawCircle(Color(0xFF2A1305), 10f * k, c); drawCircle(w, 10f * k, c, style = Stroke(1.6f * k))
-            drawArc(w, 180f, 180f, false, Offset(34.5f * k, 28.5f * k), Size(7f * k, 7f * k), style = Stroke(2f * k))
-            r(33f, 33f, 10f, 7f, 1.8f, w)
-        }
+        InicioButton(btnText, main = open == null, height = 40.dp, modifier = Modifier.testTag("inicio-caja-boton")) { app.open(Screen.Cash) }
     }
 }
 
@@ -600,34 +619,35 @@ internal fun TallerHomeCard(modifier: Modifier) {
     val pending = repairs.filter { RepairStatus.isPending(it.status) }
     val late = pending.filter { it.daysLate() > 0 }.sortedByDescending { it.daysLate() }
     val ready = repairs.filter { RepairStatus.isReady(it.status) }
+    val ex = AppTheme.extra
     fun go(chip: String) { TallerNav.chip = chip; app.selectTab(Screen.Taller) }
-    HomeCard("Taller", modifier.testTag("inicio-taller"), action = "Ver órdenes", onAction = { app.selectTab(Screen.Taller) }) {
+    InicioCard("Taller", modifier.testTag("inicio-taller"), action = "Ver órdenes", onAction = { app.selectTab(Screen.Taller) }) {
+        // Solo "Atrasados" lleva color: es el único que avisa de un problema.
+        val plain = MaterialTheme.colorScheme.surfaceVariant
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TallerTile(pending.size, "En proceso", HomeColors.blueFg(), HomeColors.blueBg(), Modifier.weight(1f).testTag("taller-en-proceso")) { go(RepairBoard.OPEN) }
-            TallerTile(late.size, if (late.size == 1) "Atrasado" else "Atrasados", AppTheme.extra.danger, AppTheme.extra.dangerSoft, Modifier.weight(1f).testTag("taller-atrasados")) { go(RepairBoard.LATE) }
-            TallerTile(ready.size, if (ready.size == 1) "Listo" else "Listos", AppTheme.extra.ok, AppTheme.extra.okSoft, Modifier.weight(1f).testTag("taller-listos")) { go(RepairBoard.READY) }
+            TallerTile(pending.size, "En proceso", ex.ink, plain, Modifier.weight(1f).testTag("taller-en-proceso")) { go(RepairBoard.OPEN) }
+            TallerTile(late.size, if (late.size == 1) "Atrasado" else "Atrasados", if (late.isEmpty()) ex.ink else ex.danger, if (late.isEmpty()) plain else ex.dangerSoft,
+                Modifier.weight(1f).testTag("taller-atrasados")) { go(RepairBoard.LATE) }
+            TallerTile(ready.size, if (ready.size == 1) "Listo" else "Listos", ex.ink, plain, Modifier.weight(1f).testTag("taller-listos")) { go(RepairBoard.READY) }
         }
         // Los más urgentes: primero los atrasados, luego los listos para avisar.
         val urgent = (late.map { it to true } + ready.map { it to false }).take(2)
-        if (urgent.isNotEmpty()) Spacer(Modifier.height(6.dp))
-        urgent.forEachIndexed { i, (r, isLate) ->
-            if (i > 0) Divider()
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { app.open(Screen.RepairDetail(r.id)) }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                val fg = if (isLate) AppTheme.extra.danger else AppTheme.extra.ok
-                Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(if (isLate) AppTheme.extra.dangerSoft else AppTheme.extra.okSoft), contentAlignment = Alignment.Center) {
-                    Text(if (isLate) "!" else "✓", color = fg, fontWeight = FontWeight.Black, fontSize = 13.sp)
+        if (urgent.isNotEmpty()) Column {
+            urgent.forEachIndexed { i, (r, isLate) ->
+                if (i > 0) Divider()
+                InicioRow({ app.open(Screen.RepairDetail(r.id)) }) {
+                    val fg = if (isLate) ex.danger else ex.ok
+                    val bg = if (isLate) ex.dangerSoft else ex.okSoft
+                    InicioBadge(bg) { LineIcon(if (isLate) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle, tint = fg) }
+                    Column(Modifier.weight(1f)) {
+                        val device = "${r.brand} ${r.model}".trim().ifBlank { r.deviceType }
+                        val problem = r.problem.lineSequence().firstOrNull()?.trim().orEmpty()
+                        RowTitle(if (problem.isBlank()) device else "$device · $problem")
+                        val d = r.daysLate()
+                        RowSub(r.clientName + " · " + if (isLate) (if (d == 1) "prometido ayer" else "$d días de atraso") else "listo para entregar", maxLines = 2)
+                    }
+                    InicioChip(if (isLate) "Atrasado" else "Listo", fg, bg)
                 }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    val device = "${r.brand} ${r.model}".trim().ifBlank { r.deviceType }
-                    val problem = r.problem.lineSequence().firstOrNull()?.trim().orEmpty()
-                    Text(if (problem.isBlank()) device else "$device · $problem", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val d = r.daysLate()
-                    Text(r.clientName + " · " + if (isLate) (if (d == 1) "prometido ayer" else "$d días de atraso") else "listo para entregar",
-                        fontSize = 11.5.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Spacer(Modifier.width(6.dp))
-                Pill(if (isLate) "Atrasado" else "Listo", fg, if (isLate) AppTheme.extra.dangerSoft else AppTheme.extra.okSoft)
             }
         }
     }
@@ -638,14 +658,14 @@ internal fun TallerHomeCard(modifier: Modifier) {
 private fun TallerTile(n: Int, label: String, fg: Color, bg: Color, modifier: Modifier, onClick: () -> Unit) {
     val hover = remember { MutableInteractionSource() }
     val on by hover.collectIsHoveredAsState()
+    val shape = RoundedCornerShape(Inicio.Inner)
     Column(
-        modifier.offset(y = if (on) (-2).dp else 0.dp).clip(RoundedCornerShape(12.dp)).background(bg)
-            .border(1.5.dp, if (on) fg else Color.Transparent, RoundedCornerShape(12.dp))
-            .hoverable(hover).clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp),
+        modifier.clip(shape).background(bg).border(1.dp, if (on) AppTheme.extra.muted else Color.Transparent, shape)
+            .hoverable(hover).clickable(onClick = onClick).padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        Text(n.toString(), color = fg, fontWeight = FontWeight.Black, fontSize = 22.sp)
-        Text(label, color = fg, fontWeight = FontWeight.ExtraBold, fontSize = 11.5.sp, maxLines = 1)
+        Text(n.toString(), color = fg, fontWeight = FontWeight.Black, fontSize = 20.sp, lineHeight = 24.sp)
+        Text(label, color = fg, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1)
     }
 }
 
@@ -658,25 +678,23 @@ internal fun TopSoldCard(modifier: Modifier, reload: Any?) {
     val dayStart = Time.startOfDay()
     val top by produceState(emptyList<Triple<String, Double, Long>>(), reload, dayStart) { value = app.repo.topProducts(dayStart, Long.MAX_VALUE, null, 4) }
     val canReports = app.can(Permission.REPORTS)
-    HomeCard("Lo más vendido hoy", modifier.testTag("inicio-mas-vendido"), action = if (canReports) "Reportes" else null, onAction = { app.open(Screen.Reports) }) {
-        if (top.isEmpty()) Text("Todavía no hay ventas hoy.", color = AppTheme.extra.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
-        val mx = top.maxOfOrNull { it.third }?.coerceAtLeast(1) ?: 1
-        top.forEachIndexed { i, (name, qty, amount) ->
-            if (i > 0) Divider()
-            Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(AppTheme.extra.okSoft), contentAlignment = Alignment.Center) {
-                    Text("${i + 1}", color = AppTheme.extra.ok, fontWeight = FontWeight.Black, fontSize = 12.sp)
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    val q = if (qty % 1.0 == 0.0) qty.toLong().toString() else ((Math.round(qty * 100) / 100.0)).toString()
-                    Text(if (q == "1") name else "$name · $q", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(9.dp)).background(HomeColors.grid())) {
-                        Box(Modifier.fillMaxWidth(amount.toFloat() / mx).height(6.dp).clip(RoundedCornerShape(9.dp)).background(HomeColors.barNow()))
+    InicioCard("Lo más vendido hoy", modifier.testTag("inicio-mas-vendido"), action = if (canReports) "Reportes" else null, onAction = { app.open(Screen.Reports) }) {
+        if (top.isEmpty()) Text("Todavía no hay ventas hoy.", color = AppTheme.extra.muted, fontSize = 14.sp, lineHeight = 24.sp)
+        else Column {
+            val mx = top.maxOf { it.third }.coerceAtLeast(1)
+            top.forEachIndexed { i, (name, qty, amount) ->
+                if (i > 0) Divider()
+                InicioRow(null) {
+                    InicioBadge { Text("${i + 1}", color = AppTheme.extra.muted, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp) }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val q = if (qty % 1.0 == 0.0) qty.toLong().toString() else ((Math.round(qty * 100) / 100.0)).toString()
+                        RowTitle(if (q == "1") name else "$name · $q")
+                        Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(HomeColors.grid())) {
+                            Box(Modifier.fillMaxWidth(amount.toFloat() / mx).height(8.dp).clip(CircleShape).background(HomeColors.barNow()))
+                        }
                     }
+                    Text(Money.whole(amount, sym), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, maxLines = 1)
                 }
-                Spacer(Modifier.width(10.dp))
-                Text(Money.whole(amount, sym), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, maxLines = 1)
             }
         }
     }
@@ -694,21 +712,20 @@ internal fun RestockCard(low: List<Product>, modifier: Modifier, reload: Any?) {
         value = if (ids.isEmpty()) emptyMap() else app.repo.itemsBetween(Time.addDays(dayStart, -6), Long.MAX_VALUE)
             .filter { it.productId in ids }.groupBy { it.productId!! }.mapValues { (_, l) -> l.sumOf { it.qty } }
     }
-    HomeCard("Por reponer · ${low.size}", modifier.testTag("inicio-por-reponer"), action = "Ver todo", onAction = { app.catalogPreset = "low"; app.selectTab(Screen.Catalog) }) {
-        low.take(4).forEachIndexed { i, p ->
-            if (i > 0) Divider()
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { app.open(Screen.ProductForm(p.id)) }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                ProductImage(p.imagePath, p.name, Modifier.size(32.dp), shape = RoundedCornerShape(9.dp), maxSide = 96, textSize = 11)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(p.name, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val q = sold[p.id] ?: 0.0
-                    val qs = if (q % 1.0 == 0.0) q.toLong().toString() else (Math.round(q * 100) / 100.0).toString()
-                    Text(if (q > 0) "Se ${if (q == 1.0) "vendió 1" else "vendieron $qs"} esta semana" else p.code.ifBlank { "Sin ventas esta semana" },
-                        fontSize = 11.5.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    InicioCard("Por reponer · ${low.size}", modifier.testTag("inicio-por-reponer"), action = "Ver todo", onAction = { app.catalogPreset = "low"; app.selectTab(Screen.Catalog) }) {
+        Column {
+            low.take(4).forEachIndexed { i, p ->
+                if (i > 0) Divider()
+                InicioRow({ app.open(Screen.ProductForm(p.id)) }) {
+                    ProductImage(p.imagePath, p.name, Modifier.size(40.dp), shape = CircleShape, maxSide = 96, textSize = 12)
+                    Column(Modifier.weight(1f)) {
+                        RowTitle(p.name)
+                        val q = sold[p.id] ?: 0.0
+                        val qs = if (q % 1.0 == 0.0) q.toLong().toString() else (Math.round(q * 100) / 100.0).toString()
+                        RowSub(if (q > 0) "Se ${if (q == 1.0) "vendió 1" else "vendieron $qs"} esta semana" else p.code.ifBlank { "Sin ventas esta semana" })
+                    }
+                    StockPill(p)
                 }
-                Spacer(Modifier.width(6.dp))
-                StockPill(p)
             }
         }
     }
@@ -721,35 +738,45 @@ internal fun RecentSalesCard(recent: List<Sale>, wide: Boolean, modifier: Modifi
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
     val missing by app.repo.missingTransferSales.collectAsState()
-    HomeCard("Últimas ventas", modifier.testTag("inicio-ultimas-ventas"), action = "Historial", onAction = { app.open(Screen.SalesHistory) }) {
-        if (recent.isEmpty()) Text("Todavía no hay ventas. Toca Vender para hacer la primera.", color = AppTheme.extra.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
-        recent.take(5).forEachIndexed { i, sale ->
-            if (i > 0) Divider()
-            val voided = sale.status == SaleStatus.VOID
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { app.open(Screen.SaleDetail(sale.id)) }.padding(vertical = 9.dp, horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(sale.label.removePrefix("Venta "), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, maxLines = 1, modifier = Modifier.width(if (wide) 70.dp else 46.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(sale.clientName, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (!wide) Text("${Time.relativeDay(sale.createdAt)} ${Time.time(sale.createdAt)}", fontSize = 11.5.sp, color = AppTheme.extra.muted, maxLines = 1)
-                }
-                if (wide) Text("${if (sale.createdAt >= Time.startOfDay()) "" else Time.relativeDay(sale.createdAt) + " "}${Time.time(sale.createdAt)}",
-                    fontSize = 13.sp, color = AppTheme.extra.muted, maxLines = 1, modifier = Modifier.width(130.dp))
+    val ex = AppTheme.extra
+    InicioCard("Últimas ventas", modifier.testTag("inicio-ultimas-ventas"), action = "Historial", onAction = { app.open(Screen.SalesHistory) }) {
+        if (recent.isEmpty()) Text("Todavía no hay ventas. Toca Vender para hacer la primera.", color = ex.muted, fontSize = 14.sp, lineHeight = 24.sp)
+        else Column {
+            recent.take(5).forEachIndexed { i, sale ->
+                if (i > 0) Divider()
+                val voided = sale.status == SaleStatus.VOID
+                // La forma de pago en gris; con color solo lo que avisa (anulada, transferencia que no llegó, lo que debe).
                 val (pillText, fg, bg) = when {
-                    voided -> Triple("Anulada", AppTheme.extra.danger, AppTheme.extra.dangerSoft)
-                    sale.id in missing -> Triple("Transferencia no llegó", AppTheme.extra.danger, AppTheme.extra.dangerSoft)
-                    sale.balance > 0 -> Triple("Debe ${Money.format(sale.balance, sym)}", AppTheme.extra.warn, AppTheme.extra.warnSoft)
-                    sale.paymentMethod == PaymentMethods.TRANSFER -> Triple(sale.paymentMethod, HomeColors.blueFg(), HomeColors.blueBg())
-                    sale.paymentMethod == PaymentMethods.CARD -> Triple(sale.paymentMethod, AppTheme.extra.warn, HomeColors.yellowBg())
-                    else -> Triple(sale.paymentMethod, AppTheme.extra.ok, AppTheme.extra.okSoft)
+                    voided -> Triple("Anulada", ex.danger, ex.dangerSoft)
+                    sale.id in missing -> Triple("Transferencia no llegó", ex.danger, ex.dangerSoft)
+                    sale.balance > 0 -> Triple("Debe ${Money.format(sale.balance, sym)}", ex.warn, ex.warnSoft)
+                    else -> Triple(sale.paymentMethod, ex.muted, MaterialTheme.colorScheme.surfaceVariant)
                 }
-                Box(Modifier.width(if (wide) 170.dp else 104.dp)) {
-                    Text(pillText, color = fg, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(bg).padding(horizontal = 7.dp, vertical = 3.dp))
+                val amount: @Composable () -> Unit = {
+                    Text(Money.format(sale.total, sym), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, maxLines = 1, textAlign = TextAlign.End,
+                        color = if (voided) ex.muted else if (sale.id in missing) ex.danger else MaterialTheme.colorScheme.onSurface,
+                        modifier = if (wide) Modifier.width(120.dp) else Modifier)
                 }
-                Text(Money.format(sale.total, sym), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, maxLines = 1, textAlign = TextAlign.End,
-                    color = if (voided) AppTheme.extra.muted else if (sale.id in missing) AppTheme.extra.danger else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.width(if (wide) 120.dp else 92.dp))
+                InicioRow({ app.open(Screen.SaleDetail(sale.id)) }) {
+                    Text(sale.label.removePrefix("Venta "), fontSize = 14.sp, color = ex.muted, fontWeight = FontWeight.Bold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.width(if (wide) 72.dp else 40.dp))
+                    if (wide) {
+                        RowTitle(sale.clientName, Modifier.weight(1f))
+                        Text("${if (sale.createdAt >= Time.startOfDay()) "" else Time.relativeDay(sale.createdAt) + " "}${Time.time(sale.createdAt)}",
+                            fontSize = 14.sp, color = ex.muted, maxLines = 1, modifier = Modifier.width(128.dp))
+                        Box(Modifier.width(168.dp)) { InicioChip(pillText, fg, bg) }
+                        amount()
+                    } else {
+                        Column(Modifier.weight(1f)) {
+                            RowTitle(sale.clientName)
+                            RowSub("${Time.relativeDay(sale.createdAt)} ${Time.time(sale.createdAt)}")
+                        }
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            amount()
+                            InicioChip(pillText, fg, bg)
+                        }
+                    }
+                }
             }
         }
     }
@@ -757,9 +784,9 @@ internal fun RecentSalesCard(recent: List<Sale>, wide: Boolean, modifier: Modifi
 
 // ---------------- Para hoy ----------------
 
-internal data class TodayItem(val icon: String, val title: String, val sub: String, val tone: Int, val onClick: () -> Unit, val tag: String)
+internal data class TodayItem(val icon: ImageVector, val title: String, val sub: String, val onClick: () -> Unit, val tag: String)
 
-/** Lo pendiente que no sale arriba como aviso: lo que te deben, las cotizaciones sin cerrar y los pedidos por preparar. */
+/** Lo pendiente que no sale arriba como aviso: lo que te deben y las cotizaciones sin cerrar. */
 @Composable
 internal fun rememberTodayItems(): List<TodayItem> {
     val app = LocalAppState.current
@@ -772,43 +799,49 @@ internal fun rememberTodayItems(): List<TodayItem> {
     val out = ArrayList<TodayItem>()
     if (canCollect && receivables.isNotEmpty() && app.allows(Screen.Receivables)) {
         val clients = receivables.map { it.clientId to it.clientName }.distinct().size
-        out += TodayItem("💳", "Cuentas por cobrar", "${if (clients == 1) "1 cliente" else "$clients clientes"} · ${Money.whole(receivables.sumOf { it.balance }, sym)}", 1,
+        out += TodayItem(Icons.Outlined.AccountBalanceWallet, "Cuentas por cobrar", "${if (clients == 1) "1 cliente" else "$clients clientes"} · ${Money.whole(receivables.sumOf { it.balance }, sym)}",
             { app.open(Screen.Receivables) }, "hoy-cobrar")
     }
     val open = quotes.filter { it.status == QuoteStatus.SENT || it.status == QuoteStatus.ACCEPTED }
     if (open.isNotEmpty() && app.allows(Screen.Quotes)) {
         val oldest = open.minOf { it.updatedAt }
         val days = ((Time.startOfDay() - Time.startOfDay(oldest)) / 86_400_000L).toInt()
-        out += TodayItem("📄", if (open.size == 1) "1 cotización sin cerrar" else "${open.size} cotizaciones sin cerrar",
-            when (days) { 0 -> "Enviada hoy"; 1 -> "La más vieja: de ayer"; else -> "La más vieja: hace $days días" }, 2, { app.open(Screen.Quotes) }, "hoy-cotizaciones")
+        out += TodayItem(Icons.Outlined.Description, if (open.size == 1) "1 cotización sin cerrar" else "${open.size} cotizaciones sin cerrar",
+            when (days) { 0 -> "Enviada hoy"; 1 -> "La más vieja: de ayer"; else -> "La más vieja: hace $days días" }, { app.open(Screen.Quotes) }, "hoy-cotizaciones")
     }
     return out
 }
 
 @Composable
 internal fun TodayCard(items: List<TodayItem>, modifier: Modifier) {
-    HomeCard("Para hoy", modifier.testTag("inicio-para-hoy")) {
-        items.forEachIndexed { i, it ->
-            if (i > 0) Divider()
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = it.onClick).padding(vertical = 9.dp).testTag(it.tag), verticalAlignment = Alignment.CenterVertically) {
-                val bg = when (it.tone) { 1 -> HomeColors.yellowBg(); 2 -> HomeColors.blueBg(); else -> AppTheme.extra.dangerSoft }
-                Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(bg), contentAlignment = Alignment.Center) { Text(it.icon, fontSize = 14.sp) }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(it.title, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(it.sub, fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    InicioCard("Para hoy", modifier.testTag("inicio-para-hoy")) {
+        Column {
+            items.forEachIndexed { i, it ->
+                if (i > 0) Divider()
+                InicioRow(it.onClick, Modifier.testTag(it.tag)) {
+                    InicioBadge { LineIcon(it.icon) }
+                    Column(Modifier.weight(1f)) {
+                        RowTitle(it.title)
+                        RowSub(it.sub)
+                    }
+                    LineIcon(Icons.Outlined.ChevronRight, tint = AppTheme.extra.muted)
                 }
-                Text("›", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Black, fontSize = 18.sp)
             }
         }
     }
 }
 
-// ---------------- Las tarjetas de arriba ----------------
+// ---------------- Ventas de hoy (el protagonista) y las cifras del día ----------------
 
-/** Ventas de hoy, ganancia, ventas y este mes; en el celular la grande arriba y las demás de dos en dos. */
+private class Kpi(val icon: ImageVector, val label: String, val value: String, val onClick: (() -> Unit)?, val sub: @Composable () -> Unit)
+
 @Composable
-internal fun HomeKpis(todaySales: List<Sale>, allSales: List<Sale>, wide: Boolean, mid: Boolean, reload: Any?) {
+private fun SubText(text: String, color: Color = AppTheme.extra.muted, bold: Boolean = false) =
+    Text(text, color = color, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.Normal, maxLines = 2, overflow = TextOverflow.Ellipsis)
+
+/** Ventas de hoy, ganancia, ventas y este mes. En el celular: Ventas de hoy con la caja, y las otras tres en una tarjeta. */
+@Composable
+internal fun HomeKpis(todaySales: List<Sale>, allSales: List<Sale>, wide: Boolean, mid: Boolean, reload: Any?, cashInHero: Boolean = false) {
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
     val now by produceState(Time.now()) { while (true) { delay(60_000); value = Time.now() } }
@@ -821,63 +854,112 @@ internal fun HomeKpis(todaySales: List<Sale>, allSales: List<Sale>, wide: Boolea
         value = app.repo.salesSummary(Time.startOfMonth(), Long.MAX_VALUE).second to app.repo.salesSummary(pf, pt).second
     }
     val canReports = app.can(Permission.REPORTS)
-    val dark = AppTheme.extra.isDark
-    val hero: @Composable (Modifier) -> Unit = { m ->
-        HeroSales(stats.total, if (stats.total == 0L && ySoFar == 0L) null else HomeStats.pct(stats.total, ySoFar), running, sym, m,
-            if (canReports) ({ app.open(Screen.Reports) }) else null)
+    val ex = AppTheme.extra
+    val pct = if (stats.total == 0L && ySoFar == 0L) null else HomeStats.pct(stats.total, ySoFar)
+    val toReports = if (canReports) ({ app.open(Screen.Reports) }) else null
+    val kpis = buildList {
+        if (canReports) add(Kpi(Icons.AutoMirrored.Outlined.TrendingUp, if (wide) "Ganancia de hoy" else "Ganancia", if (wide) Money.format(stats.profit, sym) else Money.whole(stats.profit, sym), null) {
+            val p = if (stats.total > 0) Math.round(stats.profit * 100.0 / stats.total).toInt() else null
+            if (p != null) SubText("$p % de lo vendido") else SubText("Sin ventas todavía")
+        })
+        add(Kpi(Icons.Outlined.ShoppingBag, "Ventas", stats.count.toString(), null) {
+            if (stats.count > 0) SubText("Promedio ${Money.whole(stats.total / stats.count, sym)}") else SubText("Ninguna todavía")
+        })
+        val (cur, prev) = month
+        val prevName = HomeStats.monthName(HomeStats.lastMonthToDate(now).first)
+        add(Kpi(Icons.Outlined.CalendarMonth, "Este mes", Money.whole(cur, sym), toReports) {
+            val d = HomeStats.pct(cur, prev)
+            // Subir o bajar sí es un estado: verde o rojo.
+            if (d == null) SubText(if (cur > 0) "Primer mes con ventas" else "Sin ventas todavía")
+            else Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                SubText("${if (d >= 0) "▲" else "▼"} ${kotlin.math.abs(d)} %", if (d >= 0) ex.ok else ex.danger, bold = true)
+                SubText("vs. ${prevName.take(3)}. a la fecha")
+            }
+        })
     }
-    val greenBg = if (dark) Color(0xFF1F3A32) else Color(0xFFE6F3EF)
-    val cards = buildList<@Composable (Modifier) -> Unit> {
-        if (canReports) add { m ->
-            KpiCard(Icons.Rounded.Payments, greenBg, if (wide) "Ganancia de hoy" else "Ganancia", if (wide) Money.format(stats.profit, sym) else Money.whole(stats.profit, sym), {
-                val p = if (stats.total > 0) Math.round(stats.profit * 100.0 / stats.total).toInt() else null
-                if (p != null) Row { Text("$p %", color = AppTheme.extra.ok, fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp); Text(" de lo vendido", color = AppTheme.extra.muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold) }
-                else Text("Sin ventas todavía", color = AppTheme.extra.muted, fontSize = 12.5.sp)
-            }, m)
-        }
-        add { m ->
-            KpiCard(Icons.Rounded.ReceiptLong, HomeColors.blueBg(), "Ventas", stats.count.toString(), {
-                if (stats.count > 0) Row { Text("Promedio ", color = AppTheme.extra.muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold); Text(Money.whole(stats.total / stats.count, sym), color = AppTheme.extra.ok, fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp, maxLines = 1) }
-                else Text("Ninguna todavía", color = AppTheme.extra.muted, fontSize = 12.5.sp)
-            }, m)
-        }
-        add { m ->
-            val (cur, prev) = month
-            val prevName = HomeStats.monthName(HomeStats.lastMonthToDate(now).first)
-            KpiCard(Icons.Rounded.CalendarMonth, if (dark) Color(0xFF3A2418) else Color(0xFFFDEDE7), "Este mes", Money.whole(cur, sym), {
-                DeltaLine(HomeStats.pct(cur, prev), "vs. ${prevName.take(3)}. a la fecha", if (cur > 0) "Primer mes con ventas" else "Sin ventas todavía")
-            }, m, onClick = if (canReports) ({ app.open(Screen.Reports) }) else null)
-        }
-    }
-    if (wide) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        hero(Modifier.weight(1.5f).fillMaxHeight())
-        cards.forEach { it(Modifier.weight(1f).fillMaxHeight()) }
-    } else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        hero(Modifier.fillMaxWidth().height(128.dp))
-        if (mid) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) { cards.forEach { it(Modifier.weight(1f).fillMaxHeight()) } }
-        else cards.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) { pair.forEach { it(Modifier.weight(1f).fillMaxHeight()) } }
+    if (wide) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        SalesHero(stats.total, pct, running, sym, Modifier.weight(1.5f).fillMaxHeight(), toReports, cash = false)
+        kpis.forEach { k -> InicioCard(null, Modifier.weight(1f).fillMaxHeight()) { KpiColumn(k, Modifier.fillMaxWidth()) } }
+    } else Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        SalesHero(stats.total, pct, running, sym, Modifier.fillMaxWidth(), toReports, cash = cashInHero)
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(Inicio.CardRadius), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, ex.line)) {
+            Row(Modifier.padding(16.dp).height(IntrinsicSize.Min)) {
+                kpis.forEachIndexed { i, k ->
+                    if (i > 0) Box(Modifier.padding(horizontal = 8.dp).width(1.dp).fillMaxHeight().background(ex.line))
+                    KpiColumn(k, Modifier.weight(1f), phone = !mid)
+                }
+            }
         }
     }
 }
 
-/** Los accesos rápidos del celular (y de pantallas medianas): cuadritos con su ícono de color. */
+@Composable
+private fun KpiColumn(k: Kpi, modifier: Modifier, phone: Boolean = false) {
+    Column(modifier.clip(RoundedCornerShape(Inicio.Inner)).then(if (k.onClick != null) Modifier.clickable(onClick = k.onClick) else Modifier),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LineIcon(k.icon, 16.dp, AppTheme.extra.muted)
+            Text(k.label, color = AppTheme.extra.muted, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(k.value, fontWeight = FontWeight.Black, fontSize = if (!phone || k.value.length <= 7) 20.sp else if (k.value.length <= 10) 16.sp else 14.sp,
+            lineHeight = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        k.sub()
+    }
+}
+
+/** Ventas de hoy: el número más grande de la pantalla, la curva del día en el color de acento y, en el celular, la caja. */
+@Composable
+private fun SalesHero(total: Long, pct: Int?, running: List<Long>, sym: String, modifier: Modifier, onClick: (() -> Unit)?, cash: Boolean) {
+    val ex = AppTheme.extra
+    Surface(modifier, shape = RoundedCornerShape(Inicio.CardRadius), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, ex.line)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Inicio.Inner)).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).testTag("inicio-ventas-hoy"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column {
+                    Text("Ventas de hoy", color = ex.muted, fontSize = 14.sp, lineHeight = 24.sp)
+                    val txt = Money.format(total, sym)
+                    Text(txt, color = ex.ink, fontSize = if (txt.length > 12) 32.sp else 40.sp, lineHeight = 48.sp, fontWeight = FontWeight.Black,
+                        letterSpacing = (-0.5).sp, maxLines = 1)
+                }
+                val curve = running.size >= 2 && running.max() > 0
+                if (pct != null || curve) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        if (pct != null) InicioChip(
+                            "${if (pct >= 0) "▲" else "▼"} ${kotlin.math.abs(pct)} % ${if (pct >= 0) "más" else "menos"} que ayer a esta hora",
+                            if (pct >= 0) ex.ok else ex.danger, if (pct >= 0) ex.okSoft else ex.dangerSoft,
+                        )
+                    }
+                    if (curve) {
+                        val c = HomeColors.barNow()
+                        Canvas(Modifier.size(96.dp, 32.dp)) {
+                            val mx = running.max().coerceAtLeast(1)
+                            val pts = running.mapIndexed { i, v -> Offset(size.width * i / (running.size - 1), size.height - size.height * 0.9f * v.coerceAtLeast(0) / mx) }
+                            val line = Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) } }
+                            val fill = Path().apply { addPath(line); lineTo(size.width, size.height); lineTo(0f, size.height); close() }
+                            drawPath(fill, Brush.verticalGradient(listOf(c.copy(alpha = 0.24f), c.copy(alpha = 0f))))
+                            drawPath(line, c, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+                        }
+                    }
+                }
+            }
+            if (cash) CashBlock(phone = true)
+        }
+    }
+}
+
+/** Los accesos rápidos del celular (y de pantallas medianas): cuadros de 16 de esquina, ícono de línea y su nombre. */
 @Composable
 internal fun QuickTiles(items: List<Triple<ImageVector, String, Screen>>) {
     val app = LocalAppState.current
     // Los cuatro del mismo alto, con el ícono y el nombre en el medio (aunque uno tenga una línea y otro dos).
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items.forEach { (icon, label, screen) ->
-            Surface(onClick = { app.open(screen) }, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, AppTheme.extra.line), modifier = Modifier.weight(1f).fillMaxHeight()) {
-                Column(Modifier.fillMaxSize().padding(vertical = 10.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center) {
-                    val c = com.vitrinapos.ui.theme.IconColors.of(icon, AppTheme.extra.isDark) ?: MaterialTheme.colorScheme.primary
-                    Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(c.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                        com.vitrinapos.ui.theme.AppIcon(icon, null, 19.dp)
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, lineHeight = 14.sp, maxLines = 2)
+            Surface(onClick = { app.open(screen) }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, AppTheme.extra.line), modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 96.dp)) {
+                Column(Modifier.fillMaxSize().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+                    LineIcon(icon, 24.dp)
+                    Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, lineHeight = 16.sp, maxLines = 2)
                 }
             }
         }
@@ -885,24 +967,28 @@ internal fun QuickTiles(items: List<Triple<ImageVector, String, Screen>>) {
     }
 }
 
-/** Los botones de arriba en la computadora: Vender (verde) y los accesos rápidos. */
+/** Los botones de arriba en la computadora: Vender y los accesos. Vender va relleno salvo cuando lo primero es abrir la caja. */
 @Composable
 internal fun HeaderActions(items: List<Triple<ImageVector, String, Screen>>, canSell: Boolean) {
     val app = LocalAppState.current
+    val shape = RoundedCornerShape(8.dp)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (canSell) Surface(onClick = { app.selectTab(Screen.Pos) }, shape = RoundedCornerShape(12.dp), color = HomeColors.green, modifier = Modifier.testTag("inicio-vender")) {
-            Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.Icon(Icons.Rounded.PointOfSale, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(7.dp))
-                Text("Vender", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp)
+        if (canSell) {
+            val main = !HomeFocus.cashFirst
+            Surface(onClick = { app.selectTab(Screen.Pos) }, shape = shape, color = if (main) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                border = if (main) null else BorderStroke(1.dp, AppTheme.extra.line), modifier = Modifier.testTag("inicio-vender")) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val fg = if (main) MaterialTheme.colorScheme.onPrimary else AppTheme.extra.ink
+                    LineIcon(Icons.Outlined.ShoppingCart, 20.dp, fg)
+                    Text("Vender", color = fg, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                }
             }
         }
         items.forEach { (icon, label, screen) ->
-            Surface(onClick = { app.open(screen) }, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line)) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    com.vitrinapos.ui.theme.AppIcon(icon, null, 18.dp)
-                    Spacer(Modifier.width(7.dp))
-                    Text(label, fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, maxLines = 1)
+            Surface(onClick = { app.open(screen) }, shape = shape, color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line)) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LineIcon(icon, 20.dp)
+                    Text(label, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, maxLines = 1)
                 }
             }
         }

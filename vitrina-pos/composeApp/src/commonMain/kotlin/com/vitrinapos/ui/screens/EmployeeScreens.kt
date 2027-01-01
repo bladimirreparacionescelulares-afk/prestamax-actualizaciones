@@ -1,5 +1,7 @@
 package com.vitrinapos.ui.screens
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -234,12 +236,14 @@ fun TodayShiftCard() {
             .filter { (it.userId == u.id || it.userName == u.name) && it.status != com.vitrinapos.data.SaleStatus.VOID }.sumOf { it.total - it.tax } else 0L
     }
     fun mark(kind: String) = scope.launch { runCatching { app.toast(app.punch(u, kind)) }.onFailure { app.toast(it.message ?: "No se pudo") } }
-    AppCard(color = MaterialTheme.colorScheme.primaryContainer) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("⏱", fontSize = 24.sp)
-            Spacer(Modifier.width(10.dp))
+    // Maqueta maq-inicio-reglas: tarjeta del Inicio, ícono de línea (sin emojis) y botones con borde: lo principal es la caja.
+    InicioCard(null) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                LineIcon(Icons.Outlined.Schedule)
+            }
             Column(Modifier.weight(1f)) {
-                Text("Tu turno de hoy", fontWeight = FontWeight.Bold)
+                Text("Tu turno de hoy", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, lineHeight = 24.sp)
                 val worked = Attendance.days(mine, s, Time.local(now).date, Time.local(now).date, now).firstOrNull()?.worked ?: 0
                 Text(
                     when (st.kind) {
@@ -247,27 +251,26 @@ fun TodayShiftCard() {
                         Attendance.Kind.LUNCH -> st.text
                         Attendance.Kind.OUT -> "${st.text} · trabajaste ${Attendance.hours(worked)}"
                         else -> st.text
-                    }, fontSize = 13.sp, color = AppTheme.extra.muted,
+                    }, fontSize = 12.sp, lineHeight = 16.sp, color = AppTheme.extra.muted,
                 )
             }
         }
-        Spacer(Modifier.height(10.dp))
         val kinds = Attendance.nextKinds(mine.lastOrNull(), now)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             kinds.forEach { k ->
-                val label = when (k) { Attendance.IN -> "Entrar a trabajar"; Attendance.LUNCH -> "☕ Almuerzo"; Attendance.BACK -> "Volver"; else -> "Salir" }
-                if (k == Attendance.OUT || k == Attendance.IN) Button(onClick = { mark(k) }, Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(12.dp)) { Text(label) }
-                else OutlinedButton(onClick = { mark(k) }, Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(12.dp)) { Text(label) }
+                val label = when (k) { Attendance.IN -> "Entrar a trabajar"; Attendance.LUNCH -> "Almuerzo"; Attendance.BACK -> "Volver"; else -> "Salir" }
+                InicioButton(label, main = false, modifier = Modifier.weight(1f)) { mark(k) }
             }
         }
         fortnight?.let { f ->
-            Spacer(Modifier.height(10.dp))
-            Text("Esta quincena (${rangeTitle(range)})", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Text(
-                "${f.days} días · ${Attendance.hours(f.worked)} · " + (if (f.lates == 0) "sin tardanzas" else "${f.lates} tardanza${if (f.lates > 1) "s" else ""} (${lateText(f.lateMin)})") +
-                    if (u.salesPct > 0) " · comisión ${Money.format(Math.round(sold * u.salesPct / 100.0), app.settingsNow.currencySymbol)}" else "",
-                fontSize = 13.sp, color = AppTheme.extra.muted,
-            )
+            Column {
+                Text("Esta quincena (${rangeTitle(range)})", fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 24.sp)
+                Text(
+                    "${f.days} días · ${Attendance.hours(f.worked)} · " + (if (f.lates == 0) "sin tardanzas" else "${f.lates} tardanza${if (f.lates > 1) "s" else ""} (${lateText(f.lateMin)})") +
+                        if (u.salesPct > 0) " · comisión ${Money.format(Math.round(sold * u.salesPct / 100.0), app.settingsNow.currencySymbol)}" else "",
+                    fontSize = 12.sp, lineHeight = 16.sp, color = AppTheme.extra.muted,
+                )
+            }
         }
     }
 }

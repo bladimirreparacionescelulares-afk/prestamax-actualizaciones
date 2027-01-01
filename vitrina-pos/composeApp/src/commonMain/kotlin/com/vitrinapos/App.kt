@@ -34,6 +34,15 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.foundation.border
 import androidx.compose.material.icons.rounded.Store
 import androidx.compose.material.icons.rounded.DeliveryDining
 import androidx.compose.material.icons.rounded.Tv
@@ -111,16 +120,17 @@ private data class NavItem(val screen: Screen, val label: String, val icon: Imag
  * siguiente que sí pueda ver (Clientes, Reportes…) para que Vender no se corra. Lo que no cabe sigue en Más.
  */
 private fun bottomNav(charges: Boolean, taller: Boolean, allowed: (Screen) -> Boolean): List<NavItem> {
-    val sell = NavItem(Screen.Pos, "Vender", Icons.Rounded.ShoppingCart)
-    val more = NavItem(Screen.More, "Más", Icons.Rounded.MoreHoriz)
-    val left = listOf(NavItem(Screen.Home, "Inicio", Icons.Rounded.Home), NavItem(Screen.Catalog, "Catálogo", Icons.Rounded.GridView))
+    // Íconos de línea (Outlined), de una sola familia y un mismo grosor (maqueta maq-inicio-reglas).
+    val sell = NavItem(Screen.Pos, "Vender", Icons.Outlined.ShoppingCart)
+    val more = NavItem(Screen.More, "Más", Icons.Outlined.MoreHoriz)
+    val left = listOf(NavItem(Screen.Home, "Inicio", Icons.Outlined.Home), NavItem(Screen.Catalog, "Catálogo", Icons.Outlined.GridView))
     val fourth = listOfNotNull(
-        NavItem(Screen.OrdersToCharge, "En caja", Icons.Rounded.ReceiptLong).takeIf { charges },
-        NavItem(Screen.Taller, "Taller", Icons.Rounded.Build).takeIf { taller },
-        NavItem(Screen.SalesHistory, "Ventas", Icons.AutoMirrored.Rounded.ReceiptLong),
+        NavItem(Screen.OrdersToCharge, "En caja", Icons.AutoMirrored.Outlined.ReceiptLong).takeIf { charges },
+        NavItem(Screen.Taller, "Taller", Icons.Outlined.Build).takeIf { taller },
+        NavItem(Screen.SalesHistory, "Ventas", Icons.AutoMirrored.Outlined.ReceiptLong),
     )
     // Los que entran si a un usuario le falta permiso para uno de arriba.
-    val spare = listOf(NavItem(Screen.Clients, "Clientes", Icons.Rounded.People), NavItem(Screen.Reports, "Reportes", Icons.Rounded.BarChart))
+    val spare = listOf(NavItem(Screen.Clients, "Clientes", Icons.Outlined.People), NavItem(Screen.Reports, "Reportes", Icons.Outlined.BarChart))
     if (!allowed(sell.screen)) return (left + fourth + spare + more).filter { allowed(it.screen) }.distinctBy { it.screen }.take(5)
     val pool = (left + fourth + spare).filter { allowed(it.screen) }.distinctBy { it.screen }.toMutableList()
     fun take(prefer: List<NavItem>): NavItem? = (prefer.firstOrNull { it in pool } ?: pool.firstOrNull())?.also { pool.remove(it) }
@@ -710,14 +720,17 @@ private fun BottomBar(app: AppState) {
                     verticalArrangement = Arrangement.Center,
                 ) {
                     if (isSell) {
-                        val bg = if (selected) ex.cta else MaterialTheme.colorScheme.primary
+                        // En Inicio, con la caja cerrada, lo principal es "Abrir caja": Vender queda en gris con borde.
+                        val quiet = com.vitrinapos.ui.screens.HomeFocus.cashFirst && app.tab == Screen.Home && app.stack.isEmpty()
+                        val bg = if (quiet) MaterialTheme.colorScheme.surfaceVariant else if (selected) ex.cta else MaterialTheme.colorScheme.primary
                         // El contador va fuera del botón para que no lo corte su borde redondeado.
                         Box(Modifier.size(52.dp, 46.dp)) {
                             Box(
-                                Modifier.align(Alignment.BottomCenter).size(44.dp).shadow(8.dp, RoundedCornerShape(16.dp), ambientColor = bg, spotColor = bg)
+                                Modifier.align(Alignment.BottomCenter).size(44.dp)
+                                    .then(if (quiet) Modifier.border(1.dp, ex.line, RoundedCornerShape(16.dp)) else Modifier.shadow(8.dp, RoundedCornerShape(16.dp), ambientColor = bg, spotColor = bg))
                                     .clip(RoundedCornerShape(16.dp)).background(bg),
                                 contentAlignment = Alignment.Center,
-                            ) { Icon(item.icon, item.label, tint = Color.White, modifier = Modifier.size(26.dp)) }
+                            ) { Icon(item.icon, item.label, tint = if (quiet) ex.ink else Color.White, modifier = Modifier.size(24.dp)) }
                             val count = app.cart.size
                             if (count > 0) {
                                 Box(
@@ -734,7 +747,7 @@ private fun BottomBar(app: AppState) {
                         Box(
                             Modifier.clip(RoundedCornerShape(12.dp)).background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
                                 .padding(horizontal = 16.dp, vertical = 4.dp),
-                        ) { com.vitrinapos.ui.theme.AppIcon(item.icon, item.label, 23.dp, fallback = color) }
+                        ) { Icon(item.icon, item.label, tint = color, modifier = Modifier.size(24.dp)) }
                         Spacer(Modifier.height(2.dp))
                         Text(item.label, fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = color)
                     }
