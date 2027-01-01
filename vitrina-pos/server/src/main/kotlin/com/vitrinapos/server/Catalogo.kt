@@ -289,7 +289,8 @@ class Catalogo(private val s: VitrinaServer) {
                 synchronized(lock) {
                     if (fresh()) return@synchronized out
                     miniGate.acquire()
-                    try { if (makeMini(src, out)) out else src } finally { miniGate.release() }
+                    // Una foto dañada no rompe la página: se da la original.
+                    try { if (runCatching { makeMini(src, out) }.getOrDefault(false)) out else src } finally { miniGate.release() }
                 }
             } finally { miniLocks.remove(key, lock) }
         }
@@ -514,7 +515,7 @@ fun Route.catalogoEnLineaApi(c: Catalogo) {
         val f = c.mini(call.parameters["slug"]!!, call.parameters["nombre"].orEmpty())
         call.response.headers.append("Cache-Control", "public, max-age=86400")
         call.response.headers.append("X-Content-Type-Options", "nosniff")
-        call.respondFile(f)
+        call.respondStored(f)
     }
     // "Cómo le va a tu catálogo": la página avisa una visita, un toque a WhatsApp, "Pedir este" o una ficha abierta.
     // Pequeño (sendBeacon) y con límite por IP; no se guarda la IP ni nada de la persona.
@@ -542,6 +543,6 @@ fun Route.catalogoEnLineaApi(c: Catalogo) {
         val f = c.photo(call.parameters["slug"]!!, call.parameters["nombre"].orEmpty())
         call.response.headers.append("Cache-Control", "public, max-age=86400")
         call.response.headers.append("X-Content-Type-Options", "nosniff")
-        call.respondFile(f)
+        call.respondStored(f)
     }
 }

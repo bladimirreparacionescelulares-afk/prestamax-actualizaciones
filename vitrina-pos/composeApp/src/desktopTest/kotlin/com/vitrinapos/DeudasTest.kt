@@ -171,11 +171,12 @@ class DeudasTest {
             onNode(hasTestTag("calendario-desde-cuando")).tap(); settle()
             onNode(hasTestTag("calendario-dia-1")).tap(); settle()
             onNode(hasTestTag("calendario")).performKeyInput { pressKey(Key.Enter) }; settle()
-            date.assertTextContains(RepairDeposits.dmy(kotlinx.datetime.LocalDate(today.year, today.monthNumber, 1)))
+            // El calendario abre en el mes de la fecha elegida (ayer: el día 1 de cada mes, ayer es del mes pasado).
+            date.assertTextContains(RepairDeposits.dmy(kotlinx.datetime.LocalDate(yesterday.year, yesterday.monthNumber, 1)))
             // El mes de antes con ‹.
             onNode(hasTestTag("calendario-desde-cuando")).tap(); settle()
             onNode(hasTestTag("calendario-antes")).tap(); settle()
-            val (py, pm) = com.vitrinapos.data.DatePick.shiftMonth(today.year, today.monthNumber, -1)
+            val (py, pm) = com.vitrinapos.data.DatePick.shiftMonth(yesterday.year, yesterday.monthNumber, -1)
             onNode(hasTestTag("calendario-mes")).assertTextContains(com.vitrinapos.data.DatePick.monthTitle(py, pm), substring = true)
             // Tocar el mes: se elige el año y el mes (un año atrás, enero).
             onNode(hasTestTag("calendario-mes")).tap(); settle()

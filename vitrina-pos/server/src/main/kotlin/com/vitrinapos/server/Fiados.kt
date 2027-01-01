@@ -457,6 +457,6 @@ fun Route.fiadoApi(f: FiadoCloud, base: (ApplicationCall) -> String) {
         val file = f.logo(call, call.parameters["id"].orEmpty().take(40), call.parameters["codigo"].orEmpty().take(40))
         call.response.headers.append("Cache-Control", "private, max-age=86400")
         call.response.headers.append("X-Content-Type-Options", "nosniff")
-        call.respondFile(file)
+        call.respondStored(file)
     }
 }

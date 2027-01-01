@@ -62,7 +62,7 @@ class CambioPlanTest {
     private lateinit var mailer: LogMailer
     private val adminToken = "admin-" + Secure.token(16)
     private val day = 86_400_000L
-    private val photo = java.util.Base64.getEncoder().encodeToString(ByteArray(5_000) { it.toByte() })
+    private val photo = java.util.Base64.getEncoder().encodeToString(ByteArray(5_000) { it.toByte() }.also { it[0] = 0xFF.toByte(); it[1] = 0xD8.toByte(); it[2] = 0xFF.toByte() })
 
     @BeforeTest
     fun setUp() {

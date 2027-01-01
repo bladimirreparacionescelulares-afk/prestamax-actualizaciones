@@ -17,7 +17,7 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
-import io.ktor.utils.io.toByteArray
+import io.ktor.utils.io.jvm.javaio.toInputStream
 import org.slf4j.LoggerFactory
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -85,7 +85,7 @@ class ReceptorService(private val s: VitrinaServer) {
             var xml: String? = null
             receiveMultipart(formFieldLimit = MAX_XML).forEachPart { part ->
                 if (xml == null) when (part) {
-                    is PartData.FileItem -> xml = String(part.provider().toByteArray(), Charsets.UTF_8)
+                    is PartData.FileItem -> xml = String(part.provider().toInputStream().use { it.readLimited(MAX_XML.toInt() + 1) }.also { if (it.size > MAX_XML) throw ApiError(HttpStatusCode.PayloadTooLarge, "El archivo es demasiado grande") }, Charsets.UTF_8)
                     is PartData.FormItem -> if (part.name.equals("xml", true)) xml = part.value
                     else -> {}
                 }
@@ -93,7 +93,7 @@ class ReceptorService(private val s: VitrinaServer) {
             }
             return xml ?: throw ApiError(HttpStatusCode.BadRequest, "Falta el archivo xml")
         }
-        val bytes = receiveChannel().toByteArray()
+        val bytes = receiveChannel().toInputStream().use { it.readLimited(MAX_XML.toInt() + 1) }
         if (bytes.size > MAX_XML) throw ApiError(HttpStatusCode.PayloadTooLarge, "El archivo es demasiado grande")
         return String(bytes, Charsets.UTF_8)
     }

@@ -353,11 +353,12 @@ class ServerTest {
 
         // Cuota de fotos: con 1 MB en el plan, una foto de 2 MB no entra.
         c.postJson("/admin/v1/planes/pro/limites", PlanLimits(10, 0, 0, maxPhotosMb = 1), adminToken)
-        val big = ByteArray(2 * 1024 * 1024)
+        // Fotos de verdad (empiezan como un JPEG): desde la fase 1 de seguridad se mira el contenido.
+        val big = ByteArray(2 * 1024 * 1024).also { it[0] = 0xFF.toByte(); it[1] = 0xD8.toByte(); it[2] = 0xFF.toByte() }
         val put = c.put("/v1/fotos/grande.jpg") { header("Authorization", "Bearer $token"); setBody(big) }
         assertEquals(HttpStatusCode.PayloadTooLarge, put.status)
         assertTrue(put.bodyAsText().contains("1 MB de fotos"))
-        val small = c.put("/v1/fotos/chica.jpg") { header("Authorization", "Bearer $token"); setBody(ByteArray(300_000)) }
+        val small = c.put("/v1/fotos/chica.jpg") { header("Authorization", "Bearer $token"); setBody(ByteArray(300_000).also { it[0] = 0xFF.toByte(); it[1] = 0xD8.toByte(); it[2] = 0xFF.toByte() }) }
         assertEquals(HttpStatusCode.OK, small.status)
         assertEquals(300_000L, admin("/negocios").body<List<AdminBusiness>>().single { it.id == creds.businessId }.photosBytes)
     }
@@ -392,7 +393,7 @@ class ServerTest {
         assertTrue(view.options.single { it.months == 1 }.until > trialEnd, "pagar en la prueba suma después de la prueba")
 
         // Transferencia con comprobante: queda pendiente y se te avisa.
-        val photo = java.util.Base64.getEncoder().encodeToString(ByteArray(5_000) { it.toByte() })
+        val photo = java.util.Base64.getEncoder().encodeToString(ByteArray(5_000) { it.toByte() }.also { it[0] = 0xFF.toByte(); it[1] = 0xD8.toByte(); it[2] = 0xFF.toByte() })
         val p = c.postJson("/v1/cobro/transferencia", TransferRequest(1, "458812", photo), token, user).body<PaymentInfo>()
         assertEquals("pendiente", p.state); assertEquals(399000L, p.amount)
         assertTrue(mailer.sent.any { it.first == "dueno@vitrina.com" && it.second.contains("Comprobante por revisar") })

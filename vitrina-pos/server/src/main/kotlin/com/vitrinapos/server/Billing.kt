@@ -448,6 +448,8 @@ class Billing(private val s: VitrinaServer) {
         if (accounts().isBlank()) throw ApiError(HttpStatusCode.BadRequest, "El pago por transferencia no está disponible")
         Suspension.checkCanPay(control, business)
         if (image.size < 1_000 || image.size > 8 * 1024 * 1024) throw ApiError(HttpStatusCode.BadRequest, "Sube la foto del comprobante (hasta 8 MB)")
+        // Solo una foto (o PDF) de verdad: se mira el contenido (seguridad, fase 1).
+        if (Archivos.kindOf(image.copyOf(16)) !in Archivos.IMAGES_AND_PDF) throw ApiError(HttpStatusCode.BadRequest, "Sube la foto del comprobante (hasta 8 MB)")
         val plan = change?.plan ?: control.subscription(business)?.planId.orEmpty()
         val amount = change?.toPay ?: amount(business, months)
         if (amount <= 0) throw ApiError(HttpStatusCode.BadRequest, "Tu plan no tiene precio: escríbenos")

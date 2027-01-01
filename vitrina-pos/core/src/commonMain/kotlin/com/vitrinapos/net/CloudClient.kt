@@ -605,7 +605,12 @@ class CloudClient(
             val f = repo.imageFile(name)
             if (f == null) { repo.photoSent(name); continue }
             val token = ensureDeviceToken()
-            exchange("PUT", "/v1/fotos/" + enc(name), withContext(repo.platform.io) { f.readBytes() }, "image/jpeg", token, null, 60_000)
+            try {
+                exchange("PUT", "/v1/fotos/" + enc(name), withContext(repo.platform.io) { f.readBytes() }, "image/jpeg", token, null, 60_000)
+            } catch (e: HttpStatusException) {
+                // Un archivo que la nube no acepta (no es foto ni PDF, o pesa demasiado) no tranca las fotos que vienen detrás.
+                if (e.code != 400 && e.code != 413 && e.code != 415) throw e
+            }
             repo.photoSent(name)
         }
     }

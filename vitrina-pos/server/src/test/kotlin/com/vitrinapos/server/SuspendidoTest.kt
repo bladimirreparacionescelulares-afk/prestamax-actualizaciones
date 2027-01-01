@@ -237,7 +237,7 @@ class SuspendidoTest {
         val no = c.postJson("/v1/cobro/en-linea", PlanPayRequest(1, "paypal"), other.token, other.user)
         assertEquals(HttpStatusCode.Forbidden, no.status)
         assertTrue("Escríbenos" in no.bodyAsText(), no.bodyAsText())
-        val photo = java.util.Base64.getEncoder().encodeToString(ByteArray(5_000) { it.toByte() })
+        val photo = java.util.Base64.getEncoder().encodeToString(ByteArray(5_000) { it.toByte() }.also { it[0] = 0xFF.toByte(); it[1] = 0xD8.toByte(); it[2] = 0xFF.toByte() })
         assertEquals(HttpStatusCode.Forbidden, c.postJson("/v1/cobro/transferencia", TransferRequest(1, "123", photo), other.token, other.user).status)
         assertTrue(server.control.paymentsOf(other.biz).isEmpty())
         assertEquals("SUSPENDED", server.entitlements(other.biz).state)
@@ -250,7 +250,7 @@ class SuspendidoTest {
         expired(s.biz)
         c.postJson("/admin/v1/cobros/ajustes", BillingSettings(accounts = "Banco Popular · 123", card = false, paypalOn = false), adminToken)
         c.suspend(s, Suspension.PAY)
-        val photo = java.util.Base64.getEncoder().encodeToString(ByteArray(5_000) { it.toByte() })
+        val photo = java.util.Base64.getEncoder().encodeToString(ByteArray(5_000) { it.toByte() }.also { it[0] = 0xFF.toByte(); it[1] = 0xD8.toByte(); it[2] = 0xFF.toByte() })
         val sent = c.postJson("/v1/cobro/transferencia", TransferRequest(1, "88123", photo), s.token, s.user)
         assertEquals(HttpStatusCode.OK, sent.status, sent.bodyAsText())
         val id = server.control.paymentsOf(s.biz).single().id

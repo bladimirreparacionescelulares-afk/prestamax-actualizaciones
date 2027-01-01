@@ -64,7 +64,7 @@ kotlin {
             implementation("androidx.camera:camera-view:1.3.4")
             implementation("com.google.android.gms:play-services-mlkit-barcode-scanning:18.3.1")
             // Lector de certificados .p12 modernos (AES/PBES2) que Android 8–11 no abre solo
-            implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
+            implementation("org.bouncycastle:bcprov-jdk18on:1.81")
             // Báscula conectada a la caja (1.69): controladores USB-serie (cable OTG).
             implementation(project(":usbserial"))
         }

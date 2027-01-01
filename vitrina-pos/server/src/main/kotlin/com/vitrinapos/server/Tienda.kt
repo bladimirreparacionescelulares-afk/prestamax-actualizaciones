@@ -609,12 +609,12 @@ fun Route.tiendaApi(t: Tienda) {
         val f = t.logo(call.parameters["slug"]!!)
         call.response.headers.append("Cache-Control", "public, max-age=3600")
         call.response.headers.append("X-Content-Type-Options", "nosniff")
-        call.respondFile(f)
+        call.respondStored(f)
     }
     get("/tienda/{slug}/foto/{nombre}") {
         val f = t.photo(call.parameters["slug"]!!, call.parameters["nombre"].orEmpty())
         call.response.headers.append("Cache-Control", "public, max-age=3600")
         call.response.headers.append("X-Content-Type-Options", "nosniff")
-        call.respondFile(f)
+        call.respondStored(f)
     }
 }

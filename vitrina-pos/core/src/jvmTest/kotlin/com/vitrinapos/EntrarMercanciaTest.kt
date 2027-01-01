@@ -66,11 +66,16 @@ class EntrarMercanciaTest {
         append("<MontoItem>$amount</MontoItem></Item>")
     }
 
+    /** La factura es de hoy (el gasto cuenta en el mes actual, sea el día que sea). */
+    private val today = java.time.LocalDate.parse(Time.local(Time.now()).date.toString())
+    private val issueDay = today.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"))
+    private val dueDay = today.plusDays(30).format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"))
+
     private fun ecf(encf: String, items: List<String>, taxed: String, exempt: String, itbis: String, total: String, credit: Boolean = false, included: Boolean = false) =
         "<ECF><Encabezado><Version>1.0</Version><IdDoc><TipoeCF>31</TipoeCF><eNCF>$encf</eNCF>" +
             (if (included) "<IndicadorMontoGravado>1</IndicadorMontoGravado>" else "<IndicadorMontoGravado>0</IndicadorMontoGravado>") +
-            "<TipoPago>${if (credit) 2 else 1}</TipoPago>" + (if (credit) "<FechaLimitePago>11-01-2027</FechaLimitePago>" else "") + "</IdDoc>" +
-            "<Emisor><RNCEmisor>$rnc</RNCEmisor><RazonSocialEmisor>DISTRIBUIDORA CARIBE SRL</RazonSocialEmisor><FechaEmision>12-12-2026</FechaEmision></Emisor>" +
+            "<TipoPago>${if (credit) 2 else 1}</TipoPago>" + (if (credit) "<FechaLimitePago>$dueDay</FechaLimitePago>" else "") + "</IdDoc>" +
+            "<Emisor><RNCEmisor>$rnc</RNCEmisor><RazonSocialEmisor>DISTRIBUIDORA CARIBE SRL</RazonSocialEmisor><FechaEmision>$issueDay</FechaEmision></Emisor>" +
             "<Comprador><RNCComprador>101010632</RNCComprador></Comprador><Totales><MontoGravadoTotal>$taxed</MontoGravadoTotal><MontoGravadoI1>$taxed</MontoGravadoI1>" +
             "<MontoExento>$exempt</MontoExento><ITBIS1>18</ITBIS1><TotalITBIS>$itbis</TotalITBIS><TotalITBIS1>$itbis</TotalITBIS1><MontoTotal>$total</MontoTotal></Totales></Encabezado>" +
             "<DetallesItems>${items.joinToString("")}</DetallesItems></ECF>"
@@ -79,7 +84,7 @@ class EntrarMercanciaTest {
 
     /** Guarda la factura como si la hubiera recibido la nube (ya confirmada con la DGII). */
     private fun receive(r: Repository, encf: String, xml: String, taxed: String, exempt: String, itbis: String, total: String, check: String = "OK"): Long {
-        r.db.ecfReceivedQueries.insert(rnc, "DISTRIBUIDORA CARIBE SRL", encf, 31, "12-12-2026", cents(taxed) + cents(exempt), cents(itbis), cents(total), xml, Time.now())
+        r.db.ecfReceivedQueries.insert(rnc, "DISTRIBUIDORA CARIBE SRL", encf, 31, issueDay, cents(taxed) + cents(exempt), cents(itbis), cents(total), xml, Time.now())
         val id = r.db.ecfReceivedQueries.byKey(rnc, encf).executeAsOne().id
         if (check.isNotEmpty()) r.db.ecfReceivedQueries.setCheck(check, "", Time.now(), 1, id)
         return id

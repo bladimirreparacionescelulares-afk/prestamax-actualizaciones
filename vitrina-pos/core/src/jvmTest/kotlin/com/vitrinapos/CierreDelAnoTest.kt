@@ -270,8 +270,8 @@ class CierreDelAnoTest {
         val cloud = repo("nube")
         cloud.openCashSession(5_000_000)
         val today = Time.local(Time.now()).date
-        val asset = cloud.saveAsset(null, "Aire acondicionado", "maquinas", LocalDate(today.year, 6, 1), 3_200_000)
-        val loan = cloud.saveLoan(null, "Cooperativa", 5_000_000, 12.0, 300_000, 15, LocalDate(today.year, 2, 1))
+        val asset = cloud.saveAsset(null, "Aire acondicionado", "maquinas", minOf(LocalDate(today.year, 6, 1), today), 3_200_000)
+        val loan = cloud.saveLoan(null, "Cooperativa", 5_000_000, 12.0, 300_000, 15, minOf(LocalDate(today.year, 2, 1), today))
         val pay = cloud.payLoan(loan, 50_000, 250_000, YearEnd.CASH)
         val draw = cloud.addOwnerDraw(600_000, YearEnd.CASH)
         cloud.closeYear(today.year - 1)

@@ -164,6 +164,8 @@ class VitrinaServer(
     private val requestThreads: Int = 96,
 ) {
     private val log = LoggerFactory.getLogger("vitrina")
+    /** Cuentas nuevas por dirección de internet en 24 horas (seguridad, fase 1): nadie llena el servidor de negocios falsos. */
+    val signupDay = RateLimiter(SIGNUPS_PER_DAY, 24L * 3600 * 1000)
 
     /** Cobro del servicio (2.8). */
     val billing by lazy { Billing(this) }
@@ -723,6 +725,28 @@ private val SETTING_MODULE = mapOf("modSpa" to Modules.SPA, "modCarwash" to Modu
     "modInsurance" to Modules.INSURANCE, "modTaller" to Modules.WORKSHOP, "modImei" to Modules.IMEI, "modVariants" to Modules.VARIANTS,
     "ordersOn" to Modules.ORDERS, "areasOn" to Modules.AREAS, "modFiados" to Modules.FIADOS)
 
+/** La dirección para el registro, con los pedazos que parecen claves (16 o más letras/números) tapados. */
+internal fun maskPath(path: String): String = path.split('/').joinToString("/") { seg ->
+    if (seg.length >= 16 && seg.all { it.isLetterOrDigit() || it == '-' || it == '_' || it == '.' || it == '=' }) seg.take(3) + "…" else seg
+}
+
+/** Cuentas nuevas por dirección de internet en 24 horas. */
+const val SIGNUPS_PER_DAY = 10
+
+/** Tamaño máximo de lo que se recibe, por ruta (seguridad, fase 1). */
+internal object BodyLimits {
+    private const val MB = 1024L * 1024
+    /** Lo común (operaciones, formularios, comprobantes con foto en base64): de sobra para lo normal. */
+    const val DEFAULT = 40 * MB
+    fun max(path: String): Long = when {
+        path == "/v1/migrar" -> 520 * MB
+        path == "/v1/tv/medios" -> (com.vitrinapos.data.CustomerTv.MAX_TOTAL_MB + 10) * MB
+        else -> DEFAULT
+    }
+    /** Rutas que leen por partes con su propio tope: aceptan pedidos sin tamaño declarado. */
+    fun streams(path: String) = path == "/v1/migrar" || path == "/v1/tv/medios" || path.startsWith("/v1/fotos/") || path.startsWith("/dgii/")
+}
+
 /** Formularios públicos (sin sesión) que solo llevan unos pocos datos. */
 private val PUBLIC_FORMS = listOf("/v1/cuentas", "/v1/sesion/", "/v1/contrasena", "/sitio/registro", "/cuenta/api/entrar", "/reservas/", "/v1/tarjeta-socio/", "/v1/tienda/", "/v1/clientes/")
 
@@ -849,7 +873,13 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         else kotlinx.coroutines.withContext(s.requests.dispatcher) { proceed() }
     }
     install(ContentNegotiation) { json(Json(Op.json) { explicitNulls = false }) }
-    install(CallLogging) { level = Level.INFO; filter { !it.request.path().startsWith("/salud") } }
+    install(CallLogging) {
+        level = Level.INFO
+        filter { !it.request.path().startsWith("/salud") }
+        // Seguridad (fase 1): el registro no guarda los enlaces secretos (pago del plan, tarjeta, fiado, carnet, "No fui yo"):
+        // los pedazos largos de la dirección salen tapados.
+        format { call -> "${call.response.status()}: ${call.request.httpMethod.value} - ${maskPath(call.request.path())}" }
+    }
     // Los formularios públicos (crear cuenta, entrar, reservar) son pequeños: un pedido enorme se corta antes de leerlo.
     intercept(io.ktor.server.application.ApplicationCallPipeline.Plugins) {
         val path = call.request.path()
@@ -857,7 +887,19 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         // Un año; no en esta misma máquina (las pruebas y el equipo principal del local hablan por http).
         val host = call.request.host()
         if (host != "localhost" && !host.startsWith("127.") && host != "0.0.0.0" && !host.first().isDigit())
-            call.response.headers.append("Strict-Transport-Security", "max-age=31536000")
+            call.response.headers.append("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        // Tope de tamaño para todo pedido con cuerpo (seguridad, fase 1): uno de varios GB ya no llena la memoria y tumba a
+        // todos los negocios. Sin tamaño declarado (por partes) solo se aceptan las subidas que se leen con tope.
+        val m = call.request.httpMethod
+        if (m == io.ktor.http.HttpMethod.Post || m == io.ktor.http.HttpMethod.Put || m == io.ktor.http.HttpMethod.Patch) {
+            val len = call.request.header(io.ktor.http.HttpHeaders.ContentLength)?.toLongOrNull()
+            val chunked = call.request.header(io.ktor.http.HttpHeaders.TransferEncoding) != null
+            val tooBig = len != null && len > BodyLimits.max(path)
+            if (tooBig || (len == null && chunked && !BodyLimits.streams(path))) {
+                call.respond(if (tooBig) HttpStatusCode.PayloadTooLarge else HttpStatusCode.LengthRequired, ErrorBody(error = "Pedido demasiado grande"))
+                finish(); return@intercept
+            }
+        }
         if (call.request.httpMethod == io.ktor.http.HttpMethod.Post && PUBLIC_FORMS.any { path.startsWith(it) } && !path.endsWith("/comprobante")) {
             val len = call.request.header(io.ktor.http.HttpHeaders.ContentLength)?.toLongOrNull()
             if (len == null || len > 64 * 1024) {
@@ -1045,6 +1087,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             }
             post("/cuentas") {
                 if (!loginLimit.allow("alta:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
+                if (!s.signupDay.allow("alta:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Se crearon demasiadas cuentas desde esta conexión hoy. Inténtalo mañana o escríbenos.")
                 val creds = s.signup(call.receive())
                 call.respond(HttpStatusCode.Created, creds ?: Message(message = "Cuenta creada"))
             }
@@ -1169,8 +1212,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                     throw ApiError(HttpStatusCode.TooManyRequests, "Ya pediste un código. Espera un minuto.")
                 s.control.accountByEmail(r.email)?.first?.let { acc ->
                     val code = Secure.digits(6)
-                    s.control.addResetCode(acc.id, Secure.sha256("${acc.id}:$code"), 30)
-                    s.mail.send(acc.email, "Tu código para Vitrina POS: $code",
+                    // Pasado el tope del día no se manda otro (la respuesta es la misma: no dice nada de la cuenta).
+                    if (s.control.addResetCode(acc.id, Secure.sha256("${acc.id}:$code"), 30)) s.mail.send(acc.email, "Tu código para Vitrina POS: $code",
                         "Hola ${acc.name}:\n\nTu código para cambiar la contraseña de Vitrina POS es $code. Vence en 30 minutos.\n\nSi no lo pediste, ignora este correo: tu contraseña no cambia.")
                 }
                 // La misma respuesta exista o no la cuenta.
@@ -1412,7 +1455,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 if (com.vitrinapos.data.Ponchador.isPhoto(name) && ctx.device.memberUserId != null) throw ApiError(HttpStatusCode.Forbidden, "Esa foto no se ve desde este equipo")
                 val f = File(s.tenants.repo(ctx.claims.business).imagesDir, name)
                 if (!f.exists()) throw ApiError(HttpStatusCode.NotFound, "No existe la foto")
-                call.respondFile(f)
+                call.respondStored(f)
             }
             put("/fotos/{nombre}") {
                 val ctx = s.device(call)
@@ -1420,8 +1463,10 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 if (!IMAGE_NAME.matches(name)) throw ApiError(HttpStatusCode.BadRequest, "Nombre no válido")
                 val size = call.request.header("Content-Length")?.toLongOrNull() ?: throw ApiError(HttpStatusCode.LengthRequired, "Falta el tamaño de la foto")
                 if (size > 8L * 1024 * 1024) throw ApiError(HttpStatusCode.PayloadTooLarge, "La foto pesa demasiado (máximo 8 MB)")
-                val bytes = call.receiveChannel().toByteArray()
+                val bytes = call.receiveChannel().toInputStream().use { it.readLimited(8 * 1024 * 1024 + 1) }
                 if (bytes.size > 8 * 1024 * 1024) throw ApiError(HttpStatusCode.PayloadTooLarge, "La foto pesa demasiado (máximo 8 MB)")
+                // Solo fotos y PDF de verdad (se mira el contenido): una página o un script disfrazado de foto se rechaza.
+                Archivos.check(name, bytes)
                 s.savePhoto(ctx.claims.business, s.tenants.repo(ctx.claims.business).imagesDir, name, bytes)
                 call.respond(Message(message = "Foto guardada"))
             }
@@ -1437,7 +1482,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 // Se escribe a disco por partes (no se carga en memoria: puede pesar cientos de MB).
                 val upload = File(s.tenants.dir(c.business).apply { mkdirs() }, "subida.db")
                 try {
-                    upload.outputStream().use { out -> call.receiveChannel().toInputStream().use { it.copyTo(out, 1 shl 16) } }
+                    upload.outputStream().use { out -> call.receiveChannel().toInputStream().use { it.copyLimited(out, 512L * 1024 * 1024 + 1) } }
                     if (upload.length() > 512L * 1024 * 1024) throw ApiError(HttpStatusCode.PayloadTooLarge, "La base es demasiado grande (máximo 512 MB)")
                     s.tenants.replaceWith(c.business, upload)
                 } finally { if (upload.exists()) upload.delete() }
@@ -1622,7 +1667,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val id = call.parameters["id"]?.toLongOrNull() ?: throw ApiError(HttpStatusCode.BadRequest, "Pago no válido")
                 if (s.control.payment(id)?.businessId != biz) throw ApiError(HttpStatusCode.NotFound, "No hay comprobante")
                 val f = s.billing.receiptFile(id) ?: throw ApiError(HttpStatusCode.NotFound, "No hay comprobante")
-                call.respondFile(f)
+                call.respondStored(f)
             }
             post("/cobro/transferencia") {
                 val biz = s.manager(call)
@@ -1963,7 +2008,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             get("/cobros/{id}/comprobante") {
                 s.requireAdmin(call)
                 val f = s.billing.receiptFile(call.parameters["id"]!!.toLong()) ?: throw ApiError(HttpStatusCode.NotFound, "No hay comprobante")
-                call.respondFile(f)
+                call.respondStored(f)
             }
             post("/cobros/{id}/aprobar") {
                 s.requireAdmin(call)

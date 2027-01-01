@@ -1,5 +1,6 @@
 package com.vitrinapos.server
 
+import io.ktor.utils.io.jvm.javaio.toInputStream
 import com.vitrinapos.data.Fiados
 import com.vitrinapos.data.MAIN_BRANCH
 import com.vitrinapos.data.Op
@@ -770,7 +771,7 @@ fun Route.whatsappApi(s: VitrinaServer, settingsManager: (ApplicationCall) -> Pa
         val biz = call.parameters["biz"]?.toLongOrNull() ?: throw ApiError(HttpStatusCode.NotFound, "No existe")
         val len = call.request.header("Content-Length")?.toLongOrNull()
         if (len != null && len > 512 * 1024) throw ApiError(HttpStatusCode.PayloadTooLarge, "Demasiado grande")
-        val body = call.receiveChannel().toByteArray()
+        val body = call.receiveChannel().toInputStream().use { it.readLimited(512 * 1024 + 1) }
         if (body.size > 512 * 1024) throw ApiError(HttpStatusCode.PayloadTooLarge, "Demasiado grande")
         wa.hook(biz, body, call.request.header("X-Hub-Signature-256"))
         call.respondText("ok", ContentType.Text.Plain)

@@ -123,8 +123,8 @@ class CatalogoTest {
         assertEquals(HttpStatusCode.OK, c.op(s, Op.SavePromo(PromoDraft(name = "Combo funda + protector", kind = Promotions.COMBO,
             items = listOf(com.vitrinapos.data.ComboItem(negro, 1), com.vitrinapos.data.ComboItem(reloj, 1)), amount = 255_000), "Dueño")).status)
         val repo = server.tenants.repo(s.biz)
-        File(repo.imagesDir, "p_a15.jpg").apply { parentFile.mkdirs() }.writeBytes(ByteArray(200) { 1 })
-        File(repo.imagesDir, "hd_cedula.jpg").writeBytes(ByteArray(200) { 2 })
+        File(repo.imagesDir, "p_a15.jpg").apply { parentFile.mkdirs() }.writeBytes(ByteArray(200) { 1 }.also { it[0] = 0xFF.toByte(); it[1] = 0xD8.toByte(); it[2] = 0xFF.toByte() })
+        File(repo.imagesDir, "hd_cedula.jpg").writeBytes(ByteArray(200) { 2 }.also { it[0] = 0xFF.toByte(); it[1] = 0xD8.toByte(); it[2] = 0xFF.toByte() })
 
         // Apagado (y sin enlace): la página no existe.
         assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("bookingSlug" to "bladitech", "phone" to "849-409-8756"))).status)
@@ -307,8 +307,8 @@ class CatalogoTest {
         // Una foto grande de verdad (1200 x 800): la foto chica sale de 480 px.
         val big = java.awt.image.BufferedImage(1200, 800, java.awt.image.BufferedImage.TYPE_INT_ARGB)
         javax.imageio.ImageIO.write(big, "png", File(repo.imagesDir.apply { mkdirs() }, "p_grande.png"))
-        File(repo.imagesDir, "portada_1.jpg").writeBytes(ByteArray(100) { 3 })
-        File(repo.imagesDir, "portada_2.jpg").writeBytes(ByteArray(100) { 4 })
+        File(repo.imagesDir, "portada_1.jpg").writeBytes(ByteArray(100) { 3 }.also { it[0] = 0xFF.toByte(); it[1] = 0xD8.toByte(); it[2] = 0xFF.toByte() })
+        File(repo.imagesDir, "portada_2.jpg").writeBytes(ByteArray(100) { 4 }.also { it[0] = 0xFF.toByte(); it[1] = 0xD8.toByte(); it[2] = 0xFF.toByte() })
         assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("bookingSlug" to "relax"))).status)
         c.config(s, OnlineCatalogConfig(on = true, cover = "portada_1.jpg"))
 

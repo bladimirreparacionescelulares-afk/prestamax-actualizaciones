@@ -769,7 +769,7 @@ fun Route.pantallaApi(s: VitrinaServer, tv: PantallaTv) {
         val f = tv.repairPhoto(call, call.parameters["id"].orEmpty().take(40), call.parameters["orden"].orEmpty().take(40), call.parameters["nombre"].orEmpty().take(120))
         call.response.headers.append("Cache-Control", "private, max-age=86400")
         call.response.headers.append("X-Content-Type-Options", "nosniff")
-        call.respondFile(f)
+        call.respondStored(f)
     }
     get("/tv/{negocio}/datos") {
         call.response.headers.append("Cache-Control", "no-store")
@@ -784,13 +784,13 @@ fun Route.pantallaApi(s: VitrinaServer, tv: PantallaTv) {
         // El nombre cambia si cambia el archivo: la TV lo guarda para siempre.
         call.response.headers.append("Cache-Control", "private, max-age=31536000, immutable")
         call.response.headers.append("X-Content-Type-Options", "nosniff")
-        call.respondFile(f)
+        call.respondStored(f, Archivos.ANY)
     }
     get("/tv/{negocio}/foto/{nombre}") {
         val f = tv.photo(call, call.parameters["negocio"]!!, call.request.queryParameters["k"].orEmpty(), call.parameters["nombre"].orEmpty())
         call.response.headers.append("Cache-Control", "private, max-age=3600")
         call.response.headers.append("X-Content-Type-Options", "nosniff")
-        call.respondFile(f)
+        call.respondStored(f)
     }
 
     // ---------- La app ----------

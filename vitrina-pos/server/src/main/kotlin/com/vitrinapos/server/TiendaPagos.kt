@@ -83,10 +83,14 @@ class TiendaPagos(private val s: VitrinaServer, private val t: Tienda) {
      * está confirmado). Solo de una cuenta que ha pedido en este negocio (nadie ve los datos de una cuenta que no conoce).
      */
     fun enrichLink(repo: Repository, op: Op.LinkShopCustomer): Op.LinkShopCustomer {
-        if (op.clientId == null || op.auto) return op
-        if (repo.db.shopQueries.ofCustomer(op.customerId).executeAsList().isEmpty() && repo.shopLinkOf(op.customerId) == null) return op
-        val c = t.clientes.account(op.customerId) ?: return op
-        return op.copy(name = c.name, phone = c.phone, email = c.email, verified = c.verified)
+        // Seguridad (fase 1): lo que manda un equipo no puede decir "lo vinculó la nube" ni "correo confirmado", ni poner un
+        // correo: eso solo lo pone la nube. Y los datos de la cuenta se copian SOLO si esa cuenta ha pedido en este negocio
+        // (antes bastaba con haberla vinculado una vez, y mandándolo dos veces se sacaban los datos de cualquier cuenta).
+        val base = op.copy(auto = false, verified = false, email = "")
+        if (op.clientId == null) return base
+        if (repo.db.shopQueries.ofCustomer(op.customerId).executeAsList().isEmpty()) return base
+        val c = t.clientes.account(op.customerId) ?: return base
+        return base.copy(name = c.name, phone = c.phone, email = c.email, verified = c.verified)
     }
 
     // ---------- "Tarjeta ahora": el pedido espera el pago ----------

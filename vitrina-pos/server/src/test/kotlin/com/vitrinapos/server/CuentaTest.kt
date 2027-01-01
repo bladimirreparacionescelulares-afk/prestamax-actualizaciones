@@ -447,7 +447,7 @@ class CuentaTest {
         assertEquals(HttpStatusCode.NotFound, c.getC("/cuenta/recibo/$biz/$otherPay", cookie).status)
         // Dos clics al enviar el mismo comprobante: el segundo no crea otro pago.
         server.control.setSetting("cobro.cuentas", "Banco Popular · 812-345678-9")
-        val img = java.util.Base64.getEncoder().encodeToString(ByteArray(5_000) { (it % 251).toByte() })
+        val img = java.util.Base64.getEncoder().encodeToString(ByteArray(5_000) { (it % 251).toByte() }.also { it[0] = 0xFF.toByte(); it[1] = 0xD8.toByte(); it[2] = 0xFF.toByte() })
         assertEquals(HttpStatusCode.OK, c.postJson("/cuenta/api/negocio/$biz/transferencia", com.vitrinapos.net.TransferRequest(12, "991", img), cookie).status)
         assertEquals(HttpStatusCode.Conflict, c.postJson("/cuenta/api/negocio/$biz/transferencia", com.vitrinapos.net.TransferRequest(12, "991", img), cookie).status)
         assertEquals(1, server.control.paymentsOf(biz, 50).count { it.months == 12 })

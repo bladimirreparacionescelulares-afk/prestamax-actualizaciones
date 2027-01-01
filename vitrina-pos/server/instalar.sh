@@ -176,12 +176,20 @@ paso "6/8 Comandos del servidor y HTTPS con candado para $DOMINIO"
 cat > /etc/caddy/Caddyfile <<EOF
 $DOMINIO {
     encode gzip
+    # Tope de tamaño de lo que se recibe (seguridad): nadie tumba el servidor con un envío de varios GB.
+    request_body {
+        max_size 600MB
+    }
     reverse_proxy 127.0.0.1:8080
 }
 
 # Reservas en línea: si el DNS de $RESERVAS todavía no apunta aquí, Caddy lo reintenta solo (lo demás sigue funcionando).
 $RESERVAS {
     encode gzip
+    # Tope de tamaño de lo que se recibe (seguridad): nadie tumba el servidor con un envío de varios GB.
+    request_body {
+        max_size 600MB
+    }
     reverse_proxy 127.0.0.1:8080
 }
 EOF
@@ -193,6 +201,10 @@ cat >> /etc/caddy/Caddyfile <<EOF
 # Página web pública de Vitrina POS.
 $SITIO_HOST, www.$SITIO_HOST {
     encode gzip
+    # Tope de tamaño de lo que se recibe (seguridad): nadie tumba el servidor con un envío de varios GB.
+    request_body {
+        max_size 600MB
+    }
     reverse_proxy 127.0.0.1:8080
 }
 EOF
@@ -400,7 +412,7 @@ if [ -n "$A" ] && ! printf '%s' "$A" | grep -Eq '^(AW-[0-9]{6,14}(/[A-Za-z0-9_-]
 fi
 H=$(actual SITIO_HOST | tr -d ' ')
 if [ -n "$H" ] && ! grep -q "^$H, www.$H" /etc/caddy/Caddyfile; then
-  printf '\n# Página web pública de Vitrina POS.\n%s, www.%s {\n    encode gzip\n    reverse_proxy 127.0.0.1:8080\n}\n' "$H" "$H" >> /etc/caddy/Caddyfile
+  printf '\n# Página web pública de Vitrina POS.\n%s, www.%s {\n    encode gzip\n    request_body {\n        max_size 600MB\n    }\n    reverse_proxy 127.0.0.1:8080\n}\n' "$H" "$H" >> /etc/caddy/Caddyfile
   systemctl reload caddy || systemctl restart caddy
   echo "Dominio agregado: en tu proveedor del dominio, crea registros A de $H y www.$H hacia la IP de este servidor."
 fi

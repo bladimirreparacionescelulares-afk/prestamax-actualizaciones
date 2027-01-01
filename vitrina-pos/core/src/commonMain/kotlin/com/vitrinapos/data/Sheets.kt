@@ -124,16 +124,26 @@ object Sheets {
         return book.sheets.map { (name, xml) -> name to parseSheet(xml, book.shared).map { r -> r.map { it.trim() } } }
     }
 
+    /** Lo más que se descomprime de un Excel (todas sus hojas juntas). */
+    const val MAX_UNZIPPED = 100L * 1024 * 1024
+
     private class Book(val shared: List<String>, val sheets: List<Pair<String, String>>)
 
     private fun openXlsx(bytes: ByteArray): Book {
         val files = HashMap<String, String>()
+        // Seguridad: un archivo pequeño puede esconder gigas al descomprimirse ("bomba zip"). Se lee con tope: lo que pase de
+        // [MAX_UNZIPPED] en total se rechaza en vez de llenar la memoria.
+        var total = 0L
         ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
             while (true) {
                 val e = z.nextEntry ?: break
                 val n = e.name.removePrefix("/")
-                if (n == "xl/sharedStrings.xml" || n == "xl/workbook.xml" || n == "xl/_rels/workbook.xml.rels" || n.startsWith("xl/worksheets/sheet"))
-                    files[n] = String(z.readBytes(), Charsets.UTF_8)
+                if (n == "xl/sharedStrings.xml" || n == "xl/workbook.xml" || n == "xl/_rels/workbook.xml.rels" || n.startsWith("xl/worksheets/sheet")) {
+                    val part = z.readNBytes((MAX_UNZIPPED - total + 1).coerceIn(0, Int.MAX_VALUE.toLong()).toInt())
+                    total += part.size
+                    if (total > MAX_UNZIPPED) throw RuleException("El archivo es demasiado grande para leerlo")
+                    files[n] = String(part, Charsets.UTF_8)
+                }
             }
         }
         val shared = files["xl/sharedStrings.xml"]?.let { xml ->

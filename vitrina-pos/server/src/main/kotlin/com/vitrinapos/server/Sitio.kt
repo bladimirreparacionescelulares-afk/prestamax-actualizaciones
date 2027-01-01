@@ -362,6 +362,7 @@ private suspend fun ApplicationCall.webSignup(s: VitrinaServer, r: WebSignup, lo
     // Robots: llenan el campo escondido o envían en menos de 3 segundos.
     if (r.web.isNotBlank() || r.ms in 0..2_999) return no("No se pudo crear la cuenta. Espera unos segundos y vuelve a intentarlo.")
     if (!loginLimit.allow("alta:" + ip()) || !webLimit.allow("web:" + ip())) return no("Demasiados intentos. Espera un rato y vuelve a intentarlo.", code = HttpStatusCode.TooManyRequests)
+    if (!s.signupDay.allow("alta:" + ip())) return no("Se crearon demasiadas cuentas desde esta conexión hoy. Inténtalo mañana o escríbenos por WhatsApp.", code = HttpStatusCode.TooManyRequests)
     val email = r.email.trim().lowercase()
     val wa = r.whatsapp.filter { it.isDigit() }
     when {

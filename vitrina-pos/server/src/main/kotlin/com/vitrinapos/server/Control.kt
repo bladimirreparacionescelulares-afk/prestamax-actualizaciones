@@ -84,6 +84,10 @@ data class AutoCharge(
 
 
 /** Base de control (PostgreSQL): cuentas, negocios, planes, suscripciones y equipos. */
+/** Códigos de "Olvidé mi contraseña" por cuenta en 24 horas, y fallos por cuenta en 24 horas (seguridad, fase 1). */
+const val RESET_CODES_PER_DAY = 6
+const val RESET_FAILS_PER_DAY = 20
+
 class ControlStore(
     jdbcUrl: String,
     /** Conexiones a la vez (los pedidos corren en hasta 96 hilos; casi todos usan la base solo un instante). */
@@ -798,13 +802,28 @@ class ControlStore(
 
     // ---------- Recuperar la contraseña ----------
 
-    fun addResetCode(accountId: Long, codeHash: String, minutes: Int) = tx { c ->
+    /**
+     * Guarda un código nuevo (solo vale el último). Seguridad (fase 1): a lo más [RESET_CODES_PER_DAY] códigos por cuenta en
+     * 24 horas; pasado eso devuelve false y no se manda nada (así nadie adivina poco a poco pidiendo códigos sin parar, ni
+     * le llena el correo a la persona). [force]: "No fui yo" (lo pide el dueño desde su correo) siempre manda el suyo.
+     */
+    fun addResetCode(accountId: Long, codeHash: String, minutes: Int, force: Boolean = false): Boolean = tx { c ->
+        if (!force) {
+            val today = c.q("SELECT count(*) FROM restablecimiento WHERE cuenta_id = ? AND creado > now() - interval '24 hours'", accountId) { it.getInt(1) }.single()
+            if (today >= RESET_CODES_PER_DAY) return@tx false
+        }
         c.u("UPDATE restablecimiento SET usado = TRUE WHERE cuenta_id = ? AND NOT usado", accountId) // solo vale el último
         c.u("INSERT INTO restablecimiento(cuenta_id, codigo_hash, vence) VALUES (?, ?, now() + make_interval(mins => ?))", accountId, codeHash, minutes)
+        true
     }
 
-    /** Comprueba el código (5 intentos como máximo). Devuelve true y lo marca usado si es correcto. */
+    /**
+     * Comprueba el código (5 intentos como máximo por código y, seguridad fase 1, [RESET_FAILS_PER_DAY] fallos por cuenta en
+     * 24 horas sumando todos sus códigos). Devuelve true y lo marca usado si es correcto.
+     */
     fun useResetCode(accountId: Long, codeHash: String): Boolean = tx { c ->
+        val fails = c.q("SELECT coalesce(sum(intentos), 0) FROM restablecimiento WHERE cuenta_id = ? AND creado > now() - interval '24 hours'", accountId) { it.getInt(1) }.single()
+        if (fails >= RESET_FAILS_PER_DAY) return@tx false
         val row = c.q("SELECT id, codigo_hash, intentos FROM restablecimiento WHERE cuenta_id = ? AND NOT usado AND vence > now() ORDER BY id DESC LIMIT 1 FOR UPDATE", accountId) {
             Triple(it.getLong(1), it.getString(2), it.getInt(3))
         }.firstOrNull() ?: return@tx false

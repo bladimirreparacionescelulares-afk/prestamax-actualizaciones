@@ -330,6 +330,6 @@ fun Route.catalogoApi(s: VitrinaServer) {
         val ctx = s.device(call)
         if (!s.catalog.photoLimit.allow(ctx.device.id)) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiadas fotos: espera un momento")
         val f = withContext(Dispatchers.IO) { s.catalog.photo(call.parameters["nombre"].orEmpty()) } ?: throw ApiError(HttpStatusCode.NotFound, "No existe la foto")
-        call.respondFile(f)
+        call.respondStored(f)
     }
 }

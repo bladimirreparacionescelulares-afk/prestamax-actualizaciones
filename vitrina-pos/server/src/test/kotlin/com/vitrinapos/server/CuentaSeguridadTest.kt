@@ -259,5 +259,8 @@ class CuentaSeguridadTest {
         val token = server.avisos.noFuiYoLink("https://x", accId(), creds.deviceId).substringAfter("t=").let { java.net.URLDecoder.decode(it, Charsets.UTF_8) }
         assertEquals(HttpStatusCode.OK, c.submitForm("/cuenta/no-fui-yo", parameters { append("t", token) }).status)
         assertTrue(server.control.devices(creds.businessId).first { it.id == creds.deviceId }.revoked)
+        // Seguridad (fase 1): el mismo enlace no sirve dos veces (no se puede bloquear al dueño una y otra vez).
+        val again = c.submitForm("/cuenta/no-fui-yo", parameters { append("t", token) }).bodyAsText()
+        assertTrue(again.contains("ya no sirve"), again.take(300))
     }
 }

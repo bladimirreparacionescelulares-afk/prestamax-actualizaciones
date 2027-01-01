@@ -423,7 +423,7 @@ fun Route.cuentaRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
             val me = call.me()
             val f = datos.logo(call.biz(me).id) ?: return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "Sin logo"))
             call.response.headers.append("X-Content-Type-Options", "nosniff")
-            call.respondFile(f)
+            call.respondStored(f)
         }
 
         // ---------- Plan y pagar (lo mismo que Pagar el plan en la app: Billing) ----------
@@ -625,6 +625,11 @@ fun Route.cuentaRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
         val c = noFuiYoClaims(t)
         if (c == null || !noFuiYoLimit.allow("nofuiyo:" + call.ip())) return@post call.respondText(noFuiYoPage("vencido", ""), ContentType.Text.Html)
         val acc = s.control.account(c.account) ?: return@post call.respondText(noFuiYoPage("vencido", ""), ContentType.Text.Html)
+        // Seguridad (fase 1): cada enlace "No fui yo" sirve una sola vez (quien lo tuviera no puede bloquear al dueño una y
+        // otra vez durante los 7 días que dura).
+        val usedKey = "nofuiyo.usado." + Secure.sha256(t.orEmpty()).take(40)
+        if (!s.control.setting(usedKey).isNullOrEmpty()) return@post call.respondText(noFuiYoPage("vencido", ""), ContentType.Text.Html)
+        s.control.setSetting(usedKey, System.currentTimeMillis().toString())
         datos.closeAll(acc.id)
         s.seguridad.closeAllSessions(acc.id)
         s.seguridad.untrustBrowsers(acc.id)
@@ -635,7 +640,7 @@ fun Route.cuentaRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
         // La contraseña de antes deja de servir (también cierra las fichas de dueño); los equipos ya autorizados siguen.
         s.control.setPassword(acc.id, Secure.hashPassword(Secure.token(32) + "Aa1"), false)
         val code = Secure.digits(6)
-        s.control.addResetCode(acc.id, Secure.sha256("${acc.id}:$code"), 30)
+        s.control.addResetCode(acc.id, Secure.sha256("${acc.id}:$code"), 30, force = true)
         s.mail.send(acc.email, "Tu código para Vitrina POS: $code",
             "Hola ${acc.name}:\n\nTocaste \"No fui yo\". Cerramos Mi cuenta en todos los navegadores y tu contraseña de antes ya no sirve.\n\nTu código para poner una contraseña nueva es $code. Vence en 30 minutos.\n\nTus equipos con la app siguen funcionando.\n— Vitrina POS")
         s.seguridad.logAccess(acc.id, "no-fui-yo", SeguridadCuenta.browserName(call.request.header(HttpHeaders.UserAgent)), s.placeOf(call))
