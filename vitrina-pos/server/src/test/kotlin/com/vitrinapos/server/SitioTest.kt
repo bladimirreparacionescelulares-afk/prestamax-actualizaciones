@@ -39,4 +39,14 @@ class SitioTest {
                 File(out, "a/$f").writeBytes(Sitio::class.java.getResource("/sitio/$f")!!.readBytes())
         }
     }
+
+    /** security.txt (RFC 9116): contacto, vencimiento a un año y la dirección propia; sin correo en el sitio, solo la página. */
+    @Test
+    fun securityTxt() {
+        val t = Sitio.securityTxt("https://api.ejemplo.com", java.time.Instant.parse("2027-01-01T15:00:00Z"))
+        assertTrue(t.contains("Contact: https://api.ejemplo.com/sitio#contacto\n"))
+        assertTrue(t.contains("Expires: 2028-01-01T00:00:00Z\n"))
+        assertTrue(t.contains("Canonical: https://api.ejemplo.com/.well-known/security.txt\n"))
+        assertTrue(t.lines().filter { it.isNotBlank() }.all { it.substringBefore(':') in setOf("Contact", "Expires", "Preferred-Languages", "Canonical", "Policy") })
+    }
 }

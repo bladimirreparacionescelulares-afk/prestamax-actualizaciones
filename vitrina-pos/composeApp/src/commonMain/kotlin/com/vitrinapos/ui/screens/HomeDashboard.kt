@@ -493,13 +493,16 @@ internal fun PaymentsCard(modifier: Modifier, todaySales: List<Sale>, showPays: 
             if (rows.isEmpty()) Text("Todavía no hay ventas hoy.", color = AppTheme.extra.muted, fontSize = 14.sp, lineHeight = 24.sp)
             else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Donut(rows.indices.map { rankTone(it) }.zip(rows.map { it.value.first }), count, Modifier.size(96.dp))
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).testTag("inicio-pagos")) {
                     rows.forEachIndexed { i, (m, v) ->
                         if (i > 0) Divider()
                         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Box(Modifier.size(8.dp).clip(CircleShape).background(rankTone(i)))
-                            Text("$m · ${v.second}", fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            Text(Money.whole(v.first, sym), fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+                            // El nombre arriba y el monto debajo, cada uno con todo el ancho: así los montos grandes no cortan el nombre.
+                            Column(Modifier.weight(1f)) {
+                                Text("$m · ${v.second}", color = AppTheme.extra.muted, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(Money.whole(v.first, sym), fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 24.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }
@@ -833,13 +836,33 @@ internal fun TodayCard(items: List<TodayItem>, modifier: Modifier) {
 
 // ---------------- Ventas de hoy (el protagonista) y las cifras del día ----------------
 
-private class Kpi(val icon: ImageVector, val label: String, val value: String, val onClick: (() -> Unit)?, val sub: @Composable () -> Unit)
+/** Una cifra del día. La línea de abajo va aparte, como etiqueta: gris, o verde/roja si dice que subió o bajó. */
+private class Kpi(val icon: ImageVector, val label: String, val value: String, val onClick: (() -> Unit)?, val sub: String, val up: Boolean? = null)
 
 @Composable
-private fun SubText(text: String, color: Color = AppTheme.extra.muted, bold: Boolean = false) =
-    Text(text, color = color, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.Normal, maxLines = 2, overflow = TextOverflow.Ellipsis)
+private fun KpiTag(k: Kpi) {
+    val ex = AppTheme.extra
+    when (k.up) {
+        null -> InicioChip(k.sub)
+        true -> InicioChip(k.sub, ex.ok, ex.okSoft)
+        false -> InicioChip(k.sub, ex.danger, ex.dangerSoft)
+    }
+}
 
-/** Ventas de hoy, ganancia, ventas y este mes. En el celular: Ventas de hoy con la caja, y las otras tres en una tarjeta. */
+/** El texto (de una línea) no entra entero: lleva "…" o mide más que el espacio que tiene. */
+private fun androidx.compose.ui.text.TextLayoutResult.noCabe(): Boolean =
+    (0 until lineCount).any { isLineEllipsized(it) } || multiParagraph.intrinsics.maxIntrinsicWidth > size.width + 1f
+
+/** El número achica la letra si no cabe (sin cortarlo); solo si aun así no cabe, termina en "…". */
+@Composable
+private fun FitNumber(text: String, max: androidx.compose.ui.unit.TextUnit, modifier: Modifier = Modifier, textAlign: TextAlign? = null) {
+    var size by remember(text, max) { mutableStateOf(max) }
+    Text(text, fontWeight = FontWeight.Black, fontSize = size, lineHeight = 24.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+        textAlign = textAlign, modifier = modifier,
+        onTextLayout = { if (it.noCabe() && size.value > 14f) size = (size.value - 2f).sp })
+}
+
+/** Ventas de hoy, ganancia, ventas y este mes. En el celular: Ventas de hoy con la caja, y las otras tres en una lista. */
 @Composable
 internal fun HomeKpis(todaySales: List<Sale>, allSales: List<Sale>, wide: Boolean, mid: Boolean, reload: Any?, cashInHero: Boolean = false) {
     val app = LocalAppState.current
@@ -858,52 +881,71 @@ internal fun HomeKpis(todaySales: List<Sale>, allSales: List<Sale>, wide: Boolea
     val pct = if (stats.total == 0L && ySoFar == 0L) null else HomeStats.pct(stats.total, ySoFar)
     val toReports = if (canReports) ({ app.open(Screen.Reports) }) else null
     val kpis = buildList {
-        if (canReports) add(Kpi(Icons.AutoMirrored.Outlined.TrendingUp, if (wide) "Ganancia de hoy" else "Ganancia", if (wide) Money.format(stats.profit, sym) else Money.whole(stats.profit, sym), null) {
+        if (canReports) {
             val p = if (stats.total > 0) Math.round(stats.profit * 100.0 / stats.total).toInt() else null
-            if (p != null) SubText("$p % de lo vendido") else SubText("Sin ventas todavía")
-        })
-        add(Kpi(Icons.Outlined.ShoppingBag, "Ventas", stats.count.toString(), null) {
-            if (stats.count > 0) SubText("Promedio ${Money.whole(stats.total / stats.count, sym)}") else SubText("Ninguna todavía")
-        })
+            add(Kpi(Icons.AutoMirrored.Outlined.TrendingUp, if (wide) "Ganancia de hoy" else "Ganancia", if (wide) Money.format(stats.profit, sym) else Money.whole(stats.profit, sym), null,
+                if (p != null) "$p % de lo vendido" else "Sin ventas todavía"))
+        }
+        add(Kpi(Icons.Outlined.ShoppingBag, "Ventas", stats.count.toString(), null,
+            if (stats.count > 0) "Promedio ${Money.whole(stats.total / stats.count, sym)}" else "Ninguna todavía"))
         val (cur, prev) = month
         val prevName = HomeStats.monthName(HomeStats.lastMonthToDate(now).first)
-        add(Kpi(Icons.Outlined.CalendarMonth, "Este mes", Money.whole(cur, sym), toReports) {
-            val d = HomeStats.pct(cur, prev)
-            // Subir o bajar sí es un estado: verde o rojo.
-            if (d == null) SubText(if (cur > 0) "Primer mes con ventas" else "Sin ventas todavía")
-            else Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                SubText("${if (d >= 0) "▲" else "▼"} ${kotlin.math.abs(d)} %", if (d >= 0) ex.ok else ex.danger, bold = true)
-                SubText("vs. ${prevName.take(3)}. a la fecha")
-            }
-        })
+        val d = HomeStats.pct(cur, prev)
+        // Subir o bajar sí es un estado: verde o rojo.
+        add(Kpi(Icons.Outlined.CalendarMonth, "Este mes", Money.whole(cur, sym), toReports,
+            if (d == null) (if (cur > 0) "Primer mes con ventas" else "Sin ventas todavía") else "${if (d >= 0) "▲" else "▼"} ${kotlin.math.abs(d)} % vs. ${prevName.take(3)}. a la fecha",
+            up = d?.let { it >= 0 }))
     }
     if (wide) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         SalesHero(stats.total, pct, running, sym, Modifier.weight(1.5f).fillMaxHeight(), toReports, cash = false)
         kpis.forEach { k -> InicioCard(null, Modifier.weight(1f).fillMaxHeight()) { KpiColumn(k, Modifier.fillMaxWidth()) } }
     } else Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SalesHero(stats.total, pct, running, sym, Modifier.fillMaxWidth(), toReports, cash = cashInHero)
-        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(Inicio.CardRadius), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, ex.line)) {
-            Row(Modifier.padding(16.dp).height(IntrinsicSize.Min)) {
+        // Una fila por cifra (a todo lo ancho): el número tiene espacio de sobra aunque crezca a millones.
+        Surface(Modifier.fillMaxWidth().testTag("inicio-cifras"), shape = RoundedCornerShape(Inicio.CardRadius), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, ex.line)) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 kpis.forEachIndexed { i, k ->
-                    if (i > 0) Box(Modifier.padding(horizontal = 8.dp).width(1.dp).fillMaxHeight().background(ex.line))
-                    KpiColumn(k, Modifier.weight(1f), phone = !mid)
+                    if (i > 0) Divider()
+                    KpiRow(k)
                 }
             }
         }
     }
 }
 
+/**
+ * Celular: arriba el ícono y el nombre (que nunca se corta) y el número a la derecha con el resto del ancho (se achica
+ * si no cabe); debajo, la etiqueta aparte con todo el ancho de la fila, para que montos largos ("Promedio RD$…") quepan.
+ */
 @Composable
-private fun KpiColumn(k: Kpi, modifier: Modifier, phone: Boolean = false) {
+private fun KpiRow(k: Kpi) {
+    Column(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(Inicio.Inner))
+            .then(if (k.onClick != null) Modifier.clickable(onClick = k.onClick) else Modifier).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LineIcon(k.icon, 20.dp, AppTheme.extra.muted)
+                Text(k.label, color = AppTheme.extra.muted, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 24.sp, maxLines = 1, softWrap = false)
+            }
+            FitNumber(k.value, 20.sp, Modifier.weight(1f), textAlign = TextAlign.End)
+        }
+        KpiTag(k)
+    }
+}
+
+/** Computadora ancha: una tarjeta por cifra (nombre, número y etiqueta). */
+@Composable
+private fun KpiColumn(k: Kpi, modifier: Modifier) {
     Column(modifier.clip(RoundedCornerShape(Inicio.Inner)).then(if (k.onClick != null) Modifier.clickable(onClick = k.onClick) else Modifier),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LineIcon(k.icon, 16.dp, AppTheme.extra.muted)
             Text(k.label, color = AppTheme.extra.muted, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(k.value, fontWeight = FontWeight.Black, fontSize = if (!phone || k.value.length <= 7) 20.sp else if (k.value.length <= 10) 16.sp else 14.sp,
-            lineHeight = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        k.sub()
+        FitNumber(k.value, 20.sp)
+        KpiTag(k)
     }
 }
 
@@ -918,8 +960,10 @@ private fun SalesHero(total: Long, pct: Int?, running: List<Long>, sym: String, 
                 Column {
                     Text("Ventas de hoy", color = ex.muted, fontSize = 14.sp, lineHeight = 24.sp)
                     val txt = Money.format(total, sym)
-                    Text(txt, color = ex.ink, fontSize = if (txt.length > 12) 32.sp else 40.sp, lineHeight = 48.sp, fontWeight = FontWeight.Black,
-                        letterSpacing = (-0.5).sp, maxLines = 1)
+                    var big by remember(txt) { mutableStateOf(40.sp) }
+                    Text(txt, color = ex.ink, fontSize = big, lineHeight = 48.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp,
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { if (it.noCabe() && big.value > 24f) big = (big.value - 4f).sp })
                 }
                 val curve = running.size >= 2 && running.max() > 0
                 if (pct != null || curve) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {

@@ -3,6 +3,7 @@ package com.vitrinapos.server
 import com.vitrinapos.net.ErrorBody
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.withCharset
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.host
 import io.ktor.server.response.respond
@@ -64,6 +65,22 @@ object Sitio {
         return conf.second
     }
     private fun env(k: String) = confValues()[k]?.takeIf { it.isNotBlank() } ?: System.getenv(k)?.trim().orEmpty()
+
+    /**
+     * /.well-known/security.txt (RFC 9116): a quién avisar si alguien encuentra una falla de seguridad. Usa el mismo correo
+     * público del sitio (SITIO_CORREO) y la página de contacto; vence a los 12 meses y se renueva sola cada día.
+     */
+    fun securityTxt(origin: String, now: java.time.Instant = java.time.Instant.now()): String {
+        val exp = now.plus(java.time.Duration.ofDays(365)).truncatedTo(java.time.temporal.ChronoUnit.DAYS)
+        return buildString {
+            env("SITIO_CORREO").takeIf { it.contains('@') }?.let { append("Contact: mailto:").append(it).append('\n') }
+            append("Contact: ").append(origin).append("/sitio#contacto\n")
+            append("Expires: ").append(exp).append('\n')
+            append("Preferred-Languages: es, en\n")
+            append("Canonical: ").append(origin).append("/.well-known/security.txt\n")
+            append("Policy: ").append(origin).append("/sitio/privacidad\n")
+        }
+    }
 
     /** Los datos públicos del negocio para las páginas. */
     fun vars(): Map<String, String> {
@@ -309,6 +326,7 @@ fun Route.sitioRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
     // 20 por hora desde el mismo lugar: las compañías de celular comparten la misma dirección entre muchos clientes.
     val webLimit = RateLimiter(20, 3_600_000)
     get("/sitio") { call.sitioPage("") }
+    get("/.well-known/security.txt") { call.respondText(Sitio.securityTxt(call.siteOrigin()), ContentType.Text.Plain.withCharset(Charsets.UTF_8)) }
     // La página a la que pasa el navegador al crear la cuenta: Google Ads cuenta el registro con esta dirección.
     get("/sitio/cuenta-creada") { call.response.headers.append("X-Robots-Tag", "noindex"); call.sitioPage("") }
     post("/sitio/registro") {
