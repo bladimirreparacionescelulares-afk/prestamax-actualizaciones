@@ -784,6 +784,14 @@ reiniciar() {
   printf 'Reiniciando el servidor'
   for i in $(seq 1 60); do curl -fs http://127.0.0.1:8080/salud >/dev/null && break; printf '.'; sleep 2; done; echo
 }
+# El archivo de claves tiene que terminar en salto de línea: si no, la clave nueva queda pegada a la última línea y el
+# servidor no la ve. Además se quita un PANEL_TOTP que haya quedado pegado así antes (arregla también la línea de antes).
+preparar_archivo() {
+  sed -i 's/\(.\)PANEL_TOTP=[A-Z2-7]*$/\1/' "$ENVF"
+  [ -z "$(tail -c 1 "$ENVF")" ] || echo >> "$ENVF"
+}
+# Lo que dice el servidor de verdad (el mismo dato que usa la pantalla de entrada del panel).
+encendido_en_servidor() { curl -fs http://127.0.0.1:8080/admin/v1/entrar 2>/dev/null | grep -q '"twoFactor":true'; }
 # El código de 6 números de un paso de 30 segundos (RFC 6238, como Google Authenticator): solo con openssl y coreutils.
 totp() {
   local key msg mac off n
@@ -798,8 +806,10 @@ if [ "${1:-}" = "apagar" ]; then
   grep -q '^PANEL_TOTP=' "$ENVF" || { echo "El código del panel ya está apagado."; exit 0; }
   read -rp "¿Apagar el código del panel? Para entrar bastará la clave del panel. Escribe SI para seguir: " R
   [ "$R" = "SI" ] || { echo "No se cambió nada."; exit 1; }
+  preparar_archivo
   sed -i '/^PANEL_TOTP=/d' "$ENVF"
   reiniciar
+  if encendido_en_servidor; then rojo "El servidor todavía pide el código. Revisa con:  systemctl status vitrina"; exit 1; fi
   echo "Listo: el código del panel quedó apagado. Lo vuelves a encender con:  vitrina-panel-2fa"
   exit 0
 fi
@@ -835,11 +845,17 @@ for intento in 1 2 3; do
   echo "Ese código no coincide. Revisa que la hora del celular esté en automático y escribe el que sale ahora."
 done
 [ "$OK" = 1 ] || { rojo "No se pudo confirmar el código. No se cambió nada: vuelve a ejecutar vitrina-panel-2fa."; exit 1; }
+preparar_archivo
 sed -i '/^PANEL_TOTP=/d' "$ENVF"
 printf 'PANEL_TOTP=%s\n' "$SECRETO" >> "$ENVF"
 SECRETO=""; URI=""
 reiniciar
-verde "Listo: el código del panel quedó encendido."
+if ! encendido_en_servidor; then
+  rojo "La clave se guardó, pero el servidor todavía no pide el código."
+  echo "Espera un minuto y vuelve a ejecutar vitrina-panel-2fa. Si sigue igual, revisa el servidor con:  systemctl status vitrina"
+  exit 1
+fi
+verde "Listo: el código del panel quedó encendido (el servidor ya lo pide)."
 echo "Desde ahora, al entrar al panel escribe la clave del panel y el código de tu app."
 echo "Si pierdes el celular, entra aquí al servidor y ejecuta otra vez vitrina-panel-2fa con el celular nuevo."
 PANEL2FA
@@ -882,6 +898,7 @@ for p in "${PARTES[@]}"; do
   fi
 done
 sed -i '/^PANEL_IPS=/d' "$ENVF"
+[ -z "$(tail -c 1 "$ENVF")" ] || echo >> "$ENVF"
 printf 'PANEL_IPS=%s\n' "$LISTA" >> "$ENVF"
 reiniciar
 echo "Listo: el panel solo abre desde: $LISTA"
