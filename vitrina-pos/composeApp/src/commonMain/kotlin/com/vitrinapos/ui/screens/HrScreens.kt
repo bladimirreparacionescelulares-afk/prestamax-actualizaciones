@@ -176,6 +176,7 @@ private fun Field(
     label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "", keyboard: KeyboardType = KeyboardType.Text,
     bold: Boolean = false, prefix: String = "", visual: VisualTransformation = VisualTransformation.None, enabled: Boolean = true,
 ) {
+    if (visual is androidx.compose.ui.text.input.PasswordVisualTransformation) com.vitrinapos.platform.SecureWindow()
     Column(modifier) {
         FieldLabel(label)
         val color = MaterialTheme.colorScheme.onSurface

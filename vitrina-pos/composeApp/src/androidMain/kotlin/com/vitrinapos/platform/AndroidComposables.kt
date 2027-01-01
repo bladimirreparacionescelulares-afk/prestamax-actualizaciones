@@ -211,12 +211,14 @@ actual fun BrightScreenMode() {
         var c: android.content.Context? = context
         while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
         val window = (c as? android.app.Activity)?.window
-        val flags = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or android.view.WindowManager.LayoutParams.FLAG_SECURE
+        val flags = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         val before = window?.attributes?.screenBrightness
         window?.addFlags(flags)
+        window?.let { SecureFlag.acquire(it) }
         window?.let { w -> w.attributes = w.attributes.also { it.screenBrightness = 1f } }
         onDispose {
             window?.clearFlags(flags)
+            window?.let { SecureFlag.release(it) }
             if (before != null) window.let { w -> w.attributes = w.attributes.also { it.screenBrightness = before } }
         }
     }
@@ -235,4 +237,23 @@ private class CreateDocumentOfType : androidx.activity.result.contract.ActivityR
 
     override fun parseResult(resultCode: Int, intent: android.content.Intent?): android.net.Uri? =
         intent?.takeIf { resultCode == android.app.Activity.RESULT_OK }?.data
+}
+
+/** Quién pidió que la pantalla no salga en capturas: se quita solo cuando ya nadie lo pide (carnet, campos de clave). */
+private object SecureFlag {
+    private var count = 0
+    fun acquire(w: android.view.Window) { if (count++ == 0) w.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+    fun release(w: android.view.Window) { if (count > 0 && --count == 0) w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+}
+
+@Composable
+actual fun SecureWindow() {
+    val context = LocalContext.current
+    androidx.compose.runtime.DisposableEffect(context) {
+        var c: android.content.Context? = context
+        while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+        val window = (c as? android.app.Activity)?.window
+        window?.let { SecureFlag.acquire(it) }
+        onDispose { window?.let { SecureFlag.release(it) } }
+    }
 }

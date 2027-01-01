@@ -27,6 +27,23 @@ object Crypto {
         return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
     }
 
+    // ---------- Intercambio de llaves al emparejar (seguridad, fase 2) ----------
+    // Cada lado crea un par de llaves de un solo uso (curva P-256) y solo viajan las públicas: quien escuche la red, aunque
+    // adivine el código de 6 números, no puede sacar la llave del equipo.
+
+    /** Un par de llaves de un solo uso para emparejar. */
+    fun ephemeralPair(): java.security.KeyPair =
+        java.security.KeyPairGenerator.getInstance("EC").apply { initialize(java.security.spec.ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+
+    fun publicText(p: java.security.PublicKey): String = java.util.Base64.getEncoder().encodeToString(p.encoded)
+
+    /** La llave común: los dos lados llegan a la misma con su llave privada y la pública del otro, más el código. */
+    fun agreed(mine: java.security.PrivateKey, theirs: String, codeKey: ByteArray): ByteArray {
+        val pub = java.security.KeyFactory.getInstance("EC").generatePublic(java.security.spec.X509EncodedKeySpec(java.util.Base64.getDecoder().decode(theirs)))
+        val ka = javax.crypto.KeyAgreement.getInstance("ECDH").apply { init(mine); doPhase(pub, true) }
+        return MessageDigest.getInstance("SHA-256").apply { update("vitrina-emparejar-2".toByteArray()); update(ka.generateSecret()); update(codeKey) }.digest()
+    }
+
     fun seal(key: ByteArray, plain: ByteArray): ByteArray {
         val iv = randomBytes(12)
         val c = Cipher.getInstance("AES/GCM/NoPadding")

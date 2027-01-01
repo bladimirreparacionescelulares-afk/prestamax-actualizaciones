@@ -89,23 +89,45 @@ class SyncServer(
 
     // ---------- Emparejar ----------
 
+    /** Intentos fallidos con el código de ahora y los de este minuto (seguridad, fase 2): el código no se puede adivinar probando. */
+    private var pairFails = 0
+    private val pairTries = ArrayDeque<Long>()
+
     private fun pair(body: ByteArray): Pair<Int, ByteArray> {
+        val now0 = Time.now()
+        synchronized(pairTries) {
+            while (pairTries.isNotEmpty() && now0 - pairTries.first() > 60_000) pairTries.removeFirst()
+            if (pairTries.size >= PAIR_TRIES_PER_MINUTE) return 429 to "Demasiados intentos. Espera un minuto.".toByteArray()
+            pairTries.addLast(now0)
+        }
         val code = _pairCode.value
-        if (Time.now() - code.createdAt > 10 * 60_000) refreshCode()
+        if (now0 - code.createdAt > 10 * 60_000) refreshCode()
         val current = _pairCode.value
         // El QR trae la clave larga; si se escribe a mano, solo el código de 6 números.
         val candidates = listOf(current.code + current.secret, current.code).map { Crypto.keyFromSecret(it) }
         for (key in candidates) {
             val plain = runCatching { Crypto.open(key, body) }.getOrNull() ?: continue
             val req = json.decodeFromString(PairRequest.serializer(), String(plain))
+            // Un equipo al que se le quitó el acceso no vuelve a entrar con solo un código: primero se quita de la lista.
+            if (repo.db.syncQueries.deviceGet(req.deviceId).executeAsOneOrNull()?.revoked == 1L)
+                return 403 to "A este equipo se le quitó el acceso. En el equipo principal, quítalo de la lista para volver a unirlo.".toByteArray()
             val deviceKey = Crypto.randomBytes(32)
             val now = Time.now()
             synchronized(repo.writeLock) { repo.db.syncQueries.deviceAdd(req.deviceId, req.name.take(60), req.platform.take(20), Crypto.hex(deviceKey), now, now) }
             synchronized(keys) { keys[req.deviceId] = deviceKey }
             refreshCode()
-            val resp = PairResponse(Crypto.hex(deviceKey), repo.deviceId, serverName(), epoch)
+            synchronized(pairTries) { pairFails = 0 }
+            val resp = if (req.pub.isBlank()) PairResponse(Crypto.hex(deviceKey), repo.deviceId, serverName(), epoch)
+            else {
+                // Con intercambio de llaves: la llave del equipo no viaja protegida solo por el código.
+                val mine = Crypto.ephemeralPair()
+                val shared = Crypto.agreed(mine.private, req.pub, key)
+                PairResponse("", repo.deviceId, serverName(), epoch, pub = Crypto.publicText(mine.public), boxed = Crypto.hex(Crypto.seal(shared, deviceKey)))
+            }
             return 200 to Crypto.seal(key, json.encodeToString(PairResponse.serializer(), resp).toByteArray())
         }
+        // Código equivocado: a los 5 fallos se cambia el código (el equipo nuevo usa el que muestra la pantalla).
+        synchronized(pairTries) { if (++pairFails >= PAIR_FAILS_PER_CODE) { pairFails = 0; refreshCode() } }
         return 401 to "Código incorrecto o vencido".toByteArray()
     }
 
@@ -196,7 +218,10 @@ class SyncServer(
         // Negocio sin usuarios (con PIN): trabaja como el dueño, igual que en la nube.
         if (com.vitrinapos.data.Hr.loginUsers(users).isEmpty()) return op to req.user
         // Venta hecha sin conexión: es de quien la vendió (aunque ahora esté otra persona en el equipo), como en la nube.
-        val seller = (op as? Op.RecordSale)?.takeIf { it.offline && it.userId != null }?.let { s -> users.firstOrNull { it.id == s.userId } }
+        // Solo si esa persona entró con su PIN en este equipo hace poco (seguridad, fase 2): si no, como cualquier otra operación.
+        val seller = (op as? Op.RecordSale)?.takeIf { it.offline && it.userId != null }
+            ?.takeIf { com.vitrinapos.data.SellerCheck.trusted(repo, deviceId, it.userId!!) }
+            ?.let { s -> users.firstOrNull { it.id == s.userId } }
         val user = seller ?: when {
             req.pin.isNotBlank() -> users.firstOrNull { it.id == req.userId }?.takeIf { it.usesApp == 1L && repo.checkPin(it, req.pin) } ?: throw Denied("PIN incorrecto")
             // Equipos nuevos mandan el número del usuario; los viejos, solo el nombre.
@@ -243,6 +268,7 @@ class SyncServer(
         if (u.usesApp == 0L) throw Denied("${u.name} no tiene entrada al programa")
         return when (val res = repo.pinAttempt(u, req.pin, true)) {
             is com.vitrinapos.data.Repository.PinResult.Ok -> {
+                com.vitrinapos.data.SellerCheck.noteLogin(repo, deviceId, u.id)
                 val token = Crypto.randomToken(32)
                 val exp = Time.now() + SESSION_TTL
                 repo.metaPut(sessionKey(deviceId), "${Crypto.sha256Hex(token)}:${u.id}:$exp")
@@ -309,6 +335,10 @@ class SyncServer(
 
     companion object {
         const val DISCOVERY_ASK = "VITRINA-POS?"
+
+        /** Fallos con un mismo código antes de cambiarlo, e intentos de emparejar por minuto (de toda la red). */
+        const val PAIR_FAILS_PER_CODE = 5
+        const val PAIR_TRIES_PER_MINUTE = 20
 
         /** La sesión de quien entró en un equipo vence sola a las 8 horas, como en la nube. */
         const val SESSION_TTL = 8 * 60 * 60_000L

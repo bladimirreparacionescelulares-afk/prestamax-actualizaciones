@@ -252,6 +252,8 @@ fun PinPad(
     title: String, subtitle: String, check: (String, Boolean) -> com.vitrinapos.data.Repository.PinResult,
     onSuccess: () -> Unit, onBack: (() -> Unit)? = null, photo: String? = null,
 ) {
+    // Mientras se escribe el PIN, la pantalla no sale en capturas ni grabaciones (seguridad, fase 2).
+    com.vitrinapos.platform.SecureWindow()
     var entered by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var lockedUntil by remember { mutableStateOf(0L) }

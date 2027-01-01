@@ -1188,6 +1188,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 ctx.device.memberUserId?.let { m -> if (m != u.id) throw ApiError(HttpStatusCode.Forbidden, "Este equipo es personal: solo entra su dueño") }
                 when (val res = repo.pinAttempt(u, r.pin, true)) {
                     is Repository.PinResult.Ok -> {
+                        com.vitrinapos.data.SellerCheck.noteLogin(repo, ctx.device.id, u.id)
                         val exp = System.currentTimeMillis() + VitrinaServer.USER_TTL
                         call.respond(UserTokenResponse(Secure.sign(s.config.tokenSecret, Claims("us", ctx.claims.business, ctx.device.id, user = u.id, exp = exp)), exp, u.name, u.role))
                     }
@@ -1280,7 +1281,10 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 // En el celular personal de un empleado, solo las suyas.
                 (r.op as? Op.RecordSale)?.takeIf { it.offline && it.userId != null }?.let { sale ->
                     val seller = repo.db.appUserQueries.selectAll().executeAsList().firstOrNull { it.id == sale.userId }
-                    if (seller != null && (ctx.device.memberUserId == null || ctx.device.memberUserId == seller.id)) user = seller
+                    // Seguridad (fase 2): solo si esa persona entró con su PIN en este equipo hace poco; si no, la venta se
+                    // revisa con quien esté conectado ahora (sin nadie, espera en la cola a que alguien entre).
+                    if (seller != null && (ctx.device.memberUserId == null || ctx.device.memberUserId == seller.id) &&
+                        com.vitrinapos.data.SellerCheck.trusted(repo, ctx.device.id, seller.id)) user = seller
                 }
                 // Modo ponchador (60): la marca no lleva a nadie que haya entrado; vale solo desde un equipo encendido como
                 // ponchador (nunca desde el celular personal de un empleado).

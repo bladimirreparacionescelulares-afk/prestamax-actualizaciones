@@ -177,10 +177,18 @@ const val NET_LEVEL_SPA_EXTRAS = 49
 const val NET_LEVEL_SPA_NOTES = 50
 
 @Serializable
-data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)
+data class PairRequest(
+    val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION,
+    /** Llave pública de un solo uso del equipo nuevo (vacía en equipos de antes de la fase 2 de seguridad). */
+    val pub: String = "",
+)
 
 @Serializable
-data class PairResponse(val keyHex: String, val serverId: String, val serverName: String, val epoch: String)
+data class PairResponse(
+    val keyHex: String, val serverId: String, val serverName: String, val epoch: String,
+    /** Con intercambio de llaves: la pública del principal y la llave del equipo cifrada con la llave común ([keyHex] vacío). */
+    val pub: String = "", val boxed: String = "",
+)
 
 @Serializable
 data class ApiRequest(

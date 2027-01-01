@@ -621,15 +621,24 @@ class SyncClient(
         /** Une este equipo a un principal. [secret] es el código de 6 números, o el código + clave del QR. */
         fun pair(host: String, port: Int, secret: String, req: PairRequest): PairResponse {
             val key = Crypto.keyFromSecret(secret)
-            val body = Crypto.seal(key, json.encodeToString(PairRequest.serializer(), req).toByteArray())
+            val mine = Crypto.ephemeralPair()
+            val body = Crypto.seal(key, json.encodeToString(PairRequest.serializer(), req.copy(pub = Crypto.publicText(mine.public))).toByteArray())
             val raw = try {
                 MiniHttpClient.post(host, port, "/pair", body, timeoutMs = 10_000)
             } catch (e: HttpStatusException) {
-                throw IOException(if (e.code == 401) "El código no es correcto o ya venció. Revisa el código que muestra el equipo principal." else e.message)
+                throw IOException(when (e.code) {
+                    401 -> "El código no es correcto o ya venció. Revisa el código que muestra el equipo principal."
+                    429 -> "Demasiados intentos con códigos equivocados. Espera un minuto y usa el código nuevo que muestra el equipo principal."
+                    else -> e.message
+                })
             } catch (e: IOException) {
                 throw IOException("No se pudo conectar con $host. Revisa que los dos equipos estén en la misma red y que la app esté abierta en el principal.")
             }
-            return json.decodeFromString(PairResponse.serializer(), String(Crypto.open(key, raw)))
+            val resp = json.decodeFromString(PairResponse.serializer(), String(Crypto.open(key, raw)))
+            // Un principal al día manda la llave del equipo cifrada con la llave común; uno de antes, dentro de la respuesta.
+            if (resp.pub.isBlank()) return resp
+            val deviceKey = Crypto.open(Crypto.agreed(mine.private, resp.pub, key), Crypto.unhex(resp.boxed))
+            return resp.copy(keyHex = Crypto.hex(deviceKey), pub = "", boxed = "")
         }
 
         /** Busca equipos principales en la red local (responde cada principal con su nombre). */

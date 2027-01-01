@@ -212,3 +212,10 @@ expect fun LockLandscape()
  */
 @Composable
 expect fun BrightScreenMode()
+
+/**
+ * Seguridad (fase 2): mientras se ve un campo de contraseña o PIN, la pantalla del celular no sale en las capturas ni en la
+ * vista de apps recientes. En la computadora no hace nada.
+ */
+@Composable
+expect fun SecureWindow()

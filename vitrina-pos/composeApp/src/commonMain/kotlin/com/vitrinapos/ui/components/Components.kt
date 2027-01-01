@@ -556,6 +556,9 @@ fun TextInput(
     accent: Color? = null,
     capitalization: androidx.compose.ui.text.input.KeyboardCapitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
 ) {
+    // Campo de contraseña o PIN: la pantalla no sale en capturas mientras se ve (seguridad, fase 2).
+    if (visual is androidx.compose.ui.text.input.PasswordVisualTransformation || keyboard == KeyboardType.Password || keyboard == KeyboardType.NumberPassword)
+        com.vitrinapos.platform.SecureWindow()
     val base = fieldColors()
     val dialogKeys = LocalDialogKeys.current
     val colors = if (accent == null) base else OutlinedTextFieldDefaults.colors(

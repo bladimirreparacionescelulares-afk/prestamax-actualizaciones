@@ -674,7 +674,7 @@ class CloudClient(
         val token = ensureDeviceToken()
         val user = userHeader()
         return withContext(repo.platform.io) {
-            val c = URL(baseUrl.trimEnd('/') + "/v1/tv/medios").openConnection() as HttpURLConnection
+            val c = URL(baseUrl.trimEnd('/') + "/v1/tv/medios").also { requireSecure(it) }.openConnection() as HttpURLConnection
             try {
                 val total = file.length()
                 c.requestMethod = "PUT"
@@ -944,8 +944,21 @@ class CloudClient(
          * Una llamada HTTP(S). Los errores del servidor llegan como [HttpStatusException] con su mensaje en español;
          * sin red, como IOException.
          */
+        /**
+         * Seguridad (fase 2): con la nube solo por https (lo que viaja va cifrado y se comprueba que es el servidor de verdad).
+         * http solo con un servidor en este equipo o en la red del local (pruebas, servidor propio dentro del negocio).
+         */
+        fun requireSecure(url: URL) {
+            if (url.protocol.equals("https", true)) return
+            val h = url.host.lowercase()
+            val local = h == "localhost" || h.endsWith(".local") || h.startsWith("127.") || h.startsWith("10.") || h.startsWith("192.168.") ||
+                Regex("^172\\.(1[6-9]|2\\d|3[01])\\.").containsMatchIn(h) || h == "::1" || h == "[::1]"
+            if (!local) throw IOException("La dirección de la nube tiene que empezar con https://")
+        }
+
         fun http(base: String, method: String, path: String, body: ByteArray?, contentType: String?, token: String?, user: String?, timeoutMs: Int, watch: Watch? = null): ByteArray {
             val url = URL(base.trimEnd('/') + path)
+            requireSecure(url)
             // Sin internet, buscar el nombre del servidor puede tardar mucho más que la espera de conexión: se acota.
             resolve(url.host, minOf(DNS_MS, timeoutMs.toLong()))
             val c = url.openConnection() as HttpURLConnection
