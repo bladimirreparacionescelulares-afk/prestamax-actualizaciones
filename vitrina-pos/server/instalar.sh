@@ -806,6 +806,7 @@ if [ "${1:-}" = "apagar" ]; then
   grep -q '^PANEL_TOTP=' "$ENVF" || { echo "El código del panel ya está apagado."; exit 0; }
   read -rp "¿Apagar el código del panel? Para entrar bastará la clave del panel. Escribe SI para seguir: " R
   [ "$R" = "SI" ] || { echo "No se cambió nada."; exit 1; }
+  rm -f /etc/vitrina/panel-2fa-pendiente
   preparar_archivo
   sed -i '/^PANEL_TOTP=/d' "$ENVF"
   reiniciar
@@ -817,17 +818,36 @@ fi
 verde "Código del panel de Vitrina POS (verificación en dos pasos)"
 echo "Después de esto, para entrar al panel harán falta la clave del panel y el código de tu app de códigos"
 echo "(Google Authenticator, Microsoft Authenticator…). Las sesiones abiertas del panel se cierran."
-if grep -q '^PANEL_TOTP=' "$ENVF"; then
+# Si la ventana se cerró a mitad (la consola del navegador del celular se recarga al cambiar a la app de códigos), la
+# clave del QR que ya se escaneó queda guardada 30 minutos, solo para root: al volver a ejecutar esto, se sigue con la misma.
+PEND=/etc/vitrina/panel-2fa-pendiente
+SECRETO=""
+if [ -f "$PEND" ] && [ $(( $(date +%s) - $(stat -c %Y "$PEND") )) -lt 1800 ]; then
+  SECRETO=$(tr -cd 'A-Z2-7' < "$PEND")
+  [ "${#SECRETO}" -ge 16 ] || SECRETO=""
+fi
+[ -n "$SECRETO" ] || rm -f "$PEND"
+if [ -z "$SECRETO" ] && grep -q '^PANEL_TOTP=' "$ENVF"; then
   echo
   echo "Ya está encendido. Si sigues, el código de antes deja de servir (por ejemplo, si cambiaste de celular)."
   read -rp "¿Seguir? Escribe SI: " R
   [ "$R" = "SI" ] || { echo "No se cambió nada."; exit 1; }
 fi
 command -v qrencode >/dev/null || apt-get install -y -q qrencode >/dev/null 2>&1 || true
-SECRETO=$(head -c 20 /dev/urandom | base32 | tr -d '=\n')
+if [ -n "$SECRETO" ]; then
+  echo
+  verde "Sigues donde quedaste: es el mismo QR de hace un rato."
+  echo "Si ya lo escaneaste, NO lo escanees otra vez: abre la app, busca «Vitrina POS» y pasa al paso 2."
+  echo "Si no llegaste a escanearlo, escanéalo ahora."
+else
+  SECRETO=$(head -c 20 /dev/urandom | base32 | tr -d '=\n')
+  (umask 077; printf '%s\n' "$SECRETO" > "$PEND")
+fi
 URI="otpauth://totp/Vitrina%20POS:Panel%20de%20Vitrina?secret=$SECRETO&issuer=Vitrina%20POS&algorithm=SHA1&digits=6&period=30"
 echo
 echo "1. Abre tu app de códigos en el celular, toca «+» y escanea este QR:"
+echo "   (Si esta ventana se cierra o se recarga al cambiar de app, no pasa nada: vuelve a entrar y ejecuta otra vez"
+echo "   vitrina-panel-2fa. Sigue con este mismo QR durante 30 minutos.)"
 echo
 if command -v qrencode >/dev/null; then qrencode -t ANSIUTF8 "$URI"; else echo "   (no se pudo mostrar el QR: falta el programa qrencode)"; fi
 echo "   Si no puedes escanearlo, elige «Ingresar clave» y escribe esta clave (tipo: basada en el tiempo):"
@@ -844,7 +864,8 @@ for intento in 1 2 3; do
   [ "$OK" = 1 ] && break
   echo "Ese código no coincide. Revisa que la hora del celular esté en automático y escribe el que sale ahora."
 done
-[ "$OK" = 1 ] || { rojo "No se pudo confirmar el código. No se cambió nada: vuelve a ejecutar vitrina-panel-2fa."; exit 1; }
+[ "$OK" = 1 ] || { rojo "No se pudo confirmar el código. No se cambió nada: vuelve a ejecutar vitrina-panel-2fa (sigue con el mismo QR)."; exit 1; }
+rm -f "$PEND"
 preparar_archivo
 sed -i '/^PANEL_TOTP=/d' "$ENVF"
 printf 'PANEL_TOTP=%s\n' "$SECRETO" >> "$ENVF"
