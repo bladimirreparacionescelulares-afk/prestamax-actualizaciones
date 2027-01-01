@@ -79,7 +79,8 @@ jobs:
     if: ${{ github.event_name != 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Si el "Dependency graph" no está encendido en Settings → Code security, GitHub no recibe la lista: solo avisa.
+    # Si el "Dependency graph" no está encendido en Settings → Code security, GitHub no recibe la lista: solo avisa
+    # (se encendió el 1 de enero de 2027).
     continue-on-error: true
     permissions:
       contents: write   # lo pide GitHub para recibir la lista (no cambia el código)
@@ -91,6 +92,21 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      # GitHub solo da alertas de las librerías de la rama principal (main, la de PrestaMax), y Vitrina vive en otra rama:
+      # la lista de Vitrina se entrega a nombre de main (el último cambio de main). No toca el código de main; la lista va
+      # con su propio nombre (vitrina-pos), así no reemplaza la de PrestaMax.
+      - name: Último cambio de la rama principal
+        id: principal
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          SHA=$(git ls-remote "https://github.com/$REPO" refs/heads/main | cut -f1)
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::No se encontró la rama main"; exit 1; }
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
       - uses: gradle/actions/dependency-submission@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+        env:
+          GITHUB_DEPENDENCY_GRAPH_REF: refs/heads/main
+          GITHUB_DEPENDENCY_GRAPH_SHA: ${{ steps.principal.outputs.sha }}
+          GITHUB_DEPENDENCY_GRAPH_JOB_CORRELATOR: vitrina-pos-librerias
         with:
           build-root-directory: vitrina-pos
