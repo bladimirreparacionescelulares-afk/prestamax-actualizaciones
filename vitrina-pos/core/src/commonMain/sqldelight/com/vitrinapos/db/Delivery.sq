@@ -1,0 +1,197 @@
+-- Pedidos a domicilio (77): el pedido que llega por WhatsApp, por llamada o en la tienda y lo lleva un mensajero.
+-- number: el número del pedido (#58), uno tras otro. status: NUEVO, PREPARANDO, EN_CAMINO, ENTREGADO, DEVUELTO (no lo
+-- recibió: volvió a la tienda) o ANULADO. origin: WHATSAPP, LLAMADA o TIENDA. items: las líneas (CartLine en JSON);
+-- weigh: las líneas que se pesan al preparar ("2,5": su posición; vacío = ya se pesaron). fee: lo que se cobra por el
+-- envío (centavos; va en la venta como una línea aparte); zone: la zona del envío. total: lo que se cobra con el envío
+-- (aproximado mientras falte pesar). pay: cómo va a pagar (EFECTIVO, TARJETA, PAGADO = ya pagó por transferencia,
+-- FIAO); changeFor: "cambio para" (paga con RD$3,000). accountId / payRef: el banco y la referencia de la transferencia.
+-- courierId / courierName: el mensajero (un usuario con el rol Mensajero). outAt: "salió 10:42". method / paid /
+-- received: cómo cobró el mensajero al entregar (Efectivo, Tarjeta, Transferencia o Crédito), lo cobrado y lo que le
+-- dieron. saleId: la venta que se registró al entregar (ahí van el ITBIS, el e-CF y los reportes). handoverId: el
+-- efectivo ya lo entregó en la caja (deliveryHandover). lat / lng / locAt: la última ubicación del mensajero mientras
+-- va en camino (solo si "Ver su ubicación en el mapa" está encendido).
+CREATE TABLE delivery (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid TEXT NOT NULL DEFAULT '',
+  number INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'NUEVO',
+  origin TEXT NOT NULL DEFAULT '',
+  clientId INTEGER,
+  clientName TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
+  reference TEXT NOT NULL DEFAULT '',
+  mapLink TEXT NOT NULL DEFAULT '',
+  zone TEXT NOT NULL DEFAULT '',
+  items TEXT NOT NULL DEFAULT '[]',
+  weigh TEXT NOT NULL DEFAULT '',
+  fee INTEGER NOT NULL DEFAULT 0,
+  total INTEGER NOT NULL DEFAULT 0,
+  pay TEXT NOT NULL DEFAULT 'EFECTIVO',
+  changeFor INTEGER NOT NULL DEFAULT 0,
+  accountId INTEGER,
+  payRef TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  courierId INTEGER,
+  courierName TEXT NOT NULL DEFAULT '',
+  preparedBy TEXT NOT NULL DEFAULT '',
+  preparedAt INTEGER,
+  outAt INTEGER,
+  deliveredAt INTEGER,
+  method TEXT NOT NULL DEFAULT '',
+  paid INTEGER NOT NULL DEFAULT 0,
+  received INTEGER NOT NULL DEFAULT 0,
+  cardAuth TEXT NOT NULL DEFAULT '',
+  cardLast4 TEXT NOT NULL DEFAULT '',
+  photo TEXT NOT NULL DEFAULT '',
+  saleId INTEGER,
+  saleNumber INTEGER,
+  returnReason TEXT NOT NULL DEFAULT '',
+  returnedAt INTEGER,
+  handoverId INTEGER,
+  lat REAL,
+  lng REAL,
+  locAt INTEGER,
+  userId INTEGER,
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL,
+  -- Venta al por mayor (86): 1 = el pedido se tomó por mayor (su venta queda como venta por mayor).
+  wholesale INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX delivery_status ON delivery(status);
+CREATE INDEX delivery_courier ON delivery(courierId);
+CREATE INDEX delivery_client ON delivery(clientId);
+CREATE INDEX delivery_uid ON delivery(uid);
+
+-- El efectivo que un mensajero entregó en la caja: entra a la caja abierta del equipo (sessionId) como una entrada.
+CREATE TABLE deliveryHandover (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  courierId INTEGER NOT NULL,
+  courierName TEXT NOT NULL DEFAULT '',
+  amount INTEGER NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  sessionId INTEGER,
+  note TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+
+-- Lo de cada mensajero (un usuario con el rol Mensajero): lo que gana por envío (fee, centavos) o, con byZone = 1, lo
+-- que se cobra de envío en cada pedido; si puede cobrar con tarjeta, dar fiao y si manda su ubicación mientras va en
+-- camino (apagado de entrada).
+CREATE TABLE courier (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER NOT NULL UNIQUE,
+  fee INTEGER NOT NULL DEFAULT 0,
+  byZone INTEGER NOT NULL DEFAULT 0,
+  canCard INTEGER NOT NULL DEFAULT 1,
+  canCredit INTEGER NOT NULL DEFAULT 0,
+  shareLocation INTEGER NOT NULL DEFAULT 0,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+
+insert:
+INSERT INTO delivery(uid, number, status, origin, clientId, clientName, phone, address, reference, mapLink, zone, items, weigh, fee, total, pay,
+  changeFor, accountId, payRef, note, courierId, courierName, userId, userName, deviceId, createdAt, updatedAt)
+VALUES (?, ?, 'NUEVO', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+edit:
+UPDATE delivery SET origin = ?, clientId = ?, clientName = ?, phone = ?, address = ?, reference = ?, mapLink = ?, zone = ?, items = ?, weigh = ?,
+  fee = ?, total = ?, pay = ?, changeFor = ?, accountId = ?, payRef = ?, note = ?, courierId = ?, courierName = ?, updatedAt = ? WHERE id = ?;
+
+setItems:
+UPDATE delivery SET items = ?, weigh = ?, total = ?, updatedAt = ? WHERE id = ?;
+
+setCourier:
+UPDATE delivery SET courierId = ?, courierName = ?, updatedAt = ? WHERE id = ?;
+
+setPreparing:
+UPDATE delivery SET status = 'PREPARANDO', preparedBy = ?, preparedAt = ?, updatedAt = ? WHERE id = ?;
+
+setOut:
+UPDATE delivery SET status = 'EN_CAMINO', courierId = ?, courierName = ?, outAt = ?, updatedAt = ? WHERE id = ?;
+
+setStatus:
+UPDATE delivery SET status = ?, updatedAt = ? WHERE id = ?;
+
+setVoid:
+UPDATE delivery SET status = 'ANULADO', returnReason = ?, returnedAt = ?, updatedAt = ? WHERE id = ?;
+
+setReturned:
+UPDATE delivery SET status = 'DEVUELTO', returnReason = ?, returnedAt = ?, lat = NULL, lng = NULL, locAt = NULL, updatedAt = ? WHERE id = ?;
+
+-- Vuelve a salir (después de que no lo recibieron): queda como nuevo, sin el mensajero ni la hora de salida.
+setAgain:
+UPDATE delivery SET status = 'NUEVO', outAt = NULL, returnReason = '', returnedAt = NULL, updatedAt = ? WHERE id = ?;
+
+setDelivered:
+UPDATE delivery SET status = 'ENTREGADO', method = ?, paid = ?, received = ?, cardAuth = ?, cardLast4 = ?, accountId = ?, payRef = ?, photo = ?,
+  saleId = ?, saleNumber = ?, deliveredAt = ?, lat = NULL, lng = NULL, locAt = NULL, updatedAt = ? WHERE id = ?;
+
+setLocation:
+UPDATE delivery SET lat = ?, lng = ?, locAt = ?, updatedAt = ? WHERE id = ?;
+
+setHandover:
+UPDATE delivery SET handoverId = ?, updatedAt = ? WHERE id = ?;
+
+byId:
+SELECT * FROM delivery WHERE id = ?;
+
+byUid:
+SELECT * FROM delivery WHERE uid = ? LIMIT 1;
+
+nextNumber:
+SELECT COALESCE(MAX(number), 0) + 1 FROM delivery;
+
+-- Los que siguen abiertos y los de los últimos días (la pantalla filtra por fecha).
+live:
+SELECT * FROM delivery WHERE status IN ('NUEVO', 'PREPARANDO', 'EN_CAMINO', 'DEVUELTO') OR updatedAt >= ? ORDER BY number DESC;
+
+ofCourier:
+SELECT * FROM delivery WHERE courierId = ? AND (status IN ('NUEVO', 'PREPARANDO', 'EN_CAMINO') OR updatedAt >= ?) ORDER BY number DESC;
+
+-- Lo que cobró en efectivo y todavía no entregó en la caja (de cualquier día).
+cashPending:
+SELECT * FROM delivery WHERE courierId = ? AND status = 'ENTREGADO' AND method = 'Efectivo' AND handoverId IS NULL ORDER BY deliveredAt;
+
+ofClient:
+SELECT * FROM delivery WHERE clientId = ? ORDER BY createdAt DESC LIMIT 20;
+
+between:
+SELECT * FROM delivery WHERE createdAt >= ? AND createdAt < ? ORDER BY number DESC;
+
+lastId:
+SELECT last_insert_rowid();
+
+version:
+SELECT (SELECT COUNT(*) + COALESCE(MAX(updatedAt), 0) FROM delivery) + (SELECT COUNT(*) + COALESCE(MAX(updatedAt), 0) FROM deliveryHandover)
+  + (SELECT COUNT(*) + COALESCE(MAX(updatedAt), 0) FROM courier);
+
+handoverInsert:
+INSERT INTO deliveryHandover(courierId, courierName, amount, count, sessionId, note, userName, deviceId, createdAt, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+handoversOf:
+SELECT * FROM deliveryHandover WHERE courierId = ? AND createdAt >= ? ORDER BY createdAt DESC;
+
+courierOf:
+SELECT * FROM courier WHERE userId = ?;
+
+couriers:
+SELECT * FROM courier;
+
+courierInsert:
+INSERT INTO courier(userId, fee, byZone, canCard, canCredit, shareLocation, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+courierUpdate:
+UPDATE courier SET fee = ?, byZone = ?, canCard = ?, canCredit = ?, shareLocation = ?, updatedAt = ? WHERE userId = ?;
+
+setWholesale:
+UPDATE delivery SET wholesale = ? WHERE id = ?;

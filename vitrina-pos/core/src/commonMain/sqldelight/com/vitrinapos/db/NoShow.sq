@@ -1,0 +1,26 @@
+-- Masajes (94): las faltas perdonadas ("Perdonar las faltas" en la ficha del cliente). Una fila por cita "No vino" que ya no
+-- cuenta para la regla de "Clientes que faltan" (Masajes → Reservas en línea). La cita no se toca: sigue diciendo "No vino".
+CREATE TABLE noShowPardon (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  appointmentId INTEGER NOT NULL,
+  userName TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+
+CREATE INDEX noShowPardon_appt ON noShowPardon(appointmentId);
+
+insert:
+INSERT INTO noShowPardon(appointmentId, userName, createdAt, updatedAt) VALUES (?, ?, ?, ?);
+
+lastId:
+SELECT last_insert_rowid();
+
+pardoned:
+SELECT count(*) FROM noShowPardon WHERE appointmentId = ?;
+
+-- Las faltas que cuentan: las citas "No vino" de [desde, hasta] que nadie perdonó.
+misses:
+SELECT * FROM appointment WHERE status = 'NO_SHOW' AND startAt >= ? AND startAt <= ? AND id NOT IN (SELECT appointmentId FROM noShowPardon)
+ORDER BY startAt;

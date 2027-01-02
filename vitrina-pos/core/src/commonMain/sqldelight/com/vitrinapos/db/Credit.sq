@@ -1,0 +1,52 @@
+-- Abonos a ventas a crédito. Un abono que cubre varias ventas deja una fila por venta con el mismo número de recibo.
+-- status: OK / ANULADO.
+CREATE TABLE creditPayment (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  number INTEGER NOT NULL,
+  clientId INTEGER,
+  saleId INTEGER NOT NULL,
+  amount INTEGER NOT NULL,
+  method TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OK',
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX creditPayment_sale ON creditPayment(saleId);
+CREATE INDEX creditPayment_client ON creditPayment(clientId);
+CREATE INDEX creditPayment_number ON creditPayment(number);
+CREATE INDEX creditPayment_created ON creditPayment(createdAt);
+
+insert:
+INSERT INTO creditPayment(number, clientId, saleId, amount, method, note, status, userName, deviceId, createdAt)
+VALUES (?, ?, ?, ?, ?, ?, 'OK', ?, ?, ?);
+
+lastId:
+SELECT last_insert_rowid();
+
+nextNumber:
+SELECT COALESCE(MAX(number), 0) + 1 FROM creditPayment;
+
+bySale:
+SELECT * FROM creditPayment WHERE saleId = ? ORDER BY createdAt, id;
+
+byNumber:
+SELECT * FROM creditPayment WHERE number = ? ORDER BY id;
+
+byClient:
+SELECT * FROM creditPayment WHERE clientId = ? ORDER BY createdAt DESC, id DESC;
+
+between:
+SELECT * FROM creditPayment WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt;
+
+recent:
+SELECT * FROM creditPayment ORDER BY createdAt DESC, id DESC LIMIT ?;
+
+setStatusByNumber:
+UPDATE creditPayment SET status = ? WHERE number = ?;
+
+setStatusBySale:
+UPDATE creditPayment SET status = ? WHERE saleId = ? AND status = 'OK';

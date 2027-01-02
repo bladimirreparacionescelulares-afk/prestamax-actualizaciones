@@ -1,0 +1,16 @@
+-- Reservas en línea separadas (lavadero y masajes): bookSpa = 1 si el servicio se reserva en la página de masajes (lo marca
+-- el negocio en la ficha del servicio o en Masajes → Reservas en línea). Los del lavadero (precios por vehículo) nunca.
+-- Para los negocios que ya tienen masajes encendido se marcan solos, una vez, los servicios que se llaman como un masaje o
+-- tratamiento (o están en una categoría así); nunca los del lavadero, los paquetes de sesiones ni las membresías.
+-- (Las palabras son las de Bookings.looksSpa; no llevan letras con tilde, así que lower() basta.)
+ALTER TABLE product ADD COLUMN bookSpa INTEGER NOT NULL DEFAULT 0;
+UPDATE product SET bookSpa = 1
+WHERE EXISTS (SELECT 1 FROM setting WHERE key = 'modSpa' AND content = 'true')
+  AND id IN (
+    SELECT p.id FROM product p LEFT JOIN category c ON c.id = p.categoryId,
+      (SELECT 'masaje' AS w UNION ALL SELECT 'facial' UNION ALL SELECT 'spa' UNION ALL SELECT 'piedras' UNION ALL SELECT 'reflexolog'
+       UNION ALL SELECT 'drenaje' UNION ALL SELECT 'terapia' UNION ALL SELECT 'exfoliaci' UNION ALL SELECT 'aromaterapia'
+       UNION ALL SELECT 'manicur' UNION ALL SELECT 'pedicur' UNION ALL SELECT 'depilaci' UNION ALL SELECT 'tratamiento') AS words
+    WHERE p.isService = 1 AND p.washPrices = '' AND p.sessions = 0 AND p.membership = 0
+      AND (' ' || replace(replace(replace(replace(lower(p.name || ' ' || coalesce(c.name, '')), '(', ' '), '/', ' '), '-', ' '), ',', ' ')) LIKE '% ' || words.w || '%'
+  );

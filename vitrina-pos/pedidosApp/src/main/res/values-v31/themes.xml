@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12 en adelante: la pantalla de entrada del sistema con el mismo fondo claro. -->
+    <style name="Tema" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">@color/verde</item>
+        <item name="android:colorPrimaryDark">@color/verde</item>
+        <item name="android:colorAccent">@color/verde</item>
+        <item name="android:statusBarColor">@color/verde</item>
+        <item name="android:windowBackground">@color/fondo</item>
+        <item name="android:navigationBarColor">@color/blanco</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowSplashScreenBackground">@color/fondo</item>
+    </style>
+</resources>

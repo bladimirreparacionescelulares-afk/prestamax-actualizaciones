@@ -1,0 +1,68 @@
+-- Deudas sin venta (69): lo que te deben sin que haya una venta a crédito. kind: ANTES (me debía de antes, del negocio),
+-- PRESTAMO (le presté dinero del negocio) o PERSONAL (de tu dinero: solo la ven los dueños y no entra en la contabilidad).
+-- Montos en centavos. principal: lo prestado o lo que debía; interest: el interés de todo el plan; total = principal + interest;
+-- balance: lo que falta. rate: el por ciento acordado; rateMode: NONE, MES (al mes), CUOTA (por cada cuota) o UNA (una sola vez).
+-- plan: CUANDO_PUEDA, CUOTAS o FECHA; freq: D, S, Q o M; cuotas: "AAAA-MM-DD:monto;…" (la fecha y el valor de cada cuota);
+-- planFrom: lo que ya se había pagado cuando empezó el plan de ahora (al reprogramar). source/accountId: de dónde salió el
+-- préstamo del negocio (CASH = la caja, BANK = una cuenta). status: ABIERTA, PAGADA, PERDONADA o BORRADA.
+-- events: el historial ("hora\ttexto" por línea): firmó, reprogramó, perdonó…
+CREATE TABLE IF NOT EXISTS debt (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  clientId INTEGER,
+  clientName TEXT NOT NULL DEFAULT '',
+  clientPhone TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  principal INTEGER NOT NULL,
+  rate REAL NOT NULL DEFAULT 0,
+  rateMode TEXT NOT NULL DEFAULT 'NONE',
+  interest INTEGER NOT NULL DEFAULT 0,
+  total INTEGER NOT NULL,
+  balance INTEGER NOT NULL,
+  plan TEXT NOT NULL DEFAULT 'CUANDO_PUEDA',
+  freq TEXT NOT NULL DEFAULT '',
+  cuotas TEXT NOT NULL DEFAULT '',
+  planFrom INTEGER NOT NULL DEFAULT 0,
+  sinceOn TEXT NOT NULL,
+  guarantee TEXT NOT NULL DEFAULT '',
+  guaranteePhoto TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT '',
+  accountId INTEGER,
+  signature TEXT NOT NULL DEFAULT '',
+  signedAt INTEGER,
+  status TEXT NOT NULL DEFAULT 'ABIERTA',
+  forgiven INTEGER NOT NULL DEFAULT 0,
+  events TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS debt_client ON debt(clientId);
+-- Cada abono: lo que es interés y lo que es capital (en los préstamos del negocio el interés cuenta como otros ingresos).
+-- personal = 1: de una deuda personal. method: Efectivo, Tarjeta o Transferencia (del negocio); MANO, CUENTA o CAJA (personal).
+-- Personal cobrado en la caja: queda apartado como dinero del dueño hasta que se saca (takenAt). status: OK / ANULADO.
+CREATE TABLE IF NOT EXISTS debtPayment (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  debtId INTEGER NOT NULL,
+  number INTEGER NOT NULL,
+  personal INTEGER NOT NULL DEFAULT 0,
+  amount INTEGER NOT NULL,
+  interest INTEGER NOT NULL DEFAULT 0,
+  capital INTEGER NOT NULL DEFAULT 0,
+  method TEXT NOT NULL,
+  accountId INTEGER,
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OK',
+  takenAt INTEGER,
+  takenBy TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS debtPayment_debt ON debtPayment(debtId);
+CREATE INDEX IF NOT EXISTS debtPayment_created ON debtPayment(createdAt);

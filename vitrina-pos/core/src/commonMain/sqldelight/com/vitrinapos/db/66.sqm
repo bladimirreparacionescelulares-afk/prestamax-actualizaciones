@@ -1,0 +1,24 @@
+-- Carnicería (66): comprar por kilo y vender por libra, recibir la carne y despiezar. Todo con valores por defecto: lo de antes se lee igual.
+-- "La compro por" (vacío = igual que "La vendo por") y si es una pieza para despiezar (cerdo entero, cuarto de res…).
+ALTER TABLE product ADD COLUMN buyUnit TEXT NOT NULL DEFAULT '';
+ALTER TABLE product ADD COLUMN carcass INTEGER NOT NULL DEFAULT 0;
+-- En cada línea de una compra: cuánto, en qué unidad y a cuánto se compró (10 kg a RD$420 el kilo). 0 = como siempre (qty y unitCost).
+ALTER TABLE purchaseItem ADD COLUMN buyQty REAL NOT NULL DEFAULT 0;
+ALTER TABLE purchaseItem ADD COLUMN buyUnit TEXT NOT NULL DEFAULT '';
+ALTER TABLE purchaseItem ADD COLUMN buyCost INTEGER NOT NULL DEFAULT 0;
+-- Cada despiece: la pieza, cuánto pesaba y costó, los cortes que salieron (JSON) y la merma (hueso y grasa).
+CREATE TABLE IF NOT EXISTS breakdown (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  pieceId INTEGER NOT NULL,
+  pieceName TEXT NOT NULL,
+  weight REAL NOT NULL,
+  unit TEXT NOT NULL,
+  cost INTEGER NOT NULL,
+  cuts TEXT NOT NULL,
+  lossQty REAL NOT NULL DEFAULT 0,
+  saleValue INTEGER NOT NULL DEFAULT 0,
+  userName TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS breakdown_piece ON breakdown(pieceId);

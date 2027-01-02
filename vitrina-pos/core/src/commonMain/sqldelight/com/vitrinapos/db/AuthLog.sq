@@ -1,0 +1,33 @@
+-- Carnet de permisos (87): cada autorización de un encargado (PIN, carnet o Mi carnet). Ver 87.sqm.
+CREATE TABLE authLog (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid TEXT NOT NULL DEFAULT '',
+  action TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  cashier TEXT NOT NULL DEFAULT '',
+  byId INTEGER,
+  byName TEXT NOT NULL DEFAULT '',
+  method TEXT NOT NULL,
+  withPin INTEGER NOT NULL DEFAULT 0,
+  cardNo INTEGER NOT NULL DEFAULT 0,
+  deviceId TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX authLog_created ON authLog(createdAt);
+CREATE INDEX authLog_by ON authLog(byId);
+
+insert:
+INSERT INTO authLog(uid, action, detail, cashier, byId, byName, method, withPin, cardNo, deviceId, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+lastId:
+SELECT last_insert_rowid();
+
+byUid:
+SELECT * FROM authLog WHERE uid = ? LIMIT 1;
+
+between:
+SELECT * FROM authLog WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt DESC, id DESC;
+
+lastCardUse:
+SELECT createdAt FROM authLog WHERE byId = ? AND method <> 'PIN' ORDER BY createdAt DESC LIMIT 1;

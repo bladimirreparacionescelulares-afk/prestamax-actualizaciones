@@ -1,0 +1,185 @@
+-- Cierre del año (68): equipos del negocio, préstamos y sus cuotas, retiros del dueño y el cierre de cada año.
+-- Equipos del negocio (activos fijos): computadoras, vitrinas, aires… con su categoría de la DGII (1, 2 o 3), la fecha
+-- de compra (AAAA-MM-DD) y lo que costaron sin ITBIS (centavos). disposedOn: cuando se vendió o se botó. deleted = 1: quitado.
+CREATE TABLE asset (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  category INTEGER NOT NULL,
+  kind TEXT NOT NULL DEFAULT '',
+  boughtOn TEXT NOT NULL,
+  cost INTEGER NOT NULL,
+  disposedOn TEXT,
+  note TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  deleted INTEGER NOT NULL DEFAULT 0,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+-- Préstamos del negocio (banco, cooperativa, prestamista): lo que se debía al empezar a anotarlo, la tasa anual (0 = no
+-- se sabe), la cuota y el día del mes en que se paga. Lo que se debe hoy = principal − el capital de los pagos.
+CREATE TABLE loan (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  lender TEXT NOT NULL,
+  principal INTEGER NOT NULL,
+  rate REAL NOT NULL DEFAULT 0,
+  installment INTEGER NOT NULL DEFAULT 0,
+  dueDay INTEGER NOT NULL DEFAULT 0,
+  startOn TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  deleted INTEGER NOT NULL DEFAULT 0,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+-- Cada cuota pagada: el interés (es gasto) y el capital (solo baja la deuda). source: CASH / BANK / OTHER.
+-- status: OK / ANULADO.
+CREATE TABLE loanPayment (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  loanId INTEGER NOT NULL,
+  paidAt INTEGER NOT NULL,
+  interest INTEGER NOT NULL DEFAULT 0,
+  capital INTEGER NOT NULL DEFAULT 0,
+  source TEXT NOT NULL,
+  accountId INTEGER,
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OK',
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX loanPayment_loan ON loanPayment(loanId);
+-- Lo que el dueño saca para él (retiros): no es gasto, baja el capital. source: CASH (de la caja, con su movimiento) o BANK.
+CREATE TABLE ownerDraw (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  drawnAt INTEGER NOT NULL,
+  amount INTEGER NOT NULL,
+  source TEXT NOT NULL,
+  accountId INTEGER,
+  cashMoveId INTEGER,
+  bankMoveId INTEGER,
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OK',
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX ownerDraw_drawn ON ownerDraw(drawnAt);
+-- El cierre de cada año: cerrado (closedAt) bloquea lo de ese año; reabierto (reopenedAt) lo vuelve a abrir.
+CREATE TABLE yearClose (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  year INTEGER NOT NULL UNIQUE,
+  closedAt INTEGER,
+  closedBy TEXT NOT NULL DEFAULT '',
+  reopenedAt INTEGER,
+  reopenedBy TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+
+-- ---------- Equipos ----------
+
+assetInsert:
+INSERT INTO asset(name, category, kind, boughtOn, cost, disposedOn, note, userName, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+assetUpdate:
+UPDATE asset SET name = ?, category = ?, kind = ?, boughtOn = ?, cost = ?, disposedOn = ?, note = ?, updatedAt = ? WHERE id = ?;
+
+assetDelete:
+UPDATE asset SET deleted = 1, updatedAt = ? WHERE id = ?;
+
+assetById:
+SELECT * FROM asset WHERE id = ?;
+
+assets:
+SELECT * FROM asset WHERE deleted = 0 ORDER BY boughtOn, id;
+
+-- ---------- Préstamos ----------
+
+loanInsert:
+INSERT INTO loan(lender, principal, rate, installment, dueDay, startOn, note, userName, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+loanUpdate:
+UPDATE loan SET lender = ?, principal = ?, rate = ?, installment = ?, dueDay = ?, startOn = ?, note = ?, updatedAt = ? WHERE id = ?;
+
+loanDelete:
+UPDATE loan SET deleted = 1, updatedAt = ? WHERE id = ?;
+
+loanById:
+SELECT * FROM loan WHERE id = ?;
+
+loans:
+SELECT * FROM loan WHERE deleted = 0 ORDER BY startOn, id;
+
+loanPayInsert:
+INSERT INTO loanPayment(loanId, paidAt, interest, capital, source, accountId, note, userName, deviceId, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+loanPayVoid:
+UPDATE loanPayment SET status = 'ANULADO', updatedAt = ? WHERE id = ?;
+
+loanPayById:
+SELECT * FROM loanPayment WHERE id = ?;
+
+loanPays:
+SELECT * FROM loanPayment WHERE loanId = ? ORDER BY paidAt DESC, id DESC;
+
+loanPaysBetween:
+SELECT * FROM loanPayment WHERE status = 'OK' AND paidAt >= ? AND paidAt < ? ORDER BY paidAt, id;
+
+loanCapitalUntil:
+SELECT loanId, CAST(coalesce(sum(capital), 0) AS INTEGER) AS capital FROM loanPayment WHERE status = 'OK' AND paidAt < ? GROUP BY loanId;
+
+-- ---------- Retiros del dueño ----------
+
+drawInsert:
+INSERT INTO ownerDraw(drawnAt, amount, source, accountId, cashMoveId, bankMoveId, note, userName, deviceId, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+drawVoid:
+UPDATE ownerDraw SET status = 'ANULADO', updatedAt = ? WHERE id = ?;
+
+drawById:
+SELECT * FROM ownerDraw WHERE id = ?;
+
+drawsBetween:
+SELECT * FROM ownerDraw WHERE status = 'OK' AND drawnAt >= ? AND drawnAt < ? ORDER BY drawnAt DESC, id DESC;
+
+-- ---------- Cierre del año ----------
+
+closeGet:
+SELECT * FROM yearClose WHERE year = ?;
+
+closes:
+SELECT * FROM yearClose ORDER BY year DESC;
+
+closeInsert:
+INSERT INTO yearClose(year, closedAt, closedBy, note, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?);
+
+closeSet:
+UPDATE yearClose SET closedAt = ?, closedBy = ?, reopenedAt = NULL, reopenedBy = '', updatedAt = ? WHERE year = ?;
+
+reopen:
+UPDATE yearClose SET reopenedAt = ?, reopenedBy = ?, updatedAt = ? WHERE year = ?;
+
+-- Los años cerrados (sin reabrir).
+closedYears:
+SELECT year FROM yearClose WHERE closedAt IS NOT NULL AND reopenedAt IS NULL;
+
+-- El saldo de cada cuenta de banco con lo que pasó antes de una fecha (sin el saldo inicial).
+bankUntil:
+SELECT accountId, CAST(coalesce(sum(amount), 0) AS INTEGER) AS amount FROM bankMove WHERE status IN ('OK', 'POR_CONFIRMAR') AND createdAt < ? GROUP BY accountId;
+
+-- Conteos físicos entre dos fechas (el del 31 de diciembre).
+countsBetween:
+SELECT * FROM stockCount WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt DESC;
+
+countValue:
+SELECT CAST(coalesce(sum(round(max(counted, 0) * cost)), 0) AS INTEGER) FROM stockCountItem WHERE countId = ?;
+
+cashMoveAt:
+SELECT createdAt FROM cashMove WHERE id = ?;

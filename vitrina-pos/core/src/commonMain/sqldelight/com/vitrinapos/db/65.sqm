@@ -1,0 +1,28 @@
+-- Servicios con precio y costo al vender y piezas del taller (65). Todo con valores por defecto: lo de antes se lee igual.
+-- "Precio y costo al vender" (1 = al venderlo se pregunta cuánto se cobra y cuánto costó) y el detalle que se pide ("Modelo / IMEI").
+ALTER TABLE product ADD COLUMN askPrice INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE product ADD COLUMN askDetail TEXT NOT NULL DEFAULT '';
+-- En cada línea vendida: el detalle que se escribió al venderla ("Samsung A15 · 356789…").
+ALTER TABLE saleItem ADD COLUMN detail TEXT NOT NULL DEFAULT '';
+-- Mano de obra de la orden puesta a mano (NULL = lo que queda del presupuesto después de las piezas y servicios).
+ALTER TABLE repairOrder ADD COLUMN labor INTEGER;
+-- Piezas y servicios de una orden del taller: las piezas salen del inventario al agregarlas.
+CREATE TABLE IF NOT EXISTS repairLine (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  repairId INTEGER NOT NULL,
+  productId INTEGER,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  code TEXT NOT NULL DEFAULT '',
+  qty REAL NOT NULL DEFAULT 1,
+  price INTEGER NOT NULL DEFAULT 0,
+  cost INTEGER NOT NULL DEFAULT 0,
+  free INTEGER NOT NULL DEFAULT 0,
+  detail TEXT NOT NULL DEFAULT '',
+  taxable INTEGER NOT NULL DEFAULT 1,
+  taxRate REAL,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  userName TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS repairLine_repair ON repairLine(repairId);

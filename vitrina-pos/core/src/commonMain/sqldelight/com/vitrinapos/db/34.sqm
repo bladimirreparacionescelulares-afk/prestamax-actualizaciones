@@ -1,0 +1,2 @@
+-- PayPal en los cobros de los negocios: lo cobrado en dólares (centavos de US$).
+ALTER TABLE payment ADD COLUMN usd INTEGER NOT NULL DEFAULT 0;

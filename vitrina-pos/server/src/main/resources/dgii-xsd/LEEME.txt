@@ -1,0 +1,3 @@
+Esquemas XSD versión 1.0 de la DGII (República Dominicana) para e-CF, RFCE, ACECF, ARECF y ANECF.
+Copia de los esquemas publicados por la DGII (Documentación sobre e-CF), tomada de
+github.com/JorgeGBeltre/EcfDgi.Client ("Documentación Técnica (XSD)"), que compilan sin errores.

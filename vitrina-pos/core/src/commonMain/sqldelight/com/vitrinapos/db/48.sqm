@@ -1,0 +1,6 @@
+-- Facturas recibidas por verificar con la DGII antes de pasar a cuentas por pagar y al 606.
+-- Las que ya estaban guardadas quedan como buenas ('').
+ALTER TABLE ecfReceived ADD COLUMN dgiiCheck TEXT NOT NULL DEFAULT '';
+ALTER TABLE ecfReceived ADD COLUMN dgiiCheckNote TEXT NOT NULL DEFAULT '';
+ALTER TABLE ecfReceived ADD COLUMN dgiiCheckAt INTEGER;
+ALTER TABLE ecfReceived ADD COLUMN dgiiCheckAttempts INTEGER NOT NULL DEFAULT 0;

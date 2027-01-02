@@ -1,0 +1,112 @@
+name: Vitrina POS · revisión de seguridad
+# Fase 3 de seguridad. No publica nada ni toca las entregas:
+#  - Claves en el código (gitleaks): en cada cambio que se sube, se revisa que no lleve una clave, un token o una
+#    contraseña. Si aparece una, la corrida sale en rojo (hay que cambiar esa clave: ya quedó en GitHub).
+#  - Revisión del código (CodeQL): con cada publicación (la llama vitrina-pos.yml) y a mano, busca fallas de seguridad en el servidor, el núcleo y
+#    la app de computadora. Los hallazgos salen en la pestaña Security → Code scanning.
+#  - Librerías con fallas conocidas: se le pasa a GitHub la lista de librerías (Gradle) para que avise en
+#    Security → Dependabot si alguna tiene una falla publicada (hay que tener encendidas las alertas de Dependabot).
+# (Lo semanal de GitHub solo corre en la rama principal, que es la de PrestaMax: por eso va con cada publicación.)
+on:
+  push:
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: seguridad-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+jobs:
+  claves:
+    name: Claves en el código (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Bajar gitleaks (versión fija, con su huella)
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/gl.tgz" https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz
+          echo "a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb  $RUNNER_TEMP/gl.tgz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/gl.tgz" -C "$RUNNER_TEMP" gitleaks
+      - name: Revisar
+        env:
+          ANTES: ${{ github.event.before }}
+        run: |
+          # En un cambio subido: solo lo nuevo. Al publicar o a mano: toda la historia.
+          OPCIONES=""
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ -n "$ANTES" ] && ! [[ "$ANTES" =~ ^0+$ ]] && git cat-file -e "$ANTES^{commit}" 2>/dev/null; then
+            OPCIONES="$ANTES..$GITHUB_SHA"
+          fi
+          "$RUNNER_TEMP/gitleaks" git . --redact --no-banner --exit-code 1 ${OPCIONES:+--log-opts="$OPCIONES"} \
+            || { echo "::error::Apareció algo que parece una clave. Cámbiala donde se usa (ya quedó en GitHub) y quítala del código."; exit 1; }
+
+  codigo:
+    name: Revisión del código (CodeQL)
+    if: ${{ github.event_name != 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      security-events: write
+    defaults:
+      run:
+        working-directory: vitrina-pos
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+      - uses: github/codeql-action/init@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
+        with:
+          languages: java-kotlin
+          build-mode: manual
+          queries: security-extended
+      - name: Compilar (lo que revisa CodeQL)
+        run: ./gradlew :server:compileKotlin :core:compileKotlinJvm :composeApp:compileKotlinDesktop --no-daemon --no-build-cache -Pkotlin.incremental=false
+      - uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
+        with:
+          category: vitrina-pos
+
+  librerias:
+    name: Lista de librerías para las alertas
+    if: ${{ github.event_name != 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Si el "Dependency graph" no está encendido en Settings → Code security, GitHub no recibe la lista: solo avisa
+    # (se encendió el 1 de enero de 2027).
+    continue-on-error: true
+    permissions:
+      contents: write   # lo pide GitHub para recibir la lista (no cambia el código)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "17"
+      # GitHub solo da alertas de las librerías de la rama principal (main, la de PrestaMax), y Vitrina vive en otra rama:
+      # la lista de Vitrina se entrega a nombre de main (el último cambio de main). No toca el código de main; la lista va
+      # con su propio nombre (vitrina-pos), así no reemplaza la de PrestaMax.
+      - name: Último cambio de la rama principal
+        id: principal
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          SHA=$(git ls-remote "https://github.com/$REPO" refs/heads/main | cut -f1)
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::No se encontró la rama main"; exit 1; }
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+      - uses: gradle/actions/dependency-submission@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+        env:
+          GITHUB_DEPENDENCY_GRAPH_REF: refs/heads/main
+          GITHUB_DEPENDENCY_GRAPH_SHA: ${{ steps.principal.outputs.sha }}
+          GITHUB_DEPENDENCY_GRAPH_JOB_CORRELATOR: vitrina-pos-librerias
+        with:
+          build-root-directory: vitrina-pos

@@ -1,0 +1,51 @@
+-- Caja y bancos (Fase 2): pagar desde un banco, el depósito de las tarjetas, sacar efectivo a la caja y cuadrar con el estado de cuenta.
+-- Todo con valores por defecto: los equipos viejos siguen leyendo y escribiendo como antes.
+ALTER TABLE bankAccount ADD COLUMN feePct REAL NOT NULL DEFAULT 0;
+ALTER TABLE bankAccount ADD COLUMN processor TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE bankMove ADD COLUMN method TEXT NOT NULL DEFAULT '';
+ALTER TABLE bankMove ADD COLUMN link TEXT NOT NULL DEFAULT '';
+ALTER TABLE bankMove ADD COLUMN category TEXT NOT NULL DEFAULT '';
+ALTER TABLE bankMove ADD COLUMN settleId INTEGER;
+ALTER TABLE bankMove ADD COLUMN reconId INTEGER;
+
+CREATE INDEX IF NOT EXISTS bankMove_link ON bankMove(link);
+
+CREATE TABLE IF NOT EXISTS cardSettle (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  cardsId INTEGER NOT NULL,
+  bankId INTEGER NOT NULL,
+  processor TEXT NOT NULL DEFAULT '',
+  gross INTEGER NOT NULL,
+  feePct REAL NOT NULL DEFAULT 0,
+  fee INTEGER NOT NULL DEFAULT 0,
+  feeTax INTEGER NOT NULL DEFAULT 0,
+  retention INTEGER NOT NULL DEFAULT 0,
+  net INTEGER NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  fromAt INTEGER,
+  toAt INTEGER,
+  doc TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OK',
+  userName TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bankRecon (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  accountId INTEGER NOT NULL,
+  fromAt INTEGER NOT NULL,
+  toAt INTEGER NOT NULL,
+  bankBalance INTEGER NOT NULL,
+  appBalance INTEGER NOT NULL,
+  matched INTEGER NOT NULL DEFAULT 0,
+  onlyBank INTEGER NOT NULL DEFAULT 0,
+  onlyApp INTEGER NOT NULL DEFAULT 0,
+  rows TEXT NOT NULL DEFAULT '',
+  fileName TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL
+);

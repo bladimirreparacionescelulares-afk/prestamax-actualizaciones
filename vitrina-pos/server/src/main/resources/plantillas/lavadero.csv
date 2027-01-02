@@ -1,0 +1,175 @@
+﻿# Plantilla de productos: Lavadero y productos para vehículos (Vitrina POS)
+# precios de referencia, revisar
+# Columnas: nombre / categoria / unidad (und, libra, galón, pie, yarda, metro, servicio) / itbis (18, 16 o exento) /
+# precio: precio sugerido en RD$ (vacío si no se sabe); codigo: código de barras (vacío si no se sabe: nunca inventarlo).
+# marca: la marca del producto (vacío si es genérico o de varias marcas).
+# Productos para el carro (ambientadores, ceras, silicona, microfibras, aditivos y accesorios) y servicios de lavado con unidad servicio.
+# Las líneas que empiezan con # no se leen. Se puede abrir y cambiar en Excel (guardar como CSV UTF-8).
+nombre,categoria,unidad,itbis,precio,codigo,marca
+Little Trees Black Ice,Ambientadores,und,18,120,,Little Trees
+Little Trees Vainilla,Ambientadores,und,18,120,,Little Trees
+Little Trees New Car (carro nuevo),Ambientadores,und,18,120,,Little Trees
+Little Trees Pino,Ambientadores,und,18,120,,Little Trees
+Little Trees Coco,Ambientadores,und,18,120,,Little Trees
+Little Trees Fresa,Ambientadores,und,18,120,,Little Trees
+Little Trees Lavanda,Ambientadores,und,18,120,,Little Trees
+Little Trees Bayside Breeze,Ambientadores,und,18,120,,Little Trees
+Little Trees Royal Pine,Ambientadores,und,18,120,,Little Trees
+Little Trees Cherry Blast,Ambientadores,und,18,120,,Little Trees
+Ambientador en gel (lata),Ambientadores,und,18,200,,
+Ambientador para rejilla de aire,Ambientadores,und,18,250,,
+Ambientador en aerosol,Ambientadores,und,18,250,,
+Ambientador colgante de cartón (genérico),Ambientadores,und,18,60,,
+Ambientador California Scents (lata),Ambientadores,und,18,300,,California Scents
+Ambientador Glade para carro (repuesto),Ambientadores,und,18,250,,Glade
+Ambientador Febreze Car,Ambientadores,und,18,350,,Febreze
+Ambientador líquido 1 galón,Ambientadores,und,18,800,,
+Eliminador de olores para carro,Ambientadores,und,18,450,,
+Perfume para carro en botella colgante,Ambientadores,und,18,300,,
+Shampoo Meguiar's Gold Class 64 oz,Lavado,und,18,1200,,Meguiar's
+Shampoo Meguiar's Gold Class 16 oz,Lavado,und,18,550,,Meguiar's
+Shampoo con cera Turtle Wax 16 oz,Lavado,und,18,450,,Turtle Wax
+Shampoo Armor All 24 oz,Lavado,und,18,500,,Armor All
+Shampoo automotriz con cera 1 galón,Lavado,und,18,600,,
+Shampoo automotriz neutro 1 galón,Lavado,und,18,550,,
+Shampoo para espuma (foam) 1 galón,Lavado,und,18,700,,
+Shampoo automotriz 5 galones,Lavado,und,18,2500,,
+Desengrasante para motores 1 galón,Lavado,und,18,500,,
+Desengrasante multiuso 5 galones,Lavado,und,18,2200,,
+Limpiador de llantas (aros) 1 galón,Lavado,und,18,650,,
+Limpiador de aros Meguiar's,Lavado,und,18,650,,Meguiar's
+Limpiador de insectos y alquitrán,Lavado,und,18,450,,
+Esponja de lavado,Lavado,und,18,80,,
+Esponja de microfibra (chenilla),Lavado,und,18,200,,
+Guante de lavado de microfibra,Lavado,und,18,250,,
+Cepillo para gomas,Lavado,und,18,200,,
+Cepillo para aros,Lavado,und,18,250,,
+Cepillo de mango largo,Lavado,und,18,450,,
+Cubeta de lavado 5 galones,Lavado,und,18,300,,
+Rejilla separadora para cubeta,Lavado,und,18,350,,
+Bomba de espuma manual (rociador),Lavado,und,18,900,,
+Rociador con gatillo 32 oz,Lavado,und,18,80,,
+Clay bar (barra de arcilla),Lavado,und,18,650,,
+Jabón en polvo para lavadero (saco),Lavado,und,18,,,
+Cera Meguiar's Ultimate Liquid Wax,Ceras y pulimentos,und,18,1500,,Meguiar's
+Cera Meguiar's Gold Class pasta,Ceras y pulimentos,und,18,1200,,Meguiar's
+Cera Turtle Wax Super Hard Shell pasta,Ceras y pulimentos,und,18,650,,Turtle Wax
+Cera líquida Turtle Wax,Ceras y pulimentos,und,18,650,,Turtle Wax
+Cera Armor All líquida,Ceras y pulimentos,und,18,550,,Armor All
+Cera rápida en spray,Ceras y pulimentos,und,18,450,,
+Cera para carros 1 galón,Ceras y pulimentos,und,18,1200,,
+Cera líquida de salón 1 galón,Ceras y pulimentos,und,18,1500,,
+Pulimento (compound) para rayones,Ceras y pulimentos,und,18,650,,
+Pulimento Meguiar's Ultimate Compound,Ceras y pulimentos,und,18,1200,,Meguiar's
+Quita rayones Turtle Wax Scratch Repair,Ceras y pulimentos,und,18,650,,Turtle Wax
+Restaurador de faros (kit),Ceras y pulimentos,und,18,650,,
+Sellador cerámico en spray,Ceras y pulimentos,und,18,1200,,
+Recubrimiento cerámico (kit),Ceras y pulimentos,und,18,3500,,
+Cera para motos,Ceras y pulimentos,und,18,450,,
+Brillo rápido (quick detailer),Ceras y pulimentos,und,18,450,,
+Pasta para pulir metales,Ceras y pulimentos,und,18,300,,
+Armor All Protectant 16 oz,Silicona y protectores,und,18,450,,Armor All
+Armor All toallitas protectoras,Silicona y protectores,und,18,350,,Armor All
+Silicona para interiores 1 galón,Silicona y protectores,und,18,700,,
+Silicona para gomas (brillo de neumáticos) 1 galón,Silicona y protectores,und,18,650,,
+Silicona en spray,Silicona y protectores,und,18,300,,
+Brillo para gomas en gel,Silicona y protectores,und,18,450,,
+Brillo para gomas Meguiar's Endurance,Silicona y protectores,und,18,750,,Meguiar's
+Restaurador de plásticos negros,Silicona y protectores,und,18,550,,
+Protector de vinil y cuero,Silicona y protectores,und,18,450,,
+Silicona aromatizada 1 galón,Silicona y protectores,und,18,750,,
+Silicona para gomas 5 galones,Silicona y protectores,und,18,2800,,
+Aplicador de silicona para gomas (esponja),Silicona y protectores,und,18,60,,
+Limpiavidrios Windex 26 oz,Vidrios,und,18,300,,Windex
+Limpiavidrios automotriz 1 galón,Vidrios,und,18,450,,
+Rain-X repelente de lluvia,Vidrios,und,18,550,,Rain-X
+Antiempañante para vidrios,Vidrios,und,18,350,,
+Líquido limpiaparabrisas 1 galón,Vidrios,und,18,250,,
+Paño para vidrios (waffle),Vidrios,und,18,250,,
+Plumillas limpiaparabrisas (par),Vidrios,und,18,700,,
+Raspador de vidrios (squeegee),Vidrios,und,18,250,,
+Toalla de microfibra 40 x 40 cm,Microfibras y paños,und,18,80,,
+Toallas de microfibra 40 x 40 cm (paquete de 12),Microfibras y paños,und,18,800,,
+Toalla de microfibra para secado grande,Microfibras y paños,und,18,450,,
+Toalla de microfibra de felpa doble,Microfibras y paños,und,18,250,,
+Paño de gamuza sintética (chamois),Microfibras y paños,und,18,350,,
+Trapos de algodón (libra),Microfibras y paños,libra,18,60,,
+Toallas de taller (paquete),Microfibras y paños,und,18,250,,
+Aplicadores de cera (paquete de 4),Microfibras y paños,und,18,150,,
+Almohadillas de pulir (pads) 6 pulgadas,Microfibras y paños,und,18,450,,
+Paño de microfibra para interiores,Microfibras y paños,und,18,80,,
+Limpiador de tapicería en espuma,Interiores y tapicería,und,18,400,,
+Limpiador de tapicería 1 galón,Interiores y tapicería,und,18,700,,
+Limpiador de alfombras 1 galón,Interiores y tapicería,und,18,700,,
+Limpiador de cuero,Interiores y tapicería,und,18,450,,
+Acondicionador de cuero,Interiores y tapicería,und,18,450,,
+Limpiador multiuso para interiores,Interiores y tapicería,und,18,350,,
+Limpiador de tablero,Interiores y tapicería,und,18,300,,
+Quitamanchas para tapicería,Interiores y tapicería,und,18,400,,
+Cepillo para tapicería,Interiores y tapicería,und,18,200,,
+Cepillo de detallado (juego),Interiores y tapicería,und,18,450,,
+Ozono / desodorizante para interiores,Interiores y tapicería,und,18,,,
+Bolsa de basura para carro,Interiores y tapicería,und,18,150,,
+STP tratamiento de aceite,Aceites y aditivos,und,18,450,,STP
+STP limpiador de inyectores,Aceites y aditivos,und,18,350,,STP
+Lucas Oil estabilizador de aceite 1/4 galón,Aceites y aditivos,und,18,650,,Lucas Oil
+Liqui Moly limpiador de inyectores,Aceites y aditivos,und,18,650,,Liqui Moly
+Bardahl B1 aditivo para aceite,Aceites y aditivos,und,18,450,,Bardahl
+Aditivo para radiador (antifugas),Aceites y aditivos,und,18,350,,
+Refrigerante (coolant) 1 galón,Aceites y aditivos,und,18,450,,
+Líquido de frenos DOT 3 12 oz,Aceites y aditivos,und,18,200,,
+Aceite de motor 20W-50 1/4 galón,Aceites y aditivos,und,18,420,,
+Aceite de motor 5W-30 1/4 galón,Aceites y aditivos,und,18,500,,
+Aceite de motor 15W-40 1 galón,Aceites y aditivos,und,18,1600,,
+Aceite ATF 1/4 galón,Aceites y aditivos,und,18,400,,
+WD-40 11 oz,Aceites y aditivos,und,18,450,,WD-40
+Agua destilada 1 galón,Aceites y aditivos,und,18,150,,
+Alfombras de goma (juego de 4),Accesorios para el carro,und,18,1200,,
+Alfombras de alfombra (juego de 4),Accesorios para el carro,und,18,1500,,
+Forro de timón (volante),Accesorios para el carro,und,18,450,,
+Cubreasientos (juego),Accesorios para el carro,und,18,2500,,
+Cubreasiento individual,Accesorios para el carro,und,18,900,,
+Parasol para parabrisas,Accesorios para el carro,und,18,450,,
+Organizador para asiento trasero,Accesorios para el carro,und,18,650,,
+Cargador de carro USB,Accesorios para el carro,und,18,450,,
+Soporte de celular para carro,Accesorios para el carro,und,18,450,,
+Cobertor (funda) para carro,Accesorios para el carro,und,18,2500,,
+Tapa de válvula de gomas (juego),Accesorios para el carro,und,18,100,,
+Calibrador de presión de gomas,Accesorios para el carro,und,18,250,,
+Cables pasacorriente,Accesorios para el carro,und,18,900,,
+Triángulo de seguridad,Accesorios para el carro,und,18,600,,
+Extintor 1 kg,Accesorios para el carro,und,18,900,,
+Embudo,Accesorios para el carro,und,18,100,,
+Cinta de doble cara automotriz,Accesorios para el carro,und,18,150,,
+Emblemas cromados (juego),Accesorios para el carro,und,18,350,,
+Protector de puertas (tiras),Accesorios para el carro,und,18,350,,
+Hidrolavadora eléctrica 1600 PSI,Equipos de lavado,und,18,8500,,
+Hidrolavadora profesional 3000 PSI,Equipos de lavado,und,18,,,
+Aspiradora de agua y polvo 12 galones,Equipos de lavado,und,18,5500,,
+Aspiradora portátil para carro 12 V,Equipos de lavado,und,18,1500,,
+Pistola de espuma para hidrolavadora,Equipos de lavado,und,18,1500,,
+Manguera para hidrolavadora 10 m,Equipos de lavado,und,18,1500,,
+Pistola de agua para manguera,Equipos de lavado,und,18,350,,
+Manguera de jardín 50 pies,Equipos de lavado,und,18,1200,,
+Pulidora orbital,Equipos de lavado,und,18,6500,,
+Compresor de aire 12 V,Equipos de lavado,und,18,1800,,
+Secador (soplador) de aire,Equipos de lavado,und,18,4500,,
+Atomizador de presión 2 L,Equipos de lavado,und,18,650,,
+Lavado sencillo (carro),Servicios de lavado,servicio,18,300,,
+Lavado sencillo (jeepeta),Servicios de lavado,servicio,18,400,,
+Lavado completo (carro),Servicios de lavado,servicio,18,500,,
+Lavado completo (jeepeta),Servicios de lavado,servicio,18,600,,
+Lavado de camioneta,Servicios de lavado,servicio,18,500,,
+Lavado de moto,Servicios de lavado,servicio,18,150,,
+Lavado de motor,Servicios de lavado,servicio,18,500,,
+Lavado de chasis,Servicios de lavado,servicio,18,500,,
+Aspirado,Servicios de lavado,servicio,18,200,,
+Lavado de interiores (tapicería),Servicios de lavado,servicio,18,2500,,
+Lavado de alfombras,Servicios de lavado,servicio,18,500,,
+Encerado,Servicios de lavado,servicio,18,800,,
+Brillado (pulido),Servicios de lavado,servicio,18,2500,,
+Restauración de faros,Servicios de lavado,servicio,18,1000,,
+Silicona interior y gomas,Servicios de lavado,servicio,18,200,,
+Detallado completo,Servicios de lavado,servicio,18,,,
+Lavado de minibús o camión,Servicios de lavado,servicio,18,900,,
+Ozono (desinfección de interiores),Servicios de lavado,servicio,18,800,,

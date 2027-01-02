@@ -1,0 +1,5 @@
+-- La cola de lo hecho sin conexión se envía en el orden en que se guardó, no por la hora del equipo
+-- (si alguien cambia la hora, una venta podía quedar delante de la caja que se abrió antes).
+ALTER TABLE outbox ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;
+-- Lo que ya estaba en la cola conserva el orden en que entró.
+UPDATE outbox SET seq = rowid;

@@ -1,0 +1,4 @@
+-- Vender y cobrar en caja: cuándo y quién anuló el pedido. Al anular la venta de un pedido cobrado, el pedido queda
+-- "Anulado (se anuló su venta)" con la fecha y quién la anuló. Con valores por defecto: los equipos viejos siguen igual.
+ALTER TABLE saleOrder ADD COLUMN voidedAt INTEGER;
+ALTER TABLE saleOrder ADD COLUMN voidedBy TEXT NOT NULL DEFAULT '';

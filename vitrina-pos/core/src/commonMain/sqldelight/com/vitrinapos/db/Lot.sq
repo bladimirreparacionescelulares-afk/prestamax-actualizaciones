@@ -1,0 +1,59 @@
+-- Farmacia (1.73): lotes con su vencimiento (la existencia del producto es la suma de sus lotes más lo que no tiene lote).
+CREATE TABLE productLot (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  productId INTEGER NOT NULL,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  lot TEXT NOT NULL,
+  expiresAt INTEGER NOT NULL,
+  qty REAL NOT NULL,
+  supplierName TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX productLot_product ON productLot(productId, branchId);
+CREATE INDEX productLot_expires ON productLot(expiresAt);
+-- De qué lote salió cada venta (para devolverlo si se anula o se devuelve).
+CREATE TABLE saleLot (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  saleId INTEGER NOT NULL,
+  lotId INTEGER NOT NULL,
+  productId INTEGER NOT NULL,
+  qty REAL NOT NULL
+);
+CREATE INDEX saleLot_sale ON saleLot(saleId);
+
+lotsOf:
+SELECT * FROM productLot WHERE productId = ? AND branchId = ? AND qty > 0 ORDER BY expiresAt, id;
+
+lotsAll:
+SELECT * FROM productLot WHERE qty > 0 ORDER BY expiresAt, id;
+
+lotById:
+SELECT * FROM productLot WHERE id = ?;
+
+lotFind:
+SELECT * FROM productLot WHERE productId = ? AND branchId = ? AND upper(lot) = upper(?) AND expiresAt = ? LIMIT 1;
+
+insertLot:
+INSERT INTO productLot(productId, branchId, lot, expiresAt, qty, supplierName, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+setLotQty:
+UPDATE productLot SET qty = ?, updatedAt = ? WHERE id = ?;
+
+editLot:
+UPDATE productLot SET lot = ?, expiresAt = ?, qty = ?, updatedAt = ? WHERE id = ?;
+
+lastId:
+SELECT last_insert_rowid();
+
+insertSaleLot:
+INSERT INTO saleLot(saleId, lotId, productId, qty) VALUES (?, ?, ?, ?);
+
+saleLots:
+SELECT * FROM saleLot WHERE saleId = ? ORDER BY id;
+
+deleteSaleLot:
+DELETE FROM saleLot WHERE id = ?;
+
+setSaleLotQty:
+UPDATE saleLot SET qty = ? WHERE id = ?;

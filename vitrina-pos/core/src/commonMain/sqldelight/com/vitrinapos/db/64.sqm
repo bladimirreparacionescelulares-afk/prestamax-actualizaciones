@@ -1,0 +1,24 @@
+-- Ofertas y saldo a favor (64). Todo con valores por defecto: lo de antes se lee igual.
+-- Precio de oferta del producto (0 = sin oferta) y hasta qué día dura ("2026-12-31"; vacío = hasta que la quiten).
+ALTER TABLE product ADD COLUMN offerPrice INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE product ADD COLUMN offerUntil TEXT NOT NULL DEFAULT '';
+-- En cada línea vendida: el precio normal cuando se vendió en oferta (0 = sin oferta). Así el ticket reimpreso dice "Antes".
+ALTER TABLE saleItem ADD COLUMN listPrice INTEGER NOT NULL DEFAULT 0;
+-- Lo que se pagó con el saldo a favor del cliente (no entra a la caja).
+ALTER TABLE sale ADD COLUMN creditPaid INTEGER NOT NULL DEFAULT 0;
+-- Saldo a favor de los clientes: cada entrada (+) o salida (-) con lo que quedó después. El saldo nunca baja de cero.
+CREATE TABLE IF NOT EXISTS clientCredit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  clientId INTEGER NOT NULL,
+  amount INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  saleId INTEGER,
+  saleNumber INTEGER,
+  note TEXT NOT NULL DEFAULT '',
+  balance INTEGER NOT NULL DEFAULT 0,
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS clientCredit_client ON clientCredit(clientId);
+CREATE INDEX IF NOT EXISTS clientCredit_sale ON clientCredit(saleId);

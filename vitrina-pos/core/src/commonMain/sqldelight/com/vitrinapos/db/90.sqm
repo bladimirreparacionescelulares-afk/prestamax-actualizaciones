@@ -1,0 +1,31 @@
+-- Fiados de equipos, mejoras (90): el vendedor y su comisión (se calcula al saldarse), el cobrador de la ruta, los productos
+-- de más que se llevó en el mismo fiado (extras: "nombre|cantidad|monto" por línea), lo del equipo recuperado (recoverValue:
+-- a cuánto volvió al inventario; recoverCond: BUENO, REGULAR o DANADO) y, en cada cobro, el pago en línea de donde vino
+-- (paymentId) con lo que pagó de más (overpay) y cuándo y cómo se le devolvió (overpayBackAt, overpayBack).
+-- clientMsg: los mensajes que mandan los clientes por WhatsApp (los recibe el webhook de la nube, menos "BAJA").
+-- Con los valores por defecto todo queda como antes.
+ALTER TABLE fiado ADD COLUMN sellerId INTEGER;
+ALTER TABLE fiado ADD COLUMN sellerName TEXT NOT NULL DEFAULT '';
+ALTER TABLE fiado ADD COLUMN commissionPct REAL NOT NULL DEFAULT 0;
+ALTER TABLE fiado ADD COLUMN commission INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE fiado ADD COLUMN collectorId INTEGER;
+ALTER TABLE fiado ADD COLUMN collectorName TEXT NOT NULL DEFAULT '';
+ALTER TABLE fiado ADD COLUMN extras TEXT NOT NULL DEFAULT '';
+ALTER TABLE fiado ADD COLUMN recoverValue INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE fiado ADD COLUMN recoverCond TEXT NOT NULL DEFAULT '';
+ALTER TABLE fiadoPay ADD COLUMN paymentId INTEGER;
+ALTER TABLE fiadoPay ADD COLUMN overpay INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE fiadoPay ADD COLUMN overpayBackAt INTEGER;
+ALTER TABLE fiadoPay ADD COLUMN overpayBack TEXT NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS clientMsg (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  clientId INTEGER,
+  fiadoId INTEGER,
+  phone TEXT NOT NULL DEFAULT '',
+  text TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'NUEVO',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS clientMsg_client ON clientMsg(clientId);

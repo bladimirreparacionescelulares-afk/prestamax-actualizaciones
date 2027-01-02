@@ -1,0 +1,99 @@
+-- Cobros en línea con tarjeta (depósitos de reservas, renovaciones, enlaces de pago). Los datos de la tarjeta nunca pasan por aquí.
+CREATE TABLE payment (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  env TEXT NOT NULL DEFAULT '',
+  orderNumber TEXT NOT NULL,
+  bookingId INTEGER,
+  memberId INTEGER,
+  clientName TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  concept TEXT NOT NULL DEFAULT '',
+  amount INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  authCode TEXT NOT NULL DEFAULT '',
+  card TEXT NOT NULL DEFAULT '',
+  ref TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL DEFAULT '',
+  saleId INTEGER,
+  refundedAt INTEGER,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL,
+  linkId INTEGER,
+  creditNumber INTEGER,
+  usd INTEGER NOT NULL DEFAULT 0,
+  -- Membresía que se cobra sola (tabla autoPay): la renovación pagada en línea.
+  autoPayId INTEGER
+);
+CREATE INDEX payment_order ON payment(orderNumber);
+CREATE INDEX payment_booking ON payment(bookingId);
+CREATE INDEX payment_created ON payment(createdAt);
+
+insert:
+INSERT INTO payment(kind, provider, env, orderNumber, bookingId, memberId, clientName, phone, concept, amount, status, createdAt, updatedAt, linkId, usd)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?);
+
+lastId:
+SELECT last_insert_rowid();
+
+byId:
+SELECT * FROM payment WHERE id = ?;
+
+byOrder:
+SELECT * FROM payment WHERE orderNumber = ? LIMIT 1;
+
+byBooking:
+SELECT * FROM payment WHERE bookingId = ? ORDER BY id;
+
+-- Los intentos de pago de un pedido de la app con "Tarjeta ahora" (83): el último primero.
+recentShop:
+SELECT * FROM payment WHERE kind = 'SHOP' AND concept = ? ORDER BY id DESC LIMIT 10;
+
+recent:
+SELECT * FROM payment WHERE createdAt >= ? AND status != 'PENDING' ORDER BY createdAt DESC LIMIT ?;
+
+-- Depósitos aprobados que todavía no se aplicaron a una venta (para descontarlos al cobrar).
+-- La renovación de práctica de una membresía no: no se cobró nada y no va en ninguna venta.
+unapplied:
+SELECT * FROM payment WHERE status = 'APPROVED' AND saleId IS NULL AND creditNumber IS NULL AND (provider != 'PRACTICE' OR autoPayId IS NULL) ORDER BY createdAt;
+
+setResult:
+UPDATE payment SET status = ?, authCode = ?, card = ?, ref = ?, message = ?, updatedAt = ? WHERE id = ?;
+
+setStatus:
+UPDATE payment SET status = ?, message = ?, updatedAt = ? WHERE id = ?;
+
+setRefunded:
+UPDATE payment SET status = 'REFUNDED', refundedAt = ?, message = ?, updatedAt = ? WHERE id = ?;
+
+setSale:
+UPDATE payment SET saleId = ?, updatedAt = ? WHERE id = ?;
+
+-- Pagos que nunca se completaron (el cliente cerró la página del banco). Los cobros automáticos de membresías no:
+-- esos los aclara la nube preguntándole al banco (nunca se dan por vencidos sin saber).
+stale:
+SELECT * FROM payment WHERE status = 'PENDING' AND createdAt < ? AND id NOT IN (SELECT paymentId FROM autoCharge WHERE paymentId IS NOT NULL);
+
+-- Se anuló la venta: el depósito vuelve a quedar disponible.
+releaseSale:
+UPDATE payment SET saleId = NULL, updatedAt = ? WHERE saleId = ?;
+
+-- Un enlace pagado a una cuenta por cobrar: queda anotado el recibo del abono.
+setCredit:
+UPDATE payment SET creditNumber = ?, message = ?, updatedAt = ? WHERE id = ?;
+
+byLink:
+SELECT * FROM payment WHERE linkId = ? ORDER BY id;
+
+setAutoPay:
+UPDATE payment SET autoPayId = ?, updatedAt = ? WHERE id = ?;
+
+-- Renovaciones de una membresía que se cobra sola (las últimas primero).
+byAutoPay:
+SELECT * FROM payment WHERE autoPayId = ? ORDER BY id DESC LIMIT ?;
+
+-- Los cobros en línea que quedaron por devolver (Fiados 90: "Pagos de más por devolver").
+toRefund:
+SELECT * FROM payment WHERE status = 'TO_REFUND' ORDER BY createdAt;

@@ -1,0 +1,3 @@
+-- Masajes: extras dentro de la cita (95). Los extras que lleva la cita ("Piedras calientes", +RD$400, +15 min), con el precio
+-- y los minutos que tenían al agendarla (ver SpaExtra.sq). Vacío = sin extras: todo queda como antes.
+ALTER TABLE appointment ADD COLUMN extras TEXT NOT NULL DEFAULT '';

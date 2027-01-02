@@ -1,0 +1,49 @@
+-- Vitrina Pedidos (81): lo que trae el pedido que hizo el cliente por el enlace del negocio (el pedido es un pedido a
+-- domicilio más: deliveryId). code: el número y la clave del enlace de seguimiento ("58-K7Q2M9XA"). customerId: la cuenta
+-- del cliente (fase 2; null en la fase 1). phoneKey: los últimos 10 dígitos del teléfono (para los límites y el bloqueo).
+-- payMethod: EFECTIVO, TARJETA o TRANSFERENCIA (como lo eligió); payPhoto: la foto del comprobante de la transferencia.
+-- ifMissing: "Si algo no hay…" (CAMBIAR, LLAMAR o QUITAR). rnc / rncName: pidió factura con RNC (crédito fiscal; se hace
+-- en la tienda). eta: el tiempo que se le dijo ("40–60 min"). acceptedAt / acceptedBy: lo aceptó la tienda (o solo).
+-- rejectReason: por qué no se pudo tomar (lo ve el cliente). savings: lo que se ahorró con ofertas y promociones.
+CREATE TABLE IF NOT EXISTS shopOrder (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  deliveryId INTEGER NOT NULL UNIQUE,
+  code TEXT NOT NULL DEFAULT '',
+  customerId INTEGER,
+  phoneKey TEXT NOT NULL DEFAULT '',
+  payMethod TEXT NOT NULL DEFAULT '',
+  payPhoto TEXT NOT NULL DEFAULT '',
+  ifMissing TEXT NOT NULL DEFAULT '',
+  rnc TEXT NOT NULL DEFAULT '',
+  rncName TEXT NOT NULL DEFAULT '',
+  eta TEXT NOT NULL DEFAULT '',
+  acceptedAt INTEGER,
+  acceptedBy TEXT NOT NULL DEFAULT '',
+  rejectReason TEXT NOT NULL DEFAULT '',
+  savings INTEGER NOT NULL DEFAULT 0,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS shopOrder_code ON shopOrder(code);
+CREATE INDEX IF NOT EXISTS shopOrder_phone ON shopOrder(phoneKey);
+
+-- "En la app" de cada producto (id = el producto): shown = 1 sale (con "Solo los que yo marque"), 0 = no sale nunca.
+CREATE TABLE IF NOT EXISTS shopItem (
+  id INTEGER PRIMARY KEY,
+  shown INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+
+-- Los teléfonos que el negocio bloqueó ("Bloquear este cliente"): no pueden pedir por la app. active = 0: desbloqueado.
+CREATE TABLE IF NOT EXISTS shopBlock (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  phoneKey TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  userName TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS shopBlock_phone ON shopBlock(phoneKey);

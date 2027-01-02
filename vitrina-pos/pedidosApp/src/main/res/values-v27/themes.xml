@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Barra de abajo blanca con botones oscuros (antes de Android 8.1 los botones son blancos: se deja la negra). -->
+    <style name="Tema" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">@color/verde</item>
+        <item name="android:colorPrimaryDark">@color/verde</item>
+        <item name="android:colorAccent">@color/verde</item>
+        <item name="android:statusBarColor">@color/verde</item>
+        <item name="android:windowBackground">@color/fondo</item>
+        <item name="android:navigationBarColor">@color/blanco</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" id="tema" content="#26318a">
+<link rel="icon" href="data:,">
+<title>¿Cómo va tu equipo?</title>
+<style>
+@font-face{font-family:"Nunito Sans";font-style:normal;font-weight:400 900;font-display:swap;src:url(/tv-app/nunito-sans.woff2) format("woff2")}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{--c1:#3d4fc4;--c2:#26318a;--soft:#e8ebfb}
+body{margin:0;min-height:100vh;background:#f3f4f8;color:#18223a;font-family:"Nunito Sans",system-ui,"Segoe UI",Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.k-WAIT{--c1:#d9861a;--c2:#a85a0c;--soft:#fdf0dc}
+.k-READY{--c1:#1e9b5a;--c2:#0f6d3e;--soft:#dff5e8}
+.k-NOT_REPAIRED{--c1:#d0443a;--c2:#962a22;--soft:#fde5e3}
+.k-DELIVERED{--c1:#4d5a78;--c2:#2f3950;--soft:#e7eaf1}
+main{max-width:520px;margin:0 auto;padding-bottom:32px}
+/* La cabecera de color */
+.hero{background:linear-gradient(155deg,var(--c1),var(--c2));color:#fff;padding:calc(18px + env(safe-area-inset-top)) 20px 96px;position:relative;overflow:hidden;transition:background .5s}
+.hero:after{content:"";position:absolute;right:-60px;top:-60px;width:230px;height:230px;border-radius:50%;background:rgba(255,255,255,.07)}
+.hero:before{content:"";position:absolute;left:-50px;bottom:0;width:170px;height:170px;border-radius:50%;background:rgba(255,255,255,.05)}
+@media(min-width:521px){.hero{border-radius:0 0 28px 28px}}
+.neg{display:flex;align-items:center;gap:12px;position:relative;z-index:1}
+.logo{width:44px;height:44px;border-radius:13px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.25);display:grid;place-items:center;flex:none}
+.neg div{min-width:0}
+.neg b{display:block;font-size:17px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.neg small{display:block;opacity:.85;font-size:13px;font-weight:600}
+.vivo{margin-left:auto;flex:none;display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.24);color:#fff;padding:6px 11px;border-radius:999px;font:inherit;font-size:12px;font-weight:800;cursor:pointer}
+.vivo i{width:8px;height:8px;border-radius:50%;background:#5dff9d;box-shadow:0 0 0 3px rgba(93,255,157,.25);animation:latir 2s ease-in-out infinite}
+.vivo.sin i{background:#ffd0cc;box-shadow:none;animation:none}
+@keyframes latir{50%{box-shadow:0 0 0 6px rgba(93,255,157,0)}}
+.estado{position:relative;z-index:1;margin-top:26px;text-align:center}
+.ico{width:76px;height:76px;border-radius:50%;margin:0 auto 12px;background:rgba(255,255,255,.18);border:2px solid rgba(255,255,255,.35);display:grid;place-items:center}
+.estado h1{margin:0;font-size:30px;font-weight:900;letter-spacing:-.3px;line-height:1.15;overflow-wrap:anywhere}
+.estado p{margin:8px auto 0;font-size:15.5px;font-weight:600;opacity:.92;max-width:310px;line-height:1.4}
+.salta .ico,.salta h1{animation:salta .6s cubic-bezier(.3,1.6,.5,1)}
+@keyframes salta{0%{transform:scale(.6);opacity:0}100%{transform:none;opacity:1}}
+.confeti{position:absolute;inset:0;pointer-events:none;z-index:1;overflow:hidden}
+.confeti b{position:absolute;top:-16px;width:7px;height:12px;border-radius:2px;animation:cae 2.6s ease-in forwards}
+@keyframes cae{to{transform:translateY(330px) rotate(540deg);opacity:0}}
+/* La tarjeta */
+.card{margin:-72px 14px 0;background:#fff;border-radius:22px;padding:18px 18px 14px;box-shadow:0 10px 30px rgba(24,34,58,.10);position:relative;z-index:2}
+.eq{display:flex;align-items:center;gap:12px}
+.dev{width:42px;height:42px;border-radius:12px;background:var(--soft);display:grid;place-items:center;flex:none;transition:background .5s}
+.dev.foto{width:56px;height:56px;padding:0;overflow:hidden;border:0;cursor:zoom-in;background:#eef0f4}
+.dev.foto img,.logo.img img{width:100%;height:100%;display:block}
+.dev.foto img{object-fit:cover}
+.logo.img{background:#fff;border-color:rgba(255,255,255,.6);overflow:hidden;padding:3px}
+.logo.img img{object-fit:contain;border-radius:10px}
+.verfoto{position:fixed;inset:0;z-index:50;background:rgba(10,12,20,.88);display:grid;place-items:center;padding:18px;cursor:zoom-out}
+.verfoto img{max-width:100%;max-height:100%;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+.eq div{min-width:0}
+.eq b{display:block;font-size:17px;font-weight:800;overflow-wrap:anywhere}
+.eq small{color:#6b7387;font-size:13px;font-weight:600}
+.cod{margin-left:auto;flex:none;font-size:12.5px;font-weight:900;letter-spacing:.6px;background:#f1f2f7;color:#4a5268;padding:5px 9px;border-radius:8px}
+.pasos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:20px 0 2px;position:relative}
+.pasos:before,.pasos .barra{content:"";position:absolute;left:12.5%;top:15px;height:4px;border-radius:2px}
+.pasos:before{right:12.5%;background:#e6e8ef}
+.pasos .barra{background:var(--c1);width:0;transition:width .6s ease,background .5s}
+.paso{text-align:center;position:relative;z-index:1;min-width:0}
+.paso .d{width:34px;height:34px;border-radius:50%;margin:0 auto;background:#fff;border:3px solid #e6e8ef;display:grid;place-items:center;transition:all .4s}
+.paso .d:after{content:"";width:8px;height:8px;border-radius:50%;background:#d2d6e2}
+.paso.si .d{background:var(--c1);border-color:var(--c1)}
+.paso.si .d:after{width:15px;height:8px;border-radius:0;background:none;border:solid #fff;border-width:0 0 3px 3px;transform:translateY(-2px) rotate(-45deg)}
+.paso.ahora .d{box-shadow:0 0 0 6px var(--soft)}
+.paso.ahora.va .d:after{width:9px;height:9px;border-radius:50%;background:#fff;border:0;transform:none}
+.paso span{display:block;font-size:12px;font-weight:800;color:#9aa0b2;margin-top:7px;line-height:1.15;padding:0 2px;hyphens:auto;-webkit-hyphens:auto;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.paso.si span{color:#18223a}
+.paso.ahora span{color:var(--c1)}
+.cajas{margin-top:16px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cajas.una{grid-template-columns:1fr}
+.caja{background:#f6f7fb;border-radius:14px;padding:10px 12px;min-width:0}
+.caja small{display:flex;align-items:center;gap:6px;font-size:12px;color:#6b7387;font-weight:700}
+.caja b{display:block;font-size:15px;margin-top:3px;font-weight:800;overflow-wrap:anywhere}
+.pasado{margin-top:18px}
+.pasado h2{font-size:13px;margin:0 0 10px;color:#4a5268;text-transform:uppercase;letter-spacing:.7px;font-weight:800}
+.pasado ol{list-style:none;margin:0;padding:0}
+.pasado li{display:flex;gap:12px;position:relative;padding-bottom:14px}
+.pasado li:not(:last-child):after{content:"";position:absolute;left:6px;top:17px;bottom:-1px;width:2px;background:#e6e8ef}
+.pasado li i{width:14px;height:14px;border-radius:50%;background:#d2d6e2;flex:none;margin-top:3px;position:relative;z-index:1}
+.pasado li:first-child i{background:var(--c1);box-shadow:0 0 0 4px var(--soft)}
+.pasado li div{flex:1;min-width:0}
+.pasado li b{display:block;font-size:15px;font-weight:700;overflow-wrap:anywhere}
+.pasado li:first-child b{font-weight:900}
+.pasado li small{color:#6b7387;font-size:13px;font-weight:600}
+/* Las novedades del taller entre los cambios de estado: punto hueco; el estado de ahora sigue resaltado */
+.pasado li.act i{background:var(--c1);box-shadow:0 0 0 4px var(--soft)}
+.pasado li.act b{font-weight:900}
+.pasado li.nov i{background:#fff;border:3px solid var(--c1);box-shadow:none}
+.pasado li p{margin:2px 0 0;font-size:13.5px;line-height:1.4;color:#4a5268;font-weight:600;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* "Mensaje del taller": la última novedad (solo si la orden tiene) */
+.msj{margin-top:16px;background:#fff8ec;border:1px solid #f1d9a8;border-radius:16px;padding:12px 14px}
+.msj-top{display:flex;align-items:center;gap:10px}
+.msj-top div{flex:1;min-width:0}
+.msj-top b{display:block;font-size:15px;font-weight:800}
+.msj-top small{display:block;color:#8a6a2f;font-size:12.5px;font-weight:600;overflow-wrap:anywhere}
+.ava{width:36px;height:36px;border-radius:50%;background:#18223a;color:#fff;display:grid;place-items:center;font-size:13px;font-weight:900;letter-spacing:.3px;flex:none}
+.msj-nuevo{flex:none;background:var(--c1);color:#fff;font-size:11.5px;font-weight:900;padding:3px 10px;border-radius:999px}
+.msj p{margin:10px 0 0;font-size:15px;line-height:1.45;font-weight:600;color:#18223a;overflow-wrap:anywhere}
+.nuevo{animation:entra .5s ease}
+@keyframes entra{from{opacity:0;transform:translateY(-6px)}}
+.hace{font-size:12px;color:#8a90a3;text-align:center;margin-top:4px;font-weight:600}
+.btns{display:flex;gap:10px;margin:14px 14px 0}
+.btn{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;background:#fff;border-radius:14px;padding:13px 10px;font-weight:800;font-size:14.5px;color:#18223a;text-decoration:none;box-shadow:0 2px 8px rgba(24,34,58,.07)}
+.btn.wa{background:#1fa855;color:#fff}
+.priv{display:flex;gap:6px;justify-content:center;align-items:center;text-align:center;font-size:12.5px;color:#8a90a3;margin:18px 24px 0;font-weight:600}
+.priv svg{flex:none}
+/* Cargando y avisos */
+.gris{background:#eceef4;border-radius:8px;height:14px;animation:brilla 1.2s ease-in-out infinite}
+@keyframes brilla{50%{opacity:.5}}
+.aviso{text-align:center;padding:26px 18px}
+.aviso .ico2{font-size:42px}
+.aviso p{margin:10px 0 0;color:#4a5268;font-size:16px;line-height:1.45;font-weight:600}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<script src="/tv-app/orden.js" defer></script>
+</head>
+<body>
+<main id="raiz">
+  <header class="hero" id="hero">
+    <div class="confeti" id="confeti"></div>
+    <div class="neg">
+      <div class="logo" id="logo"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg></div>
+      <div><b id="negocio">Reparaciones</b><small>Estado de tu reparación</small></div>
+      <button class="vivo" id="vivo" type="button" hidden><i></i><span id="vivoTxt">En vivo</span></button>
+    </div>
+    <div class="estado" id="cabeza">
+      <div class="ico" id="ico"></div>
+      <h1 id="titulo">¿Cómo va tu equipo?</h1>
+      <p id="frase">Buscando tu orden…</p>
+    </div>
+  </header>
+
+  <section class="card" id="cargando" aria-busy="true">
+    <div class="gris" style="width:60%;height:18px"></div>
+    <div class="gris" style="width:35%;margin-top:10px"></div>
+    <div class="gris" style="width:100%;height:46px;margin-top:20px"></div>
+    <div class="gris" style="width:80%;margin-top:18px"></div>
+  </section>
+
+  <section class="card" id="estado" hidden aria-live="polite">
+    <div class="eq">
+      <div class="dev" id="dev"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--c1)" stroke-width="2" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></div>
+      <div><b id="equipo"></b><small id="tipo"></small></div>
+      <span class="cod" id="cod"></span>
+    </div>
+    <div class="msj" id="msj" hidden>
+      <div class="msj-top"><span class="ava" id="msjAva" aria-hidden="true"></span><div><b>Mensaje del taller</b><small id="msjQuien"></small></div><span class="msj-nuevo" id="msjNuevo" hidden>Nuevo</span></div>
+      <p id="msjTxt"></p>
+    </div>
+    <div class="pasos" id="pasos"><div class="barra" id="barra"></div>
+      <div class="paso" id="p0"><div class="d"></div><span>Recibido</span></div>
+      <div class="paso" id="p1"><div class="d"></div><span id="p1t">En proceso</span></div>
+      <div class="paso" id="p2"><div class="d"></div><span id="p2t">Listo</span></div>
+      <div class="paso" id="p3"><div class="d"></div><span>Entregado</span></div>
+    </div>
+    <div class="cajas" id="cajas">
+      <div class="caja" id="cajaEta"><small><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Entrega estimada</small><b id="eta"></b></div>
+      <div class="caja"><small><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="cuandoTxt">Último cambio</span></small><b id="cuando"></b></div>
+    </div>
+    <div class="pasado" id="pasado" hidden>
+      <h2>Lo que ha pasado</h2>
+      <ol id="historial"></ol>
+    </div>
+    <div class="hace" id="hace"></div>
+  </section>
+
+  <section class="card aviso" id="aviso" hidden>
+    <div class="ico2" id="avisoIco">🔗</div>
+    <p id="avisoTxt"></p>
+  </section>
+
+  <div class="btns" id="btns" hidden></div>
+  <div class="priv"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Solo se muestra el estado de tu equipo: ningún dato tuyo.</div>
+</main>
+</body>
+</html>

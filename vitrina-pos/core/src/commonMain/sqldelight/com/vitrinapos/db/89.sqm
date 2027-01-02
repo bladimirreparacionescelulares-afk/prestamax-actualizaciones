@@ -1,0 +1,5 @@
+-- WhatsApp automático (89): el permiso del cliente para recibir avisos por WhatsApp (recordatorios de cuotas, recibos y
+-- "equipo listo"). waOptIn: 1 = aceptó; 0 = no (o pidió la baja respondiendo "BAJA"). waOptAt: cuándo aceptó o se dio de baja.
+-- Con el valor por defecto nadie recibe nada solo: lo de antes queda igual.
+ALTER TABLE client ADD COLUMN waOptIn INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE client ADD COLUMN waOptAt INTEGER;

@@ -1,0 +1,13 @@
+-- Conteos de prueba (71): "Anotar conteo (sin cerrar)" guarda cuánto se contó a esa hora, lo que debía haber y quién
+-- contó; la caja sigue abierta. No es dinero que entra ni sale: no cuenta en ningún total (caja, reportes, contabilidad).
+CREATE TABLE IF NOT EXISTS cashCount (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sessionId INTEGER NOT NULL,
+  counted INTEGER NOT NULL,
+  expected INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cashCount_session ON cashCount(sessionId);

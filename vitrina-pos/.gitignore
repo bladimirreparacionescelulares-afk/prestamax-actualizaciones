@@ -1,0 +1,13 @@
+.gradle/
+build/
+*/build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+captures/
+*.keystore
+*.jks
+release/
+# La huella de la firma que escribe el flujo de GitHub al compilar el servidor (assetlinks.json de Vitrina Pedidos).
+server/src/main/resources/pedidos/

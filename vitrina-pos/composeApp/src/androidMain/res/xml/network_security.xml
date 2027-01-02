@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- La app habla con los equipos de la red del local por dirección IP (sin https), con todo cifrado por la app (AES-GCM).
+     Con la nube siempre usa https: la app se niega a usar otra dirección (CloudClient.requireSecure). Android no deja
+     permitir solo las direcciones del local, por eso esto queda abierto. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

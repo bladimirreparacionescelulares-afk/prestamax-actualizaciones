@@ -1,0 +1,84 @@
+-- Cierre del año (68): equipos del negocio, préstamos y sus cuotas, retiros del dueño y el cierre de cada año.
+-- Equipos del negocio (activos fijos): computadoras, vitrinas, aires… con su categoría de la DGII (1, 2 o 3), la fecha
+-- de compra (AAAA-MM-DD) y lo que costaron sin ITBIS (centavos). disposedOn: cuando se vendió o se botó. deleted = 1: quitado.
+CREATE TABLE IF NOT EXISTS asset (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  category INTEGER NOT NULL,
+  kind TEXT NOT NULL DEFAULT '',
+  boughtOn TEXT NOT NULL,
+  cost INTEGER NOT NULL,
+  disposedOn TEXT,
+  note TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  deleted INTEGER NOT NULL DEFAULT 0,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+-- Préstamos del negocio (banco, cooperativa, prestamista): lo que se debía al empezar a anotarlo, la tasa anual (0 = no
+-- se sabe), la cuota y el día del mes en que se paga. Lo que se debe hoy = principal − el capital de los pagos.
+CREATE TABLE IF NOT EXISTS loan (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  lender TEXT NOT NULL,
+  principal INTEGER NOT NULL,
+  rate REAL NOT NULL DEFAULT 0,
+  installment INTEGER NOT NULL DEFAULT 0,
+  dueDay INTEGER NOT NULL DEFAULT 0,
+  startOn TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  deleted INTEGER NOT NULL DEFAULT 0,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+-- Cada cuota pagada: el interés (es gasto) y el capital (solo baja la deuda). source: CASH / BANK / OTHER.
+-- status: OK / ANULADO.
+CREATE TABLE IF NOT EXISTS loanPayment (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  loanId INTEGER NOT NULL,
+  paidAt INTEGER NOT NULL,
+  interest INTEGER NOT NULL DEFAULT 0,
+  capital INTEGER NOT NULL DEFAULT 0,
+  source TEXT NOT NULL,
+  accountId INTEGER,
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OK',
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS loanPayment_loan ON loanPayment(loanId);
+-- Lo que el dueño saca para él (retiros): no es gasto, baja el capital. source: CASH (de la caja, con su movimiento) o BANK.
+CREATE TABLE IF NOT EXISTS ownerDraw (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  drawnAt INTEGER NOT NULL,
+  amount INTEGER NOT NULL,
+  source TEXT NOT NULL,
+  accountId INTEGER,
+  cashMoveId INTEGER,
+  bankMoveId INTEGER,
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OK',
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ownerDraw_drawn ON ownerDraw(drawnAt);
+-- El cierre de cada año: cerrado (closedAt) bloquea lo de ese año; reabierto (reopenedAt) lo vuelve a abrir.
+CREATE TABLE IF NOT EXISTS yearClose (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  year INTEGER NOT NULL UNIQUE,
+  closedAt INTEGER,
+  closedBy TEXT NOT NULL DEFAULT '',
+  reopenedAt INTEGER,
+  reopenedBy TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);

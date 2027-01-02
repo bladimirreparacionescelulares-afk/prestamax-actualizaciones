@@ -1,0 +1,9 @@
+-- Ambientes de la DGII separados: cada secuencia, comprobante y anulación es de su ambiente (pruebas, certificación o producción).
+-- Lo que ya estaba guardado queda como del ambiente que tenía el negocio al actualizar (o pruebas, si no tenía).
+ALTER TABLE fiscalSequence ADD COLUMN env TEXT NOT NULL DEFAULT '';
+UPDATE fiscalSequence SET env = coalesce((SELECT nullif(content, '') FROM setting WHERE key = 'fiscalEnv'), 'TEST') WHERE env = '';
+UPDATE ecfDoc SET env = coalesce((SELECT nullif(content, '') FROM setting WHERE key = 'fiscalEnv'), 'TEST') WHERE env = '';
+UPDATE ecfVoid SET env = coalesce((SELECT nullif(content, '') FROM setting WHERE key = 'fiscalEnv'), 'TEST') WHERE env = '';
+-- El mismo e-NCF puede existir una vez en cada ambiente.
+DROP INDEX IF EXISTS ecfDoc_encf;
+CREATE UNIQUE INDEX ecfDoc_encf ON ecfDoc(encf, env);

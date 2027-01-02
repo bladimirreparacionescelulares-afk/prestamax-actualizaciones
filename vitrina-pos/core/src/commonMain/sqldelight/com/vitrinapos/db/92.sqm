@@ -1,0 +1,14 @@
+-- Masajes (92): horas bloqueadas de un terapeuta en la agenda (ver SpaBlock.sq). Con la tabla vacía todo queda como antes.
+CREATE TABLE IF NOT EXISTS spaBlock (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  therapist TEXT NOT NULL,
+  startAt INTEGER NOT NULL,
+  endAt INTEGER NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  voided INTEGER NOT NULL DEFAULT 0,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS spaBlock_start ON spaBlock(startAt);

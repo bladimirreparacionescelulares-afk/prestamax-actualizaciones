@@ -1,0 +1,29 @@
+-- Farmacia (1.73): lotes con su vencimiento (la existencia del producto es la suma de sus lotes más lo que no tiene lote).
+CREATE TABLE productLot (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  productId INTEGER NOT NULL,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  lot TEXT NOT NULL,
+  expiresAt INTEGER NOT NULL,
+  qty REAL NOT NULL,
+  supplierName TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX productLot_product ON productLot(productId, branchId);
+CREATE INDEX productLot_expires ON productLot(expiresAt);
+-- De qué lote salió cada venta (para devolverlo si se anula o se devuelve).
+CREATE TABLE saleLot (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  saleId INTEGER NOT NULL,
+  lotId INTEGER NOT NULL,
+  productId INTEGER NOT NULL,
+  qty REAL NOT NULL
+);
+CREATE INDEX saleLot_sale ON saleLot(saleId);
+-- Ficha del medicamento.
+ALTER TABLE product ADD COLUMN activeIngredient TEXT NOT NULL DEFAULT '';
+ALTER TABLE product ADD COLUMN strength TEXT NOT NULL DEFAULT '';
+ALTER TABLE product ADD COLUMN dosageForm TEXT NOT NULL DEFAULT '';
+ALTER TABLE product ADD COLUMN lab TEXT NOT NULL DEFAULT '';
+ALTER TABLE product ADD COLUMN rxRequired INTEGER NOT NULL DEFAULT 0;

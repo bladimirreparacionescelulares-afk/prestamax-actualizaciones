@@ -1,0 +1,93 @@
+-- Áreas del negocio (58): un mismo negocio (una cuenta, un plan y un RNC) dividido en partes, como el colmado y la
+-- ferretería de un mismo local, cada una con sus productos, cajas, cierres, ganancias y reportes.
+CREATE TABLE area (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  color INTEGER NOT NULL DEFAULT 0,
+  icon TEXT NOT NULL DEFAULT '',
+  sort INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL DEFAULT 0
+);
+
+selectAll:
+SELECT * FROM area ORDER BY sort, id;
+
+selectById:
+SELECT * FROM area WHERE id = ?;
+
+insert:
+INSERT INTO area(name, color, icon, sort, active, createdAt) VALUES (?, ?, ?, ?, ?, ?);
+
+update:
+UPDATE area SET name = ?, color = ?, icon = ?, active = ? WHERE id = ?;
+
+setSort:
+UPDATE area SET sort = ? WHERE id = ?;
+
+lastId:
+SELECT last_insert_rowid();
+
+maxSort:
+SELECT COALESCE(MAX(sort), 0) FROM area;
+
+setProductArea:
+UPDATE product SET areaId = ?, updatedAt = ? WHERE id = ?;
+
+setCategoryArea:
+UPDATE category SET areaId = ? WHERE id = ?;
+
+setAreaOfCategoryProducts:
+UPDATE product SET areaId = ?, updatedAt = ? WHERE categoryId = ? AND active = 1;
+
+productsPerArea:
+SELECT areaId, COUNT(*) AS n FROM product WHERE active = 1 GROUP BY areaId;
+
+setUserAreas:
+UPDATE appUser SET areas = ? WHERE id = ?;
+
+setSaleArea:
+UPDATE sale SET areaId = ? WHERE id = ?;
+
+setItemArea:
+UPDATE saleItem SET areaId = ? WHERE id = ?;
+
+setCashArea:
+UPDATE cashSession SET areaId = ? WHERE id = ?;
+
+setPayableArea:
+UPDATE payable SET areaId = ? WHERE id = ?;
+
+setOrderArea:
+UPDATE saleOrder SET areaId = ? WHERE id = ?;
+
+-- Lo vendido de cada venta por área (para repartir las ventas de varias áreas): cada venta, el área de la línea y su monto.
+itemsByAreaBetween:
+SELECT saleItem.saleId, saleItem.areaId, COALESCE(SUM(saleItem.qty * saleItem.price), 0) AS gross, COALESCE(SUM(saleItem.qty * saleItem.cost), 0) AS cost
+FROM saleItem JOIN sale ON sale.id = saleItem.saleId
+WHERE sale.createdAt >= ? AND sale.createdAt < ?
+GROUP BY saleItem.saleId, saleItem.areaId;
+
+returnsByAreaBetween:
+SELECT saleReturnItem.returnId, saleItem.areaId, COALESCE(SUM(saleReturnItem.amount), 0) AS amount
+FROM saleReturnItem JOIN saleReturn ON saleReturn.id = saleReturnItem.returnId
+LEFT JOIN saleItem ON saleItem.id = saleReturnItem.saleItemId
+WHERE saleReturn.createdAt >= ? AND saleReturn.createdAt < ?
+GROUP BY saleReturnItem.returnId, saleItem.areaId;
+
+-- Los cierres de caja de todos los equipos (el reporte de cierres por área).
+recentSessions:
+SELECT * FROM cashSession ORDER BY openedAt DESC LIMIT ?;
+
+sessionAreas:
+SELECT id, areaId FROM cashSession WHERE areaId IS NOT NULL;
+
+-- Más vendidos de un área (las líneas sin área cuentan en la de "Productos sin área van a").
+topProducts:
+SELECT max(saleItem.name) AS name, CAST(sum(saleItem.qty) AS REAL) AS qty, CAST(sum(round(saleItem.qty * saleItem.price)) AS INTEGER) AS amount
+FROM saleItem JOIN sale ON sale.id = saleItem.saleId
+WHERE sale.status = 'OK' AND sale.createdAt >= :from AND sale.createdAt < :to AND (:branch IS NULL OR sale.branchId = :branch)
+AND coalesce(saleItem.areaId, :fallback) = :area
+GROUP BY coalesce(saleItem.productId, saleItem.name)
+ORDER BY amount DESC
+LIMIT :limit;

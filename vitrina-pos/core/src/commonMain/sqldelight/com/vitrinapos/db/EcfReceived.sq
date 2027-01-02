@@ -1,0 +1,96 @@
+-- Facturas electrónicas que los suplidores le envían a este negocio (las recibe la nube) y su respuesta comercial.
+CREATE TABLE ecfReceived (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  issuerRnc TEXT NOT NULL,
+  issuerName TEXT NOT NULL DEFAULT '',
+  encf TEXT NOT NULL,
+  type INTEGER NOT NULL,
+  issuedOn TEXT NOT NULL DEFAULT '',
+  subtotal INTEGER NOT NULL DEFAULT 0,
+  tax INTEGER NOT NULL DEFAULT 0,
+  total INTEGER NOT NULL,
+  xml TEXT NOT NULL,
+  receivedAt INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  reason TEXT NOT NULL DEFAULT '',
+  answeredAt INTEGER,
+  answeredBy TEXT NOT NULL DEFAULT '',
+  answerXml TEXT NOT NULL DEFAULT '',
+  answerState TEXT NOT NULL DEFAULT '',
+  answerNote TEXT NOT NULL DEFAULT '',
+  answerAttempts INTEGER NOT NULL DEFAULT 0,
+  -- Confirmación con la DGII de que la factura existe: '' (de antes, se da por buena), PENDING (por verificar),
+  -- OK (la DGII la tiene aceptada), FAILED (la DGII no la tiene o la rechazó) o MANUAL (el dueño la aceptó de todos modos).
+  -- Solo las confirmadas (o aceptadas a mano) entran a cuentas por pagar y al 606.
+  dgiiCheck TEXT NOT NULL DEFAULT '',
+  dgiiCheckNote TEXT NOT NULL DEFAULT '',
+  dgiiCheckAt INTEGER,
+  dgiiCheckAttempts INTEGER NOT NULL DEFAULT 0,
+  -- Entrar mercancía desde la factura (61): '' (sin entrar), PURCHASE (entró al inventario con la compra purchaseId)
+  -- o EXPENSE (no es mercancía: es un gasto, con su categoría). Una factura entra una sola vez.
+  purchaseId INTEGER,
+  inventory TEXT NOT NULL DEFAULT '',
+  expenseCategory TEXT NOT NULL DEFAULT '',
+  enteredAt INTEGER,
+  enteredBy TEXT NOT NULL DEFAULT ''
+);
+
+CREATE UNIQUE INDEX ecfReceived_key ON ecfReceived(issuerRnc, encf);
+
+insert:
+INSERT INTO ecfReceived(issuerRnc, issuerName, encf, type, issuedOn, subtotal, tax, total, xml, receivedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- Llegó al receptor: queda por verificar con la DGII.
+insertToVerify:
+INSERT INTO ecfReceived(issuerRnc, issuerName, encf, type, issuedOn, subtotal, tax, total, xml, receivedAt, dgiiCheck)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING');
+
+toVerify:
+SELECT * FROM ecfReceived WHERE dgiiCheck = 'PENDING' AND dgiiCheckAttempts < ? ORDER BY receivedAt;
+
+setCheck:
+UPDATE ecfReceived SET dgiiCheck = ?, dgiiCheckNote = ?, dgiiCheckAt = ?, dgiiCheckAttempts = dgiiCheckAttempts + ? WHERE id = ?;
+
+lastId:
+SELECT last_insert_rowid();
+
+byKey:
+SELECT * FROM ecfReceived WHERE issuerRnc = ? AND encf = ?;
+
+byId:
+SELECT * FROM ecfReceived WHERE id = ?;
+
+recent:
+SELECT * FROM ecfReceived ORDER BY receivedAt DESC LIMIT ?;
+
+answer:
+UPDATE ecfReceived SET status = ?, reason = ?, answeredAt = ?, answeredBy = ?, answerXml = ?, answerState = 'PENDING', answerNote = '', answerAttempts = 0
+WHERE id = ?;
+
+pendingAnswers:
+SELECT * FROM ecfReceived WHERE answerState = 'PENDING' ORDER BY answeredAt;
+
+setAnswerState:
+UPDATE ecfReceived SET answerState = ?, answerNote = ?, answerAttempts = answerAttempts + 1 WHERE id = ?;
+
+lastReceivedAt:
+SELECT max(receivedAt) AS last FROM ecfReceived;
+
+-- Reportes para la DGII: facturas recibidas desde una fecha (se filtran por su fecha de emisión).
+receivedSince:
+SELECT * FROM ecfReceived WHERE receivedAt >= ? ORDER BY receivedAt;
+
+-- Entrar mercancía desde la factura (61): la compra con la que entró, o que es un gasto (con su categoría).
+setInventory:
+UPDATE ecfReceived SET purchaseId = ?, inventory = ?, expenseCategory = ?, enteredAt = ?, enteredBy = ? WHERE id = ?;
+
+setExpenseCategory:
+UPDATE ecfReceived SET expenseCategory = ? WHERE id = ?;
+
+byPurchase:
+SELECT * FROM ecfReceived WHERE purchaseId = ?;
+
+-- Las que se marcaron como gasto (contabilidad).
+expenses:
+SELECT * FROM ecfReceived WHERE inventory = 'EXPENSE' AND receivedAt >= ? ORDER BY receivedAt;

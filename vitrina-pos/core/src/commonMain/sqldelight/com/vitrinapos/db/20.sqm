@@ -1,0 +1,51 @@
+-- Versión 20 -> 21: tarjetas de regalo en lote.
+CREATE TABLE giftBatch (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  amount INTEGER NOT NULL DEFAULT 0,
+  productId INTEGER,
+  productName TEXT NOT NULL DEFAULT '',
+  price INTEGER NOT NULL DEFAULT 0,
+  sold INTEGER NOT NULL DEFAULT 1,
+  qty INTEGER NOT NULL,
+  expiresAt INTEGER,
+  template TEXT NOT NULL DEFAULT 'zen',
+  title TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL DEFAULT '',
+  background TEXT,
+  status TEXT NOT NULL DEFAULT 'OK',
+  userName TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL
+);
+CREATE TABLE giftCard (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE,
+  batchId INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  balance INTEGER NOT NULL DEFAULT 0,
+  saleId INTEGER,
+  soldAt INTEGER,
+  clientId INTEGER,
+  packageId INTEGER,
+  toName TEXT NOT NULL DEFAULT '',
+  fromName TEXT NOT NULL DEFAULT '',
+  usedAt INTEGER,
+  updatedAt INTEGER NOT NULL,
+  createdAt INTEGER NOT NULL
+);
+CREATE INDEX giftCard_batch ON giftCard(batchId);
+CREATE INDEX giftCard_sale ON giftCard(saleId);
+CREATE TABLE giftUse (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  cardId INTEGER NOT NULL,
+  saleId INTEGER,
+  amount INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'OK',
+  userName TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL
+);
+CREATE INDEX giftUse_card ON giftUse(cardId);
+CREATE INDEX giftUse_sale ON giftUse(saleId);
+ALTER TABLE sale ADD COLUMN giftPaid INTEGER NOT NULL DEFAULT 0;

@@ -1,0 +1,5 @@
+-- Báscula conectada a la caja: venta por peso rápida. Tara del envase y peso mínimo para vender (en la unidad del
+-- producto) y si sale en la fila "Pesables" de la pantalla de vender. Con valor por defecto: los equipos viejos siguen igual.
+ALTER TABLE product ADD COLUMN weighTare REAL NOT NULL DEFAULT 0;
+ALTER TABLE product ADD COLUMN weighMin REAL NOT NULL DEFAULT 0;
+ALTER TABLE product ADD COLUMN weighQuick INTEGER NOT NULL DEFAULT 0;

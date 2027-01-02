@@ -1,0 +1,99 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mi cuenta · Vitrina POS</title><meta name="robots" content="noindex"><meta name="theme-color" content="#0d3d33">
+<link rel="icon" href="/sitio/a/logo.svg?v={{V}}" type="image/svg+xml"><link rel="stylesheet" href="/cuenta/a/cuenta.css?v={{V}}"><link rel="stylesheet" href="/sitio/a/precios.css?v={{V}}"></head>
+<body>
+<!-- Entrar: el mismo correo y contraseña de la app. -->
+<div id="entrar" class="entrar" hidden>
+ <header class="wn"><a class="wl" href="/sitio"><img src="/sitio/a/logo.svg?v={{V}}" alt="" width="30" height="30">Vitrina POS</a><a href="/sitio#planes-precios">Precios</a><span class="me">Mi cuenta</span></header>
+ <main class="ecard">
+  <form id="f-entrar" novalidate>
+   <h1>Entra a tu cuenta</h1>
+   <p class="mut">Para tu plan, tus equipos y tus pagos. Para vender, usa la app.</p>
+   <label class="fl"><span>Correo</span><input name="email" type="email" autocomplete="username" maxlength="80" required></label>
+   <label class="fl"><span>Contraseña</span><input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+   <div class="err" id="e-entrar" hidden></div>
+   <button class="bt g" type="submit">Entrar</button>
+   <button class="lk" type="button" id="a-olvide">Olvidé mi contraseña</button>
+  </form>
+  <!-- Paso 2 con la verificación en dos pasos (maquetas S3 y S8). -->
+  <form id="f-codigo" novalidate hidden>
+   <div class="ehd"><span class="elo">V</span><span><b>Mi cuenta</b><small>Vitrina POS</small></span></div>
+   <h1>Escribe el código</h1>
+   <p class="mut" id="t-codigo"></p>
+   <div class="otp" id="otp-entrar"></div>
+   <label class="fl" id="l-respaldo" hidden><span>Código de respaldo</span><input name="backup" autocomplete="off" maxlength="12" placeholder="XXXX-XXXX" spellcheck="false"></label>
+   <label class="sw mt"><input type="checkbox" name="trust" checked> <span id="t-confiar">No pedir el código en este navegador por 30 días</span></label>
+   <div class="err" id="e-codigo" hidden></div>
+   <button class="bt g" type="submit" id="b-codigo">Entrar</button>
+   <div class="lks"><button class="lk3" type="button" id="a-reenviar" hidden>Mandarlo otra vez</button><button class="lk3" type="button" id="a-respaldo">Usar un código de respaldo</button><button class="lk3" type="button" id="a-perdi">Perdí mi celular</button></div>
+   <div class="al mt" id="perdi" hidden>Usa uno de tus <b>códigos de respaldo</b> (los que guardaste al activar la verificación). Si no tienes ninguno, escríbenos por WhatsApp desde el número del negocio: te pedimos unos datos para confirmar que eres tú. Nunca te pediremos tu contraseña.</div>
+   <button class="lk" type="button" id="a-volver2">← Volver a entrar</button>
+  </form>
+  <form id="f-olvide" novalidate hidden>
+   <h1>Recuperar la contraseña</h1>
+   <p class="mut" id="t-olvide">Te enviaremos un código de 6 números al correo de tu cuenta.</p>
+   <label class="fl" id="l-correo2"><span>Correo</span><input name="email" type="email" autocomplete="username" maxlength="80"></label>
+   <div id="paso2" hidden>
+    <label class="fl"><span>Código de 6 números</span><input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
+    <label class="fl"><span>Contraseña nueva (10 o más, letras y números)</span><input name="password" type="password" autocomplete="new-password" maxlength="128"></label>
+   </div>
+   <div class="err" id="e-olvide" hidden></div>
+   <button class="bt g" type="submit" id="b-olvide">Enviar código</button>
+   <button class="lk" type="button" id="a-volver">← Volver a entrar</button>
+  </form>
+ </main>
+ <p class="pie">Mi cuenta se cierra sola después de un rato sin usarla.</p>
+</div>
+
+<!-- Mi cuenta: el menú a la izquierda (en el celular se abre con ☰). -->
+<div id="app" class="web" hidden>
+ <aside class="sb" id="sb">
+  <button class="br" id="marca" type="button"><span class="lo" id="logo"></span><span><span class="bn" id="bn"></span><span class="bs">Mi cuenta · Vitrina POS</span></span></button>
+  <nav id="menu">
+   <a class="mi" href="#resumen" data-s="resumen">🏠 Resumen</a>
+   <div class="sec">MI PLAN</div>
+   <a class="mi" href="#plan" data-s="plan">⭐ Plan y pagar</a>
+   <a class="mi" href="#cambiar" data-s="cambiar">🔁 Cambiar de plan</a>
+   <a class="mi" href="#pagos" data-s="pagos">🧾 Pagos y recibos <span class="n" id="n-pagos" hidden></span></a>
+   <div class="sec">MI NEGOCIO</div>
+   <a class="mi" href="#equipos" data-s="equipos">💻 Equipos</a>
+   <a class="mi" href="#usuarios" data-s="usuarios">👥 Usuarios y accesos</a>
+   <a class="mi" href="#negocios" data-s="negocios">🏪 Mis negocios</a>
+   <a class="mi" href="#exportar" data-s="exportar">📦 Exportar mis datos</a>
+   <a class="mi" href="#facturas" data-s="facturas">🧾 Datos para mis facturas</a>
+   <div class="sec">MÁS</div>
+   <a class="mi" href="#descargar" data-s="descargar">⬇️ Descargar la app</a>
+   <a class="mi" href="#seguridad" data-s="seguridad">🔒 Seguridad</a>
+   <a class="mi" href="#ayuda" data-s="ayuda">💬 Ayuda</a>
+  </nav>
+  <div class="ft2"><button class="mi" type="button" id="salir">Salir</button></div>
+ </aside>
+ <div class="dim" id="dim" hidden></div>
+ <main class="main">
+  <div class="top"><button class="burger" id="burger" type="button" aria-label="Menú">☰</button><h2 id="titulo">Resumen</h2><span class="u" id="correo"></span></div>
+  <div id="vista"><p class="mut">Cargando…</p></div>
+ </main>
+</div>
+
+<div class="modal" id="modal" hidden><div class="mbox"><h3 id="m-t"></h3><div id="m-x" class="mut"></div><div class="macts"><button class="ob" type="button" id="m-no">Cancelar</button><button class="bt" type="button" id="m-si">Sí</button></div></div></div>
+<!-- "Confirma que eres tú" antes de lo delicado (maqueta S4). -->
+<div class="modal" id="conf" hidden><form class="mbox" id="f-conf" novalidate>
+ <div class="ic y">🔒</div><h3 class="mt">Confirma que eres tú</h3>
+ <div class="mut" id="conf-x"></div>
+ <label class="fl"><span>Contraseña</span><input name="password" type="password" autocomplete="current-password" maxlength="128"></label>
+ <div id="conf-2p" hidden><div class="fl"><span id="conf-t">Código de tu app (porque tienes la verificación encendida)</span></div><div class="otp sm" id="otp-conf"></div>
+  <div class="lks"><button class="lk3" type="button" id="conf-reenviar" hidden>Mandarme el código</button><button class="lk3" type="button" id="conf-resp">Usar un código de respaldo</button></div>
+  <label class="fl" id="conf-l-resp" hidden><span>Código de respaldo</span><input name="backup" autocomplete="off" maxlength="12" placeholder="XXXX-XXXX" spellcheck="false"></label></div>
+ <div class="mut mt">Después no se vuelve a pedir por 10 minutos.</div>
+ <div class="err" id="e-conf" hidden></div>
+ <div class="macts"><button class="ob" type="button" id="conf-no">Cancelar</button><button class="bt g" type="submit" id="conf-si">Confirmar</button></div>
+</form></div>
+<!-- Activar la verificación en dos pasos: 3 pasos en una ventana (maqueta S2). -->
+<div class="modal" id="dp" hidden><div class="mbox wide">
+ <div class="dph"><h3 id="dp-t">Activar la verificación en dos pasos</h3><button class="x" type="button" id="dp-x" aria-label="Cerrar">✕</button></div>
+ <div class="dps" id="dp-body"></div>
+</div></div>
+<div class="toast" id="toast" hidden></div>
+<div class="printcodes" id="printcodes"></div>
+<script src="/sitio/a/precios.js?v={{V}}"></script><script src="/cuenta/a/cuenta.js?v={{V}}"></script>
+</body></html>

@@ -1,0 +1,74 @@
+-- Recursos Humanos (59): lo que pasa con cada empleado (aumentos, permisos, préstamos, cambios), sus documentos
+-- (cédula, contrato, licencias) y las horas extras anotadas a mano.
+CREATE TABLE hrEvent (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  amount INTEGER NOT NULL DEFAULT 0,
+  day TEXT NOT NULL DEFAULT '',
+  byUser TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL
+);
+
+CREATE TABLE hrDoc (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  file TEXT NOT NULL,
+  voided INTEGER NOT NULL DEFAULT 0,
+  byUser TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL
+);
+
+CREATE TABLE hrOvertime (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  minutes INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  voided INTEGER NOT NULL DEFAULT 0,
+  byUser TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL
+);
+
+eventInsert:
+INSERT INTO hrEvent(userId, kind, title, detail, amount, day, byUser, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+eventsOf:
+SELECT * FROM hrEvent WHERE userId = ? ORDER BY createdAt DESC, id DESC;
+
+eventsAll:
+SELECT * FROM hrEvent ORDER BY createdAt DESC, id DESC;
+
+docInsert:
+INSERT INTO hrDoc(userId, kind, name, file, byUser, createdAt) VALUES (?, ?, ?, ?, ?, ?);
+
+docsOf:
+SELECT * FROM hrDoc WHERE userId = ? AND voided = 0 ORDER BY createdAt DESC, id DESC;
+
+docById:
+SELECT * FROM hrDoc WHERE id = ?;
+
+docVoid:
+UPDATE hrDoc SET voided = 1 WHERE id = ?;
+
+overtimeInsert:
+INSERT INTO hrOvertime(userId, day, minutes, note, byUser, createdAt) VALUES (?, ?, ?, ?, ?, ?);
+
+overtimeBetween:
+SELECT * FROM hrOvertime WHERE voided = 0 AND day >= ? AND day <= ? ORDER BY day, id;
+
+overtimeOf:
+SELECT * FROM hrOvertime WHERE userId = ? AND voided = 0 ORDER BY day DESC, id DESC;
+
+overtimeById:
+SELECT * FROM hrOvertime WHERE id = ?;
+
+overtimeVoid:
+UPDATE hrOvertime SET voided = 1 WHERE id = ?;
+
+lastId:
+SELECT last_insert_rowid();

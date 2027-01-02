@@ -1,0 +1,2 @@
+-- Versión 24 -> 25: tarjetas de regalo con varios productos ("id:cantidad;id:cantidad"; vacío = solo productId).
+ALTER TABLE giftBatch ADD COLUMN items TEXT NOT NULL DEFAULT '';

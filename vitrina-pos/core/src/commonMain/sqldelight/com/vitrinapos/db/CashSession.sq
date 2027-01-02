@@ -1,0 +1,90 @@
+CREATE TABLE cashSession (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  openedAt INTEGER NOT NULL,
+  openingAmount INTEGER NOT NULL,
+  closedAt INTEGER,
+  expectedAmount INTEGER,
+  countedAmount INTEGER,
+  notes TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  -- Áreas del negocio (58): el área de la caja (la del equipo, si usa una sola).
+  areaId INTEGER
+);
+
+-- Entradas y salidas de efectivo de una caja (gastos, retiros, cambio, devoluciones).
+CREATE TABLE cashMove (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sessionId INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL,
+  -- Contabilidad: categoría del gasto y de dónde salió (payable:ID = pago de una cuenta por pagar)
+  category TEXT NOT NULL DEFAULT '',
+  ref TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX cashMove_session ON cashMove(sessionId);
+
+-- Conteos de prueba (71): "Anotar conteo (sin cerrar)" guarda cuánto se contó a esa hora, lo que debía haber y quién
+-- contó; la caja sigue abierta. No es dinero que entra ni sale: no cuenta en ningún total (caja, reportes, contabilidad).
+CREATE TABLE cashCount (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sessionId INTEGER NOT NULL,
+  counted INTEGER NOT NULL,
+  expected INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX cashCount_session ON cashCount(sessionId);
+
+selectOpen:
+SELECT * FROM cashSession WHERE closedAt IS NULL AND deviceId = ? ORDER BY openedAt DESC LIMIT 1;
+
+selectById:
+SELECT * FROM cashSession WHERE id = ?;
+
+selectRecent:
+SELECT * FROM cashSession WHERE deviceId = ? ORDER BY openedAt DESC LIMIT 30;
+
+open:
+INSERT INTO cashSession(openedAt, openingAmount, deviceId, userName) VALUES (?, ?, ?, ?);
+
+close:
+UPDATE cashSession SET closedAt = ?, expectedAmount = ?, countedAmount = ?, notes = ? WHERE id = ?;
+
+claimOrphans:
+UPDATE cashSession SET deviceId = ? WHERE deviceId = '';
+
+insertMove:
+INSERT INTO cashMove(sessionId, type, amount, note, userName, createdAt) VALUES (?, ?, ?, ?, ?, ?);
+
+movesBySession:
+SELECT * FROM cashMove WHERE sessionId = ? ORDER BY createdAt;
+
+setMoveCategory:
+UPDATE cashMove SET category = ? WHERE id = ?;
+
+setLastMove:
+UPDATE cashMove SET category = ?, ref = ? WHERE id = (SELECT MAX(id) FROM cashMove);
+
+movesBetween:
+SELECT * FROM cashMove WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt, id;
+
+allOpen:
+SELECT * FROM cashSession WHERE closedAt IS NULL;
+
+insertCount:
+INSERT INTO cashCount(sessionId, counted, expected, note, userName, deviceId, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+countsBySession:
+SELECT * FROM cashCount WHERE sessionId = ? ORDER BY createdAt, id;
+
+countById:
+SELECT * FROM cashCount WHERE id = ?;
