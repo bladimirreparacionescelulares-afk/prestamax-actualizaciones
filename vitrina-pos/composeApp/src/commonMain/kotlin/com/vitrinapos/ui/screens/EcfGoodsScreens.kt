@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,7 +64,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -87,7 +85,6 @@ import com.vitrinapos.db.Product
 import com.vitrinapos.fiscal.Receptor
 import com.vitrinapos.fiscal.TaxId
 import com.vitrinapos.ui.components.AppCard
-import com.vitrinapos.ui.components.DropdownField
 import com.vitrinapos.ui.components.Pill
 import com.vitrinapos.ui.components.ScreenHeader
 import com.vitrinapos.ui.components.SearchBox

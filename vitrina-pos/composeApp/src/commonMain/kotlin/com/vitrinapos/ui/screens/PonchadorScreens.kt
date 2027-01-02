@@ -32,12 +32,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
-import com.vitrinapos.Screen
 import com.vitrinapos.data.*
 import com.vitrinapos.db.AppUser
 import com.vitrinapos.db.TimeClock

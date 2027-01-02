@@ -95,7 +95,6 @@ import com.vitrinapos.data.ImportRowView
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.Permission
 import com.vitrinapos.data.SheetEdit
-import com.vitrinapos.data.fmtQty
 import androidx.compose.ui.platform.testTag
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.delay

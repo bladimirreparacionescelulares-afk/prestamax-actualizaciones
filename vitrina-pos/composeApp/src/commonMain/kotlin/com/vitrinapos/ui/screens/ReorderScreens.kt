@@ -24,7 +24,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -49,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -162,7 +161,7 @@ fun ReorderScreen() {
                 NoReorderNote { noReorderChanged++ }
                 when {
                     groups == null -> {}
-                    shown.isEmpty() -> EmptyState(Icons.Rounded.PlaylistAdd, "No hace falta pedir nada", "Con lo que se vende y lo que hay, alcanza para $days días.")
+                    shown.isEmpty() -> EmptyState(Icons.AutoMirrored.Rounded.PlaylistAdd, "No hace falta pedir nada", "Con lo que se vende y lo que hay, alcanza para $days días.")
                     else -> shown.forEach { g ->
                         val rows = rowsOf(g)
                         val gone = g.items.count { it.product.id in removed }

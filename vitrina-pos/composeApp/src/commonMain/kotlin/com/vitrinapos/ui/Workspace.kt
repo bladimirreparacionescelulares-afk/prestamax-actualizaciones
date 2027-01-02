@@ -37,10 +37,9 @@ import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Receipt
 import androidx.compose.material.icons.rounded.Badge
-import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.HealthAndSafety
-import androidx.compose.material.icons.rounded.MenuBook
-import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.MoveToInbox
 import androidx.compose.material.icons.rounded.Medication
@@ -179,8 +178,8 @@ fun moduleItems(ws: Workspace): List<ModuleItem> = when (ws) {
         ModuleItem("Medicamentos", Icons.Rounded.Medication, Screen.Catalog, section = "MEDICAMENTOS"),
         ModuleItem("Recibir mercancía", Icons.Rounded.MoveToInbox, action = { it.open(Screen.StockEntry()) }, visible = { it.allows(Screen.StockEntry()) }),
         ModuleItem("Vencimientos", Icons.Rounded.EventBusy, Screen.Expiry, count = { it.expiringLots }),
-        ModuleItem("Pedido sugerido", Icons.Rounded.PlaylistAdd, Screen.Reorder),
-        ModuleItem("Controlados", Icons.Rounded.MenuBook, Screen.ControlledBook),
+        ModuleItem("Pedido sugerido", Icons.AutoMirrored.Rounded.PlaylistAdd, Screen.Reorder),
+        ModuleItem("Controlados", Icons.AutoMirrored.Rounded.MenuBook, Screen.ControlledBook),
         ModuleItem("Seguros por cobrar", Icons.Rounded.HealthAndSafety, Screen.Insurance, section = "SEGUROS"),
         ModuleItem("Clientes", Icons.Rounded.People, Screen.Clients, section = "CLIENTES"),
         ModuleItem("Cuentas por cobrar", Icons.Rounded.AccountBalanceWallet, Screen.Receivables),

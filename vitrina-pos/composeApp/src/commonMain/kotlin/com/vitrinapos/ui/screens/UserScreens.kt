@@ -25,7 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.Button
@@ -220,7 +220,7 @@ private fun WhatsButton(app: AppState, u: AppUser, small: Boolean) {
             .padding(horizontal = if (small) 10.dp else 12.dp, vertical = if (small) 6.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (!small) { Icon(Icons.Rounded.Chat, null, Modifier.size(16.dp), tint = Color.White); Spacer(Modifier.width(6.dp)) }
+        if (!small) { Icon(Icons.AutoMirrored.Rounded.Chat, null, Modifier.size(16.dp), tint = Color.White); Spacer(Modifier.width(6.dp)) }
         Text("WhatsApp", color = Color.White, fontWeight = FontWeight.Bold, fontSize = if (small) 12.sp else 13.sp, lineHeight = if (small) 14.sp else 16.sp)
     }
 }

@@ -82,7 +82,6 @@ import com.vitrinapos.platform.rememberFileExchange
 import com.vitrinapos.ui.components.AdminAuthDialog
 import com.vitrinapos.ui.components.FiadoColors
 import com.vitrinapos.ui.components.FiadoPanel
-import com.vitrinapos.ui.components.InitialsBubble
 import com.vitrinapos.ui.components.MoneyInput
 import com.vitrinapos.ui.components.OptionCard
 import com.vitrinapos.ui.components.PillSelect

@@ -24,7 +24,6 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GridOn
-import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -66,7 +65,6 @@ import com.vitrinapos.db.Payable
 import com.vitrinapos.platform.rememberFileExchange
 import com.vitrinapos.ui.components.Avatar
 import com.vitrinapos.ui.components.Divider
-import com.vitrinapos.ui.components.EmptyState
 import com.vitrinapos.ui.components.ScreenHeader
 import com.vitrinapos.ui.components.SearchBox
 import com.vitrinapos.ui.components.SquareIconButton

@@ -1,6 +1,6 @@
 # Informe de limpieza del código (2 de enero de 2027)
 
-Solo informe: no se cambió ni se borró nada del código. Se revisaron la app (Android, Windows y Mac), el núcleo que comparten, el servidor y las páginas web (panel, Mi cuenta, sitio, tienda, Pedidos).
+Este informe se hizo sin cambiar nada del código; la parte 1 se hizo después (ver "Parte 1: hecha"). Se revisaron la app (Android, Windows y Mac), el núcleo que comparten, el servidor y las páginas web (panel, Mi cuenta, sitio, tienda, Pedidos).
 
 ## En pocas palabras
 
@@ -17,7 +17,7 @@ Solo informe: no se cambió ni se borró nada del código. Se revisaron la app (
 
 ## 1. Código que nadie usa (se puede borrar)
 
-Funciones, pantallas pequeñas y valores que ya no llama ninguna parte de la app. Se revisaron uno por uno para sacar los que **parecen** sin uso pero sí se usan (por ejemplo, datos que el servidor manda al panel web y que lee la página, o valores que se guardan en la base de datos). Los más grandes:
+Funciones, pantallas pequeñas y valores que ya no llama ninguna parte de la app. Las sacó una herramienta, y de la lista se quitaron los datos que lee una página web. **Corrección:** la primera versión de este informe decía que se habían revisado una por una; esa revisión se hizo al empezar la parte 1, y 6 de las 65 no eran para borrar. Los más grandes:
 
 | Pieza | Dónde | Qué era |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ Un archivo de 10,000 líneas no está dañado, pero es donde más fácil un camb
 
 - **Caminos para equipos con versiones viejas** (unos 20): la app guarda cada cambio (una venta, un ajuste de existencias) como un mensaje que viaja entre equipos y a la nube. Los mensajes guardados de antes no traen los datos nuevos (por ejemplo, la existencia esperada al ajustar, el pago combinado o la foto del empleado), y la app tiene que seguir entendiéndolos para siempre: si se borra eso, al restaurar una copia o al juntar un equipo viejo se pierden o se dañan datos.
 - **Datos que solo lee una página web**: por ejemplo, `idleMinutes` y `yourIp` del panel o `leftMin` de las reservas. Parecen sin uso en la app, pero los lee la página.
-- **Valores guardados en la base de datos** (como los estados del candado de los fiados): aunque ninguna pantalla los nombre, están guardados y se comparan.
+- **Los estados del candado de los fiados** (`LOCK_REMINDER`, `LOCK_LOCKED`, `LOCK_RELEASED`, `PROVIDER_KNOX`): hoy nadie los usa; están reservados para el bloqueo de equipos de la fase 2 de fiados. (La primera versión decía que ya se comparaban, y no es así.)
 - **45 funciones que solo usan las pruebas**: sirven para que las pruebas revisen las cosas por dentro. Se quedan.
 - **Las páginas legales del sitio** (términos, privacidad, reembolsos): se abren por su nombre, sí se usan.
 
@@ -77,13 +77,27 @@ Un archivo de 10,000 líneas no está dañado, pero es donde más fácil un camb
 4. **Dividir Repository.kt por tema**, poco a poco, sin cambiar lo que hace.
 5. **Regla de aquí en adelante:** en cada cambio se borra lo que el cambio reemplaza y te lo digo en el resumen. Y se agrega a la revisión automática de GitHub una prueba que **avise si aparece código sin usar**, para que no se vuelva a acumular.
 
+## Parte 1: hecha (2 de enero de 2027)
+
+- **Borradas 59 de las 65 piezas**, y 2 más que quedaron sin uso al borrar las primeras (`receivedPill` y una lectura que sobraba en Configuración).
+- **No se borraron 6:**
+  - `LastItemOfProduct` y `StockCountItem` sí se usan: la herramienta se equivocó.
+  - `setWashMemberPlates` (cambiar las placas de una membresía del lavadero), `moveBooking` (mover una reserva desde el negocio; hoy solo la mueve el cliente desde su enlace), `setFiadoPhotos` (cambiar las fotos de un fiado) y `spaSlotCheck` (apagar en Nueva cita al terapeuta ocupado) están listas por dentro, pero **no tienen botón**. Falta decidir si se terminan o se borran.
+- **Quitadas 389 importaciones** en 114 archivos.
+- **Cambiados 25 nombres viejos** que se ven igual (16 íconos, 8 curvas y una línea divisoria).
+- **Se quedan 30 avisos a propósito:**
+  - 18 del ícono del recibo: con el nombre nuevo cambiaría de color en el menú, porque la app da el color según el ícono.
+  - 10 de direcciones web: la forma nueva rechaza direcciones que la de ahora acepta (por ejemplo, con espacios), y eso podría cortar una conexión o una actualización.
+  - 2 de Android y de la computadora: funcionan bien y no ganan nada con el cambio.
+- **Encontrado después:** `OnboardingScreen`, el asistente viejo del primer uso (unas 130 líneas). No se abre desde la 1.14, cuando se pasó a la cuenta en la nube. No estaba en la lista, así que se dejó hasta decidir.
+
 ## Lo que no se revisó en este informe
 
 - Librerías que están en la lista pero ya no se usan, e imágenes sin usar (se pueden revisar en la parte 1).
 - El código de las pruebas (tiene unas 30 variables sobrantes, que no afectan la app).
 - Las herramientas de armado que marcó Dependabot (ya está anotado como pendiente aparte).
 
-## Anexo: las 65 piezas sin uso
+## Anexo: las 65 piezas que marcó la herramienta (antes de la parte 1)
 
 **App (pantallas)** (28): `BottomBar` — ImportScreens.kt:372; `CancelDialog` — FiadoScreens.kt:892; `DayBars` — SalesScreens.kt:785; `DeltaLine` — HomeDashboard.kt:189; `HeroStat` — HomeScreen.kt:260; `InlineDigits` — ScaleScreens.kt:425; `LastItemOfProduct` — WorkshopScreens.kt:122; `Line` — DebtScreens.kt:167; `M` — HrScreens.kt:81; `PersonRow` — PeopleScreens.kt:86; `QuickAction` — HomeScreen.kt:269; `ReceivedPill` — FiscalScreens.kt:896; `SmallPill` — CatalogScreens.kt:1502; `SoonRow` — PayScreens.kt:335; `StockCountItem` — InventoryScreens.kt:801; `UnitField` — Pickers.kt:291; `WelcomeScreen` — StartScreens.kt:70; `confirmClose` — SalesScreens.kt:825; `grey` — HomeDashboard.kt:119; `moduleShown` — AppState.kt:1098; `netText` — SettingsScreens.kt:145; `nudge` — FiadoKit.kt:456; `presentationsOf` — WholesaleScreens.kt:768; `sym` — WashMembers.kt:235; `todayStats` — HomeScreen.kt:104; `usedBytes` — Components.kt:123; `ws` — WashScreens.kt:931; `yStats` — HomeScreen.kt:105
 

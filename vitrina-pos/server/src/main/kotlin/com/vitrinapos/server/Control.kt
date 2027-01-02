@@ -358,7 +358,6 @@ class ControlStore(
         c.businessId, c.provider, c.sealedToken, c.brand.take(30), c.last4.take(40), c.expires.take(6), c.months, c.consentText.take(400), c.consentIp.take(60), Timestamp(c.consentAt))
     fun setCardActive(business: Long, active: Boolean, reason: String) =
         u("UPDATE tarjeta_plan SET activa = ?, motivo = ?, actualizado = now() WHERE negocio_id = ?", active, reason.take(300), business)
-    fun setCardMonths(business: Long, months: Int) = u("UPDATE tarjeta_plan SET meses = ?, actualizado = now() WHERE negocio_id = ?", months, business)
     /** Borra la tarjeta (y su clave del banco). */
     fun deleteCard(business: Long) = u("DELETE FROM tarjeta_plan WHERE negocio_id = ?", business)
 
@@ -726,14 +725,6 @@ class ControlStore(
         wanted.forEach { (slug, tipo) -> u("INSERT INTO reserva_enlace(slug, negocio_id, tipo) VALUES (?, ?, ?)", slug, businessId, tipo) }
         (old.keys + wanted.keys).forEach { cache.remove("reserva:$it") }
         return null
-    }
-
-    /** Los enlaces de reservas de un negocio. */
-    fun bookingSlugs(businessId: Long): List<String> = q("SELECT slug FROM reserva_enlace WHERE negocio_id = ?", businessId) { it.getString(1) }
-
-    fun clearBookingSlug(businessId: Long) {
-        q("SELECT slug FROM reserva_enlace WHERE negocio_id = ?", businessId) { it.getString(1) }.forEach { cache.remove("reserva:$it") }
-        u("DELETE FROM reserva_enlace WHERE negocio_id = ?", businessId)
     }
 
     fun setDeviceBranch(businessId: Long, id: String, branchId: Long) = u("UPDATE equipo SET sucursal_id = ? WHERE id = ? AND negocio_id = ?", branchId, id, businessId)

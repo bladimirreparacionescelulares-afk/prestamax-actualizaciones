@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,9 +38,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
-import com.vitrinapos.Screen
 import com.vitrinapos.data.Attendance
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.PayLine
@@ -52,7 +48,6 @@ import com.vitrinapos.data.Permission
 import com.vitrinapos.data.Sheets
 import com.vitrinapos.data.Time
 import com.vitrinapos.data.WorkSchedule
-import com.vitrinapos.platform.PdfCanvas
 import com.vitrinapos.platform.rememberFileExchange
 import com.vitrinapos.ui.components.AppCard
 import com.vitrinapos.ui.components.Divider
@@ -63,7 +58,6 @@ import com.vitrinapos.ui.components.UserAvatar
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus

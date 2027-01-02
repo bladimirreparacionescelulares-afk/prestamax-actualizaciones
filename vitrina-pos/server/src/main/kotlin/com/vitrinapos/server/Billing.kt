@@ -7,10 +7,6 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.serialization.Serializable
 import com.vitrinapos.data.Payments
 import com.vitrinapos.net.PlanPayStart
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.slf4j.LoggerFactory
 import java.io.File
 import java.time.Instant

@@ -12,10 +12,8 @@ import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -49,7 +47,6 @@ import app.cash.sqldelight.coroutines.mapToOneOrNull
 import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.Screen
-import com.vitrinapos.data.CartLine
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.OrderStation
 import com.vitrinapos.data.OrderStatus

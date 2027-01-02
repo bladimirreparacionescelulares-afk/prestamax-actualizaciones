@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -928,7 +929,6 @@ fun WashTicketDetailScreen(id: Long) {
     val (waits, _) = remember(board, now, s.washBays) { waitsOf(board, s.washBays, now) }
     val items = WashItems.parse(x.items)
     val isOpen = x.status in WashStatus.open
-    val ws = com.vitrinapos.ui.Workspace.CARWASH
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Turno ${Washes.turn(x.number)}", subtitle = WashStatus.label(x.status), onBack = { app.back() }) {
@@ -942,7 +942,7 @@ fun WashTicketDetailScreen(id: Long) {
                     if (isOpen) DropdownMenuItem(text = { Text("Editar el turno") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) },
                         onClick = { menu = false; app.open(Screen.WashTicketForm(x.id)) })
                     val prev = WashStatus.flow.getOrNull(WashStatus.flow.indexOf(x.status) - 1)
-                    if (isOpen && prev != null) DropdownMenuItem(text = { Text("Volver a “${WashStatus.label(prev)}”") }, leadingIcon = { Icon(Icons.Rounded.Undo, null) },
+                    if (isOpen && prev != null) DropdownMenuItem(text = { Text("Volver a “${WashStatus.label(prev)}”") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Undo, null) },
                         onClick = { menu = false; scope.launch { runCatching { app.repo.setWashStatus(x.id, prev) }.onFailure { app.toast(it.message ?: "No se pudo") } } })
                     if (isOpen && x.saleId == null) DropdownMenuItem(text = { Text("Cancelar el turno", color = MaterialTheme.colorScheme.error) },
                         leadingIcon = { Icon(Icons.Rounded.Close, null, tint = MaterialTheme.colorScheme.error) }, onClick = { menu = false; cancel = true })

@@ -1,12 +1,5 @@
 package com.vitrinapos.labels
 
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.common.BitMatrix
-import com.google.zxing.oned.Code128Writer
-import com.google.zxing.oned.EAN13Writer
-import com.google.zxing.qrcode.QRCodeWriter
-import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.vitrinapos.platform.PdfCanvas
 
 // ================= Modelo =================

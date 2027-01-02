@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -61,7 +60,6 @@ import com.vitrinapos.data.Delivery
 import com.vitrinapos.data.DeliveryPay
 import com.vitrinapos.data.DeliveryStatus
 import com.vitrinapos.data.Money
-import com.vitrinapos.data.PayTone
 import com.vitrinapos.data.PaymentMethods
 import com.vitrinapos.data.Time
 import com.vitrinapos.data.chargeDelivery

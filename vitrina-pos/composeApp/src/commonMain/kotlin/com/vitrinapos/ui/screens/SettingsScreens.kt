@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Storefront
@@ -29,20 +28,17 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.BakeryDining
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CardGiftcard
-import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.BeachAccess
 import androidx.compose.material.icons.rounded.CreditCard
-import androidx.compose.material.icons.rounded.CardMembership
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.LocalCarWash
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.EventBusy
-import androidx.compose.material.icons.rounded.MenuBook
-import androidx.compose.material.icons.rounded.PlaylistAdd
-import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Store
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Cloud
@@ -50,13 +46,10 @@ import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Badge
-import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Category
-import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocalShipping
@@ -64,10 +57,8 @@ import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.DeliveryDining
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LocalPharmacy
-import androidx.compose.material.icons.rounded.MoveToInbox
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PointOfSale
-import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Receipt
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -88,7 +79,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,18 +93,15 @@ import com.vitrinapos.LocalAppState
 import com.vitrinapos.offers
 import com.vitrinapos.sees
 import com.vitrinapos.Screen
-import com.vitrinapos.data.AppSettings
 import com.vitrinapos.data.QuoteStatus
 import com.vitrinapos.data.SampleData
 import com.vitrinapos.data.Time
-import com.vitrinapos.platform.PrinterDevice
 import com.vitrinapos.platform.rememberFileExchange
 import com.vitrinapos.platform.rememberImagePicker
 import com.vitrinapos.print.Ticket
 import com.vitrinapos.ui.components.AppCard
 import com.vitrinapos.ui.components.Avatar
 import com.vitrinapos.ui.components.ConfirmDialog
-import com.vitrinapos.ui.components.Divider
 import com.vitrinapos.ui.components.ImageCache
 import com.vitrinapos.ui.components.ProductImage
 import com.vitrinapos.ui.components.ScreenHeader
@@ -122,7 +109,6 @@ import com.vitrinapos.ui.components.SectionTitle
 import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.TouchLazyVerticalGrid
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -141,13 +127,6 @@ fun MoreScreen() {
     val categories by app.repo.categories.collectAsState()
     val cash by app.repo.openCash.collectAsState()
     val admin = app.can(com.vitrinapos.data.Permission.SETTINGS)
-    val role by app.repo.meta.collectAsState()
-    val netText = when (role["role"]) {
-        com.vitrinapos.data.NetRole.SERVER -> "Equipo principal"
-        com.vitrinapos.data.NetRole.CLIENT -> "Conectado"
-        com.vitrinapos.data.NetRole.CLOUD -> "En la nube"
-        else -> "Este equipo trabaja solo"
-    }
     val clients by app.repo.clients.collectAsState()
     val users by app.repo.users.collectAsState()
     val hasBatch = rememberHasBatchRecipes()
@@ -176,8 +155,8 @@ fun MoreScreen() {
         add(MoreItem(Icons.Rounded.Storefront, "Catálogo en línea", if (com.vitrinapos.data.OnlineCatalog.config(s).on) "Encendido · tu página con tus productos" else "Una página bonita con tus productos, para compartir", Screen.CatalogSettings))
         if (s.modCarwash) add(MoreItem(Icons.Rounded.LocalCarWash, "Lavadero", "Turnos, tickets, bahías y lavadores", Screen.WashHome))
         if (app.pharmaOn(s)) add(MoreItem(Icons.Rounded.EventBusy, "Vencimientos", "Lotes por vencer y vencidos", Screen.Expiry))
-        if (app.pharmaOn(s)) add(MoreItem(Icons.Rounded.MenuBook, "Libro de controlados", "Recetas de psicotrópicos y estupefacientes", Screen.ControlledBook))
-        if (app.pharmaOn(s)) add(MoreItem(Icons.Rounded.PlaylistAdd, "Pedido sugerido", "Lo que hace falta pedir al proveedor", Screen.Reorder))
+        if (app.pharmaOn(s)) add(MoreItem(Icons.AutoMirrored.Rounded.MenuBook, "Libro de controlados", "Recetas de psicotrópicos y estupefacientes", Screen.ControlledBook))
+        if (app.pharmaOn(s)) add(MoreItem(Icons.AutoMirrored.Rounded.PlaylistAdd, "Pedido sugerido", "Lo que hace falta pedir al proveedor", Screen.Reorder))
         if (app.insuranceOn(s)) add(MoreItem(Icons.Rounded.HealthAndSafety, "Seguros por cobrar", "Lo que te deben las ARS, reclamaciones y glosas", Screen.Insurance))
         if (s.modSpa) add(MoreItem(Icons.Rounded.Spa, "Masajes", "Agenda, paquetes, membresías y terapeutas", Screen.SpaHome))
         // El celular que cobra los pedidos lleva "En caja" en la barra de abajo en lugar de "Taller": el taller queda aquí. En

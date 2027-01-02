@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -451,9 +450,6 @@ fun CalendarCell(n: Int, first: Boolean) {
         Text("$n", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = if (first) Color(0xFF06281F) else Color.White)
     }
 }
-
-/** Para mover un poquito (el botón "+" del celular sobre la tarjeta). */
-fun Modifier.nudge(x: Dp = 0.dp, y: Dp = 0.dp) = this.offset(x, y)
 
 /** Un selector chiquito en forma de píldora verde ("9:00 a. m. ▾") que abre la lista de opciones. */
 @Composable

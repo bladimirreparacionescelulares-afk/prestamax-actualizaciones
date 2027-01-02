@@ -108,7 +108,6 @@ object Debts {
     /** La etiqueta de color: "Del negocio" o "Personal · solo tú". */
     fun tag(k: String) = if (k == PERSONAL) "Personal · solo tú" else "Del negocio"
     fun freqLabel(f: String) = when (f) { DAILY -> "Diarias"; WEEKLY -> "Semanales"; BIWEEKLY -> "Quincenales"; else -> "Mensuales" }
-    fun freqOne(f: String) = when (f) { DAILY -> "diaria"; WEEKLY -> "semanal"; BIWEEKLY -> "quincenal"; else -> "mensual" }
     fun freqMany(f: String) = freqLabel(f).lowercase()
     fun modeLabel(m: String) = when (m) { MONTH -> "Al mes"; PER_CUOTA -> "Por cada cuota"; ONCE -> "Una sola vez sobre el total"; else -> "Sin interés" }
     fun planLabel(p: String) = when (p) { CUOTAS -> "En cuotas"; ON_DATE -> "Todo en una fecha"; else -> "Cuando pueda" }

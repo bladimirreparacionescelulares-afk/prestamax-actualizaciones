@@ -64,7 +64,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.vitrinapos.LocalAppState
 import com.vitrinapos.data.ImportField
 import com.vitrinapos.data.ImportPrep
 import com.vitrinapos.data.NameCase

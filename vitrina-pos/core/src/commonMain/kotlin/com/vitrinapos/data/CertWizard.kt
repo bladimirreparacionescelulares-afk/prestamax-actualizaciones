@@ -38,7 +38,6 @@ object CertWizard {
         val review: Review? = null,
         val testsAccepted: Int = 0,
         val testsTotal: Int = 0,
-        val hasRanges: Boolean = false,
     )
 
     fun beforeDone(i: Input) = i.emitterOk && FiscalSteps.REQUEST_SENT in i.marked && FiscalSteps.SIGNER_ROLE in i.marked

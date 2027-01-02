@@ -215,11 +215,6 @@ suspend fun Repository.pointsOfSale(saleId: Long): Loyalty.SaleInfo? = withConte
         main.filter { it.kind == Loyalty.USED }.sumOf { it.amount }, after, Loyalty.value(c, after))
 }
 
-/** Lo pagado con puntos en las ventas de un periodo (venta → centavos). */
-suspend fun Repository.pointsPaidBetween(from: Long, to: Long): Map<Long, Long> = withContext(io) {
-    db.pointMoveQueries.paidBetween(from, to).executeAsList().mapNotNull { r -> r.saleId?.let { it to (r.paid ?: 0L) } }.toMap()
-}
-
 /** Los puntos que gana el carrito (lo que se ve abajo del total). [pointsPaid]: lo que se paga con puntos. */
 fun Repository.pointsToEarn(lines: List<CartLine>, total: Long, pointsPaid: Long = 0, at: Long = Time.now(), s: AppSettings = settings.value, wholesale: Boolean = false): Long {
     val c = Loyalty.of(s)

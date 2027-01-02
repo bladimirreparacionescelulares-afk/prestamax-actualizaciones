@@ -1,8 +1,6 @@
 package com.vitrinapos.ui.screens
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,18 +10,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,20 +42,17 @@ import com.vitrinapos.data.Time
 import com.vitrinapos.db.Payable
 import com.vitrinapos.ui.components.AppCard
 import com.vitrinapos.ui.components.Divider
-import com.vitrinapos.ui.components.EmptyState
 import com.vitrinapos.ui.components.KeyValue
 import com.vitrinapos.ui.components.MoneyInput
 import com.vitrinapos.ui.components.Pill
 import com.vitrinapos.ui.components.ScreenHeader
 import com.vitrinapos.ui.components.SectionTitle
-import com.vitrinapos.ui.components.SquareIconButton
 import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.touchHorizontalScroll
-import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Cuentas por pagar =================
 

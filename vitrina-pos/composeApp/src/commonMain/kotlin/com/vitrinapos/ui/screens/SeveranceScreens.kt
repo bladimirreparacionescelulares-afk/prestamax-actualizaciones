@@ -52,7 +52,6 @@ import com.vitrinapos.ui.components.AppCard
 import com.vitrinapos.ui.components.Divider
 import com.vitrinapos.ui.components.ScreenHeader
 import com.vitrinapos.ui.components.TextInput
-import com.vitrinapos.ui.components.UserAvatar
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch

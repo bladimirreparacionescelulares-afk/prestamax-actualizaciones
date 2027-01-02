@@ -16,23 +16,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.LocalShipping
-import androidx.compose.material.icons.rounded.MoveToInbox
-import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +39,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,13 +57,9 @@ import com.vitrinapos.data.Time
 import com.vitrinapos.db.Client
 import com.vitrinapos.db.Sale
 import com.vitrinapos.ui.components.AppCard
-import com.vitrinapos.ui.components.Avatar
 import com.vitrinapos.ui.components.ConfirmDialog
-import com.vitrinapos.ui.components.Divider
-import com.vitrinapos.ui.components.EmptyState
 import com.vitrinapos.ui.components.KeyValue
 import com.vitrinapos.ui.components.ScreenHeader
-import com.vitrinapos.ui.components.SearchBox
 import com.vitrinapos.ui.components.SectionTitle
 import com.vitrinapos.ui.components.SquareIconButton
 import com.vitrinapos.ui.components.TextInput
@@ -80,29 +67,8 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import com.vitrinapos.ui.components.TouchLazyColumn
 import com.vitrinapos.ui.components.touchVerticalScroll
-import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Clientes =================
-
-@Composable
-fun PersonRow(name: String, sub: String, trailing: String? = null, square: Boolean = false, badge: Boolean = false, onClick: () -> Unit) {
-    AppCard(onClick = onClick, padding = PaddingValues(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(name, 44.dp, square)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                // Venta al por mayor (85): el letrero "Por mayor" del cliente por mayor.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (badge) { Spacer(Modifier.width(6.dp)); WholesaleBadge() }
-                }
-                Text(sub, fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (trailing != null) Text(trailing, fontWeight = FontWeight.SemiBold, color = AppTheme.extra.muted, fontSize = 13.sp)
-            else Icon(Icons.AutoMirrored.Rounded.ArrowForwardIos, null, tint = AppTheme.extra.line, modifier = Modifier.padding(start = 6.dp).width(14.dp))
-        }
-    }
-}
 
 @Composable
 fun ClientFormScreen(id: Long?) {

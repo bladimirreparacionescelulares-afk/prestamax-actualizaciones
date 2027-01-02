@@ -2,8 +2,6 @@ package com.vitrinapos.platform
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
-import app.cash.sqldelight.db.SqlDriver
-import kotlinx.coroutines.CoroutineDispatcher
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream

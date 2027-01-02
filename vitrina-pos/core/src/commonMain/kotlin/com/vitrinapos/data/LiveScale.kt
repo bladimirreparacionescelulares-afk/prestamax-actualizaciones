@@ -75,10 +75,6 @@ object LiveScale {
     /** Bits de datos, paridad y bits de parada: 7E1 (Toledo) u 8N1 (casi todas las demás). */
     val formats = listOf("7E1", "8N1")
 
-    fun protocolName(p: String) = when (p) {
-        CAS -> "CAS ECR"; CONT -> "Envío continuo"; TORREY -> "Torrey"; DIBAL -> "Dibal"; DIGI -> "Digi"
-        METTLER -> "Mettler Toledo (MT-SICS)"; HID -> "USB directo (HID)"; else -> "Toledo / NCR 8217"
-    }
     fun shortName(p: String) = when (p) {
         CAS -> "CAS ECR"; CONT -> "Continuo"; TORREY -> "Torrey"; DIBAL -> "Dibal"; DIGI -> "Digi"; METTLER -> "Mettler"; HID -> "USB HID"
         else -> "Toledo 8217"

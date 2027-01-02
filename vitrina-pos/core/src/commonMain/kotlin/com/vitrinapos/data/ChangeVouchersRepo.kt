@@ -111,10 +111,6 @@ internal fun Repository.describeVoucherOut(op: Op.ChangeVoucherOut): Pair<String
 internal fun Repository.voucherOfReturnsSync(from: Long, to: Long): Map<Long, Long> =
     db.giftQueries.changeBatchesOfReturns(from - 60_000L, to + 60_000L).executeAsList().mapNotNull { b -> b.returnId?.let { it to b.amount } }.toMap()
 
-/** Los vales devueltos en efectivo en un periodo (salieron de la caja). */
-internal fun Repository.voucherCashOutsSync(from: Long, to: Long): List<com.vitrinapos.db.GiftUse> =
-    db.giftQueries.usesOfKindBetween(ChangeVouchers.LEFT_CASH, from, to).executeAsList()
-
 // ---------- Lo que leen y hacen las pantallas ----------
 
 /** El vale de un código, o null. */

@@ -50,7 +50,6 @@ object EcfStatus {
         SIGNED -> "Por enviar"; SENT -> "En proceso"; ACCEPTED -> "Aceptado"; CONDITIONAL -> "Aceptado condicional"
         REJECTED -> "Rechazado"; ERROR -> "Con error"; REVIEW -> "Por revisar"; else -> s
     }
-    fun isFinal(s: String) = s == ACCEPTED || s == CONDITIONAL || s == REJECTED
 }
 
 /** Es del ambiente [env] de la DGII. Lo guardado sin ambiente (equipos anteriores) cuenta como del ambiente actual. */
@@ -121,7 +120,6 @@ data class CertCopy(val deviceId: String, val name: String, val at: Long) {
 
 /** Pasos del trámite que el negocio va marcando como hechos. */
 object FiscalSteps {
-    const val CERT_BOUGHT = "cert"
     const val OFV_ACCESS = "ofv"
     const val SIGNER_ROLE = "firmante"
     const val REQUEST_SENT = "solicitud"

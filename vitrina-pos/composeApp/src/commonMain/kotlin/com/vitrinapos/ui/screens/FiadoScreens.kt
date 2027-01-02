@@ -62,7 +62,6 @@ import com.vitrinapos.data.Money
 import com.vitrinapos.data.PaymentMethods
 import com.vitrinapos.data.Permission
 import com.vitrinapos.data.Time
-import com.vitrinapos.data.cancelFiado
 import com.vitrinapos.data.collectFiado
 import com.vitrinapos.data.decideFiadoProof
 import com.vitrinapos.data.fiadoReport
@@ -87,7 +86,6 @@ import com.vitrinapos.ui.components.FiadoColors
 import com.vitrinapos.ui.components.FiadoHero
 import com.vitrinapos.ui.components.FiadoPanel
 import com.vitrinapos.ui.components.FiadoSegment
-import com.vitrinapos.ui.components.FitText
 import com.vitrinapos.ui.components.HeroStat
 import com.vitrinapos.ui.components.InitialsBubble
 import com.vitrinapos.ui.components.LockCard
@@ -886,43 +884,6 @@ private fun WaiveDialog(r: Fiados.Row, onDone: () -> Unit) {
             scope.launch { runCatching { app.repo.waiveFiadoFees(r.f.id, amount ?: 0, reason) }.onSuccess { onDone() }.onFailure { app.toast(it.message ?: "No se pudo") } }
         }) { Text("Perdonar") }
     }, dismissButton = { TextButton(onClick = onDone) { Text("Cancelar") } })
-}
-
-@Composable
-private fun CancelDialog(r: Fiados.Row, onDone: () -> Unit) {
-    val app = LocalAppState.current
-    val scope = rememberSafeScope()
-    val sym = app.settings.currencySymbol
-    val paid = r.credits.sumOf { it.amount }
-    var reason by remember { mutableStateOf("") }
-    var restock by remember { mutableStateOf(true) }
-    var refund by remember { mutableStateOf(false) }
-    var method by remember { mutableStateOf(PaymentMethods.CASH) }
-    SheetDialog(onDismiss = onDone, centerWhenWide = true, wideWidth = 520.dp, tag = "anular-fiado", footer = {
-        Button(onClick = {
-            scope.launch { runCatching { app.repo.cancelFiado(r.f.id, reason, refund, method, restock) }.onSuccess { app.toast("Fiado anulado"); onDone() }.onFailure { app.toast(it.message ?: "No se pudo") } }
-        }, enabled = reason.isNotBlank(), modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = FiadoColors.red, contentColor = Color.White)) { Text("Anular el fiado", fontWeight = FontWeight.Black) }
-    }) { _ ->
-        Text("Anular y devolver el equipo", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
-        Text("Lo que falta (${Money.whole(r.balance, sym)}) deja de deberse. Es una devolución de la venta del equipo.", fontSize = 13.sp, color = AppTheme.extra.muted)
-        Text("¿El equipo volvió?", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OptionCard("Sí", "vuelve al inventario", restock, Modifier.weight(1f)) { restock = true }
-            OptionCard("No", "dañado o perdido", !restock, Modifier.weight(1f)) { restock = false }
-        }
-        Text("Lo que ya pagó (${Money.whole(paid, sym)})", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OptionCard("Se queda", "en el negocio", !refund, Modifier.weight(1f)) { refund = false }
-            OptionCard("Se le devuelve", null, refund, Modifier.weight(1f)) { refund = true }
-        }
-        if (refund) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(PaymentMethods.CASH to "Efectivo", PaymentMethods.TRANSFER to "Transferencia", PaymentMethods.SALDO to "Saldo a favor").forEach { (m, l) ->
-                OptionCard(l, null, method == m, Modifier.weight(1f)) { method = m }
-            }
-        }
-        TextInput(reason, { reason = it }, "Motivo (queda en el historial)")
-    }
 }
 
 @Composable

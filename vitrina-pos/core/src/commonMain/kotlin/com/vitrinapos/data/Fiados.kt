@@ -447,7 +447,6 @@ object Fiados {
         else -> if (day in 1..31) "día $day" else "cada mes"
     }
 
-    fun freqName(freq: String) = when (freq) { WEEKLY -> "Semanal"; BIWEEKLY -> "Quincenal"; else -> "Mensual" }
     fun freqMany(freq: String) = when (freq) { WEEKLY -> "semanales"; BIWEEKLY -> "quincenales"; else -> "mensuales" }
 
     // ---------------- El plan: interés, cuotas y redondeo ----------------

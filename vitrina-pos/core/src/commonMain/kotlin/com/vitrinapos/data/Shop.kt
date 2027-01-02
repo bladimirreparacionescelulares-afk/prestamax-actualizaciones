@@ -118,8 +118,6 @@ data class ShopQuote(
 
 object Shop {
     const val SETTING = "shopConfig"
-    /** Por dónde llega el pedido (delivery.origin). */
-    const val ORIGIN = DeliveryOrigin.APP
     /** Quien "toma" el pedido (sale en la actividad y en el pedido). */
     const val BY = "Vitrina Pedidos"
     const val DEVICE = "vitrina-pedidos"

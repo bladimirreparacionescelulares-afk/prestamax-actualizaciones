@@ -174,7 +174,6 @@ object ProductTemplates {
     fun fileName(k: Kind) = FILE_PREFIX + k.title
     fun fileName(ks: List<Kind>) = FILE_PREFIX + ks.joinToString(JOIN) { it.title }
     fun isTemplateImport(fileName: String) = fileName.startsWith(FILE_PREFIX)
-    fun kindOfFile(fileName: String): Kind? = kindsOfFile(fileName).firstOrNull()
     /** Las listas de una importación (una o varias juntas: "Plantilla: Celulares y accesorios + Repuestos de taller"). */
     fun kindsOfFile(fileName: String): List<Kind> = if (!isTemplateImport(fileName)) emptyList()
         else fileName.removePrefix(FILE_PREFIX).split(JOIN).mapNotNull { t -> kinds.firstOrNull { it.title == t.trim() } }

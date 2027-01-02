@@ -457,13 +457,6 @@ suspend fun Repository.fiadoRows(): List<Fiados.Row> = withContext(platform.io) 
 
 suspend fun Repository.fiadoRow(id: Long): Fiados.Row? = withContext(platform.io) { db.fiadoQueries.byId(id).executeAsOneOrNull()?.let { fiadoRowSync(it) } }
 
-suspend fun Repository.fiadoBySale(saleId: Long): com.vitrinapos.db.Fiado? = withContext(platform.io) { db.fiadoQueries.bySale(saleId).executeAsList().firstOrNull() }
-
-/** Los fiados de las ventas (para Por cobrar): venta → fiado. */
-fun Repository.fiadosBySale(): Map<Long, com.vitrinapos.db.Fiado> = db.fiadoQueries.listAll().executeAsList().filter { it.saleId != null }.associateBy { it.saleId!! }
-
-suspend fun Repository.fiadoProofsPending(): List<com.vitrinapos.db.FiadoProof> = withContext(platform.io) { db.fiadoQueries.proofsPending().executeAsList() }
-
 /** El tablero: te deben, cobrado en el mes, lo que vence esta semana, los atrasados y la cartera. */
 data class FiadoSummary(
     val active: Int, val paid: Int, val owed: Long, val collectedMonth: Long,

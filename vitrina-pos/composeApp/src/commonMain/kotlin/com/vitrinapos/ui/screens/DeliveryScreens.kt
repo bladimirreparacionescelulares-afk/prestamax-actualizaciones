@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -93,7 +91,6 @@ import com.vitrinapos.ui.components.ConfirmDialog
 import com.vitrinapos.ui.components.EnterTextButton
 import com.vitrinapos.ui.components.FlatFilterChip
 import com.vitrinapos.ui.components.MoneyInput
-import com.vitrinapos.ui.components.Pill
 import com.vitrinapos.ui.components.ProductPickerDialog
 import com.vitrinapos.ui.components.ScreenHeader
 import com.vitrinapos.ui.components.TextInput

@@ -23,7 +23,6 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Lan
-import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
@@ -34,11 +33,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.ui.platform.testTag
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,7 +58,6 @@ import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.roleDescription
 import com.vitrinapos.rolesFor
-import com.vitrinapos.Screen
 import com.vitrinapos.data.NetRole
 import com.vitrinapos.data.Roles
 import com.vitrinapos.data.Time
@@ -75,7 +69,6 @@ import com.vitrinapos.net.SYNC_PORT
 import com.vitrinapos.net.SyncClient
 import com.vitrinapos.platform.rememberBarcodeScanner
 import com.vitrinapos.ui.components.AppCard
-import com.vitrinapos.ui.components.Avatar
 import com.vitrinapos.ui.components.ConfirmDialog
 import com.vitrinapos.ui.components.Divider
 import com.vitrinapos.ui.components.Pill

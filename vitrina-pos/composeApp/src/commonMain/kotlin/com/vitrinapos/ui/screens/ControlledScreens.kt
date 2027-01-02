@@ -3,7 +3,6 @@
 package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,16 +16,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MenuBook
-import androidx.compose.material.icons.rounded.PlaylistAdd
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,7 +29,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -45,7 +37,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,10 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
-import com.vitrinapos.Screen
 import com.vitrinapos.data.Controlled
 import com.vitrinapos.data.ControlledRx
-import com.vitrinapos.data.Money
 import com.vitrinapos.data.MoveType
 import com.vitrinapos.data.Repository
 import com.vitrinapos.data.Sheets
@@ -74,7 +63,6 @@ import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToLong
 import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.touchHorizontalScroll
 
@@ -210,7 +198,7 @@ fun ControlledBookScreen() {
                     }
                     TextButton(onClick = { editRegent = true }) { Text(if (s.regent.isBlank()) "＋ Regente" else "Regente: ${s.regent}", maxLines = 1) }
                 }
-                if (rows.isEmpty()) EmptyState(Icons.Rounded.MenuBook, "Sin movimientos de controlados en $title",
+                if (rows.isEmpty()) EmptyState(Icons.AutoMirrored.Rounded.MenuBook, "Sin movimientos de controlados en $title",
                     "Marca los productos como “Medicamento controlado” en su ficha; sus compras y ventas salen aquí con la receta.")
                 else if (wide) AppCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
                     val cols = listOf("Fecha" to 0.7f, "Medicamento" to 1.5f, "Movimiento" to 1.5f, "Paciente" to 1.3f, "Cédula" to 1.1f, "Médico" to 1.3f, "Exequátur" to 0.9f, "Receta" to 1f, "Entra" to 0.5f, "Sale" to 0.5f, "Saldo" to 0.6f)

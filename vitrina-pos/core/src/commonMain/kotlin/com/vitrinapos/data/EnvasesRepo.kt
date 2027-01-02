@@ -187,7 +187,6 @@ fun Repository.envaseLinks(): List<EnvaseLink> = db.envaseQueries.links().execut
 fun Repository.envaseLinksOf(productId: Long): List<EnvaseLink> = db.envaseQueries.linksOf(productId).executeAsList()
 fun Repository.envaseMovesOk(): List<EnvaseMove> = db.envaseQueries.movesOk().executeAsList()
 fun Repository.envaseMovesOfSale(saleId: Long): List<EnvaseMove> = db.envaseQueries.movesOfSale(saleId).executeAsList()
-fun Repository.envaseRecent(limit: Long = 30): List<EnvaseMove> = db.envaseQueries.recent(limit).executeAsList()
 
 /** Lo que el cliente tiene en la calle por tipo. */
 fun Repository.envasesOfClient(clientId: Long): Map<Long, Int> = Envases.clientLeft(db.envaseQueries.movesOfClient(clientId).executeAsList(), clientId)

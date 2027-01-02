@@ -13,7 +13,6 @@ import org.slf4j.LoggerFactory
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
 import java.io.File
-import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Properties
 import javax.crypto.Cipher

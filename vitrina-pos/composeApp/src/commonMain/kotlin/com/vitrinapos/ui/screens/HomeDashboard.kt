@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -89,7 +87,6 @@ import com.vitrinapos.db.CashSession
 import com.vitrinapos.db.Product
 import com.vitrinapos.db.Sale
 import com.vitrinapos.ui.components.Divider
-import com.vitrinapos.ui.components.Pill
 import com.vitrinapos.ui.components.ProductImage
 import com.vitrinapos.ui.components.StockPill
 import com.vitrinapos.ui.theme.AppTheme
@@ -116,7 +113,6 @@ internal object HomeColors {
     val blue = Color(0xFF3D6FE0)
     val yellow = Color(0xFFF2B33D)
     val purple = Color(0xFF8E6BD8)
-    val grey = Color(0xFF9AA6A1)
 
     @Composable fun blueFg() = if (AppTheme.extra.isDark) Color(0xFF9DB6F5) else blue
     @Composable fun blueBg() = if (AppTheme.extra.isDark) Color(0xFF1E2A44) else Color(0xFFEAF0FD)
@@ -182,16 +178,6 @@ internal fun KpiCard(icon: ImageVector, iconBg: Color, label: String, value: Str
             Spacer(Modifier.height(2.dp))
             sub()
         }
-    }
-}
-
-/** "▲ 12 %" en verde o "▼ 5 %" en rojo, y el resto en gris. */
-@Composable
-internal fun DeltaLine(pct: Int?, rest: String, fallback: String) {
-    if (pct == null) { Text(fallback, color = AppTheme.extra.muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2); return }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("${if (pct >= 0) "▲" else "▼"} ${kotlin.math.abs(pct)} %", color = if (pct >= 0) AppTheme.extra.ok else AppTheme.extra.danger, fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp)
-        Text(" $rest", color = AppTheme.extra.muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

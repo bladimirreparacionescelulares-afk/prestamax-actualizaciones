@@ -53,7 +53,6 @@ import com.vitrinapos.data.Time
 import com.vitrinapos.db.Branch
 import com.vitrinapos.net.Device
 import com.vitrinapos.ui.components.AppCard
-import com.vitrinapos.ui.components.Avatar
 import com.vitrinapos.ui.components.Pill
 import com.vitrinapos.ui.components.ScreenHeader
 import com.vitrinapos.ui.components.SectionTitle

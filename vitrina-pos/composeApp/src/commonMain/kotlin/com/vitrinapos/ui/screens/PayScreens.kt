@@ -331,18 +331,6 @@ private fun AutoMembersRow() {
     }
 }
 
-@Composable
-private fun SoonRow(title: String, sub: String) {
-    val ex = AppTheme.extra
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold, color = ex.muted)
-            Text(sub, fontSize = 12.sp, color = ex.muted)
-        }
-        Pill("Pronto", ex.muted, ex.line)
-    }
-}
-
 /**
  * Lavadero y masajes: el depósito de cada página de reservas, con su "Cambiar" (abre [DepositRules] solo para esa página).
  * En el celular, el texto corto.

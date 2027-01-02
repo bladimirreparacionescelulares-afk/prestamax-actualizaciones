@@ -17,13 +17,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.PictureAsPdf
-import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -218,7 +218,7 @@ private fun QuoteKpis(sum: QuoteBoard.Summary, sym: String, wide: Boolean) {
             if (sum.pendingCount == 0) "nada pendiente" else "${sum.pendingCount} sin vender", m, tag = "cotizaciones-pendientes") },
         { m -> ColorKpi(Icons.Rounded.CheckCircle, if (dark) Color(0xFF1F3A32) else Color(0xFFE6F3EF), if (wide) "Vendidas este mes" else "Vendidas", sum.soldMonth.toString(), null,
             Money.whole(sum.soldMonthTotal, sym) + (sum.soldPct?.let { " · $it % de las enviadas" } ?: ""), m, subColor = if (sum.soldMonth > 0) AppTheme.extra.ok else null, tag = "cotizaciones-vendidas") },
-        { m -> ColorKpi(Icons.Rounded.Send, HomeColors.blueBg(), if (wide) "Enviadas este mes" else "Enviadas", sum.sentMonth.toString(), null, "por WhatsApp o PDF", m, tag = "cotizaciones-enviadas") },
+        { m -> ColorKpi(Icons.AutoMirrored.Rounded.Send, HomeColors.blueBg(), if (wide) "Enviadas este mes" else "Enviadas", sum.sentMonth.toString(), null, "por WhatsApp o PDF", m, tag = "cotizaciones-enviadas") },
         { m -> ColorKpi(Icons.Rounded.HourglassBottom, if (dark) Color(0xFF3A2418) else Color(0xFFFDEDE7), if (wide) "Vencen esta semana" else "Vencen pronto", sum.dueWeek.toString(),
             if (sum.dueWeek > 0) Color(0xFFE4572E) else null, if (sum.dueWeek > 0) "llámalos antes de que venzan" else "ninguna por vencer", m, tag = "cotizaciones-vencen") },
     )
@@ -245,7 +245,7 @@ private fun QuoteSidePanel(q: Quote, now: Long, sym: String, modifier: Modifier)
                 }
                 val number = client?.phone?.let { whatsappNumber(it, app.settings.whatsappCountry) }
                 val business = app.settings.businessName
-                BoardAction(Icons.Rounded.Chat, "WhatsApp", main = false, Modifier.weight(1f).testTag("cotizacion-whatsapp"), enabled = number != null) {
+                BoardAction(Icons.AutoMirrored.Rounded.Chat, "WhatsApp", main = false, Modifier.weight(1f).testTag("cotizacion-whatsapp"), enabled = number != null) {
                     if (number != null) {
                         val text = java.net.URLEncoder.encode(QuoteBoard.whatsappText(q, business, sym), "UTF-8").replace("+", "%20")
                         if (!app.platform.openUrl("https://wa.me/$number?text=$text")) app.toast("No se pudo abrir WhatsApp")

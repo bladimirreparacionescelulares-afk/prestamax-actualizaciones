@@ -34,10 +34,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.datetime.plus
 import kotlinx.datetime.minus
 import androidx.compose.foundation.shape.CircleShape
@@ -68,7 +66,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -83,7 +80,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,11 +94,9 @@ import com.vitrinapos.LocalAppState
 import com.vitrinapos.offers
 import com.vitrinapos.sees
 import com.vitrinapos.Screen
-import com.vitrinapos.data.EntryLine
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.MoveType
 import com.vitrinapos.data.ProductDraft
-import com.vitrinapos.data.Repository
 import com.vitrinapos.data.Time
 import com.vitrinapos.data.fmtQty
 import com.vitrinapos.data.itbisRate
@@ -117,13 +111,10 @@ import com.vitrinapos.ui.components.Divider
 import com.vitrinapos.ui.components.DropdownField
 import com.vitrinapos.ui.components.EmptyState
 import com.vitrinapos.ui.components.MoneyInput
-import com.vitrinapos.ui.components.Pill
 import com.vitrinapos.ui.components.ProductImage
-import com.vitrinapos.ui.components.ProductPickerDialog
 import com.vitrinapos.ui.components.QtyInput
 import com.vitrinapos.ui.components.ScreenHeader
 import com.vitrinapos.ui.components.SearchBox
-import com.vitrinapos.ui.components.SectionTitle
 import com.vitrinapos.ui.components.SquareIconButton
 import com.vitrinapos.ui.components.StockPill
 import com.vitrinapos.ui.components.TextInput
@@ -1499,9 +1490,6 @@ fun StockMovesScreen() {
         }
     }
 }
-
-@Composable
-fun SmallPill(text: String) = Pill(text, AppTheme.extra.muted, MaterialTheme.colorScheme.surfaceContainer)
 
 
 /**

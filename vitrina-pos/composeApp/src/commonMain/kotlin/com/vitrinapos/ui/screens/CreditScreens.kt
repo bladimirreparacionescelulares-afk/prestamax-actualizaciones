@@ -13,15 +13,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
@@ -56,7 +53,6 @@ import com.vitrinapos.db.Sale
 import com.vitrinapos.print.Ticket
 import com.vitrinapos.ui.components.AppCard
 import com.vitrinapos.ui.components.Divider
-import com.vitrinapos.ui.components.EmptyState
 import com.vitrinapos.ui.components.KeyValue
 import com.vitrinapos.ui.components.MoneyInput
 import com.vitrinapos.ui.components.Pill

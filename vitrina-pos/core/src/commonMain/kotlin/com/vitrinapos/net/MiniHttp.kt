@@ -12,7 +12,6 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.URL
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 
 /**
  * Servidor HTTP mínimo para la red del local. Solo entiende POST con cuerpo binario,

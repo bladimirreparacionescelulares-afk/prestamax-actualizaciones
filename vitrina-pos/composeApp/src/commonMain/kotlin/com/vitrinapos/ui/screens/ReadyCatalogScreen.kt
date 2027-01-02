@@ -57,7 +57,7 @@ import androidx.compose.material.icons.rounded.Liquor
 import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Medication
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -92,7 +92,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -251,7 +250,7 @@ internal fun categoryIcon(category: String): ImageVector = when (ReadyCatalog.ic
     "plumbing" -> Icons.Rounded.Plumbing
     "tools" -> Icons.Rounded.Handyman
     "cable" -> Icons.Rounded.Cable
-    "school" -> Icons.Rounded.MenuBook
+    "school" -> Icons.AutoMirrored.Rounded.MenuBook
     "gift" -> Icons.Rounded.CardGiftcard
     "vehicle" -> Icons.Rounded.DirectionsCar
     "appliance" -> Icons.Rounded.Kitchen

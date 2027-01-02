@@ -1,6 +1,5 @@
 package com.vitrinapos.ui.components
 
-import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -37,7 +36,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -120,7 +118,6 @@ object ImageCache {
         }
     }
     fun clear() = synchronized(map) { map.clear(); bytes = 0 }
-    fun usedBytes() = synchronized(map) { bytes }
     fun count() = synchronized(map) { map.size }
 }
 

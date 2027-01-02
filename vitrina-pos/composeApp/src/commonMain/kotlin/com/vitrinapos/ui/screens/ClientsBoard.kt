@@ -35,7 +35,7 @@ import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -56,7 +56,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -373,7 +372,7 @@ private fun ClientSidePanel(r: ClientBoard.Row, sym: String, modifier: Modifier)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val number = whatsappNumber(c.phone, app.settings.whatsappCountry)
                 BoardAction(Icons.Rounded.ShoppingCart, "Vender", main = true, Modifier.weight(1f).testTag("ficha-vender")) { app.cartClient = c; app.selectTab(Screen.Pos) }
-                BoardAction(Icons.Rounded.Chat, "WhatsApp", main = false, Modifier.weight(1f), enabled = number != null) {
+                BoardAction(Icons.AutoMirrored.Rounded.Chat, "WhatsApp", main = false, Modifier.weight(1f), enabled = number != null) {
                     if (number != null && !app.platform.openUrl("https://wa.me/$number")) app.toast("No se pudo abrir WhatsApp")
                 }
                 BoardAction(Icons.Rounded.Edit, "Editar", main = false, Modifier.weight(1f)) { app.open(Screen.ClientForm(c.id)) }

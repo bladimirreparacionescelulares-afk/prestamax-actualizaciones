@@ -20,14 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Computer
@@ -38,7 +34,6 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Receipt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.TabletAndroid
@@ -46,8 +41,6 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -88,8 +81,6 @@ import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.sees
 import com.vitrinapos.Screen
-import com.vitrinapos.data.Accessories
-import com.vitrinapos.data.Condition
 import com.vitrinapos.data.RepairExtras
 import com.vitrinapos.data.DeviceTypes
 import com.vitrinapos.data.Money
@@ -128,22 +119,18 @@ import com.vitrinapos.ui.components.AppCard
 import com.vitrinapos.ui.components.ClientPickerDialog
 import com.vitrinapos.ui.components.CopyableText
 import com.vitrinapos.ui.components.Divider
-import com.vitrinapos.ui.components.EmptyState
 import com.vitrinapos.ui.components.KeyValue
 import com.vitrinapos.ui.components.MoneyInput
 import com.vitrinapos.ui.components.Pill
 import com.vitrinapos.ui.components.ProductImage
 import com.vitrinapos.ui.components.ScreenHeader
-import com.vitrinapos.ui.components.SearchBox
 import com.vitrinapos.ui.components.SectionTitle
-import com.vitrinapos.ui.components.SquareIconButton
 import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import com.vitrinapos.ui.components.TouchLazyColumn
 import com.vitrinapos.ui.components.touchHorizontalScroll
 import com.vitrinapos.ui.components.touchVerticalScroll
 

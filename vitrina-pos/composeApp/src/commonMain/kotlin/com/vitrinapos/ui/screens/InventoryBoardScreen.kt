@@ -31,13 +31,13 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.MoveToInbox
 import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.RemoveShoppingCart
 import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.SetMeal
 import androidx.compose.material.icons.rounded.TableChart
-import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Warehouse
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -152,7 +152,7 @@ fun InventoryBoardScreen() {
             if (canStock) add(InvTile(Icons.Rounded.Checklist, "Conteo físico", if (app.repo.countDraft().isNotEmpty()) "Hay un conteo en curso" else "Cuenta con el escáner", "inv-conteo") { app.open(Screen.StockCount) })
             if (canStock) add(InvTile(Icons.Rounded.History, "Movimientos", "Todo lo que entra y sale", "inv-movimientos") { app.open(Screen.StockMoves) })
             // Pedido sugerido (todos los negocios): lo que hace falta pedir, por proveedor, listo para mandar.
-            if (canBuy && app.allows(Screen.Reorder)) add(InvTile(Icons.Rounded.PlaylistAdd, "Pedido sugerido", "Por proveedor, listo para mandar", "inv-pedido") { app.open(Screen.Reorder) })
+            if (canBuy && app.allows(Screen.Reorder)) add(InvTile(Icons.AutoMirrored.Rounded.PlaylistAdd, "Pedido sugerido", "Por proveedor, listo para mandar", "inv-pedido") { app.open(Screen.Reorder) })
             if (canStock) add(InvTile(Icons.Rounded.Warehouse, "Almacenes", "Qué hay en cada lugar y mover mercancía", "inv-almacenes") { app.open(Screen.Warehouses()) })
             if (canStock) add(InvTile(Icons.Rounded.RemoveShoppingCart, "Merma", "Dañado, vencido, pérdida…", "inv-merma") { loss = true })
             if (canStock && hasBatch && app.allows(Screen.Production())) add(InvTile(Icons.Rounded.BakeryDining, "Producción", "Producir por tandas: pan, bizcochos…", "inv-produccion") { app.open(Screen.Production()) })
@@ -219,7 +219,7 @@ private fun InventoryKpis(sum: InventoryBoard.Summary, losses: Long, buys: Int, 
     val dark = AppTheme.extra.isDark
     val cards = buildList<@Composable (Modifier) -> Unit> {
         add { m -> ValueHero(sum, sym, m) }
-        add { m -> ColorKpi(Icons.Rounded.TrendingUp, if (dark) Color(0xFF1F3A32) else Color(0xFFE6F3EF), "Ganancia", Money.whole(sum.profit, sym), if (sum.profit > 0) AppTheme.extra.ok else null,
+        add { m -> ColorKpi(Icons.AutoMirrored.Rounded.TrendingUp, if (dark) Color(0xFF1F3A32) else Color(0xFFE6F3EF), "Ganancia", Money.whole(sum.profit, sym), if (sum.profit > 0) AppTheme.extra.ok else null,
             sum.pct?.let { "esperada · $it % sobre el costo" } ?: "sin costo anotado", m, tag = "inv-ganancia") }
         add { m -> ColorKpi(Icons.Rounded.Inventory2, HomeColors.blueBg(), "Unidades", sum.units.fmtQty(), null, "en ${sum.products} ${if (sum.products == 1) "producto" else "productos"}", m, tag = "inv-unidades") }
         add { m -> ColorKpi(Icons.Rounded.Delete, if (dark) Color(0xFF3A1E1E) else Color(0xFFFDE8E8), if (wide) "Mermas del mes" else "Mermas", Money.whole(losses, sym), if (losses > 0) AppTheme.extra.danger else null,

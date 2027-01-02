@@ -5,7 +5,6 @@ import app.cash.sqldelight.coroutines.mapToOne
 import com.vitrinapos.db.AppUser
 import com.vitrinapos.db.Courier
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import java.util.UUID
@@ -322,6 +321,3 @@ suspend fun Repository.sendDeliveryLocation(id: Long, lat: Double, lng: Double) 
 suspend fun Repository.saveCourier(userId: Long, rules: CourierRules) {
     deliveryOp(Op.SaveCourier(userId, rules.fee, rules.byZone, rules.canCard, rules.canCredit, rules.shareLocation, me?.id, userName))
 }
-
-/** Para las pantallas que no son suspend. */
-suspend fun Repository.liveDeliveriesAsync(): List<com.vitrinapos.db.Delivery> = withContext(io) { liveDeliveries() }

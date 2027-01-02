@@ -3,7 +3,6 @@
 package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -232,7 +231,6 @@ fun WashMembersScreen() {
     val app = LocalAppState.current
     val s = app.settings
     val ex = AppTheme.extra
-    val sym = s.currencySymbol
     val now = remember { Time.now() }
     val members by remember { app.repo.washMembers() }.collectAsState(emptyList())
     val autoPays by remember { app.repo.autoPaysFlow() }.collectAsState(emptyList())

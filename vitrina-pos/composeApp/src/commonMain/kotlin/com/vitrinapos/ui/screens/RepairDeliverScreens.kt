@@ -35,7 +35,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,7 +66,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
-import com.vitrinapos.data.AppSettings
 import com.vitrinapos.data.CartLine
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.PaymentMethods
@@ -75,12 +73,9 @@ import com.vitrinapos.data.Permission
 import com.vitrinapos.data.RepairStatus
 import com.vitrinapos.data.StatusDef
 import com.vitrinapos.data.StatusKind
-import com.vitrinapos.data.Time
 import com.vitrinapos.data.code
-import com.vitrinapos.data.daysWaiting
 import com.vitrinapos.data.deviceName
 import com.vitrinapos.data.fmtQty
-import com.vitrinapos.data.warrantyUntil
 import com.vitrinapos.data.whatsappNumber
 import com.vitrinapos.db.RepairOrder
 import com.vitrinapos.print.Ticket

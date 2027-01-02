@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -286,14 +285,6 @@ fun CategoryPickerDialog(
 }
 
 // ================= Unidad: ¿Cómo lo vendes? =================
-
-/** El campo de la unidad: "Unidad", "Libra", "Funda"… y al tocarlo, "¿Cómo lo vendes?". */
-@Composable
-fun UnitField(unit: String, onPick: (String) -> Unit, modifier: Modifier = Modifier.fillMaxWidth(), label: String = "¿Cómo lo vendes?") {
-    var open by remember { mutableStateOf(false) }
-    SelectField(label, Units.label(unit), modifier) { open = true }
-    if (open) UnitPickerDialog(unit, onPick = { onPick(it); open = false }, onDismiss = { open = false })
-}
 
 /**
  * "¿Cómo lo vendes?": las unidades en grupos (por unidad, por peso, por medida y otros), en chips. "+ Otra unidad" deja

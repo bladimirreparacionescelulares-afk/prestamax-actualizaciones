@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -80,7 +79,6 @@ import com.vitrinapos.data.envaseTruck
 import com.vitrinapos.data.envaseTypes
 import com.vitrinapos.data.envasesOfClient
 import com.vitrinapos.data.envasesVersion
-import com.vitrinapos.data.fmtQty
 import com.vitrinapos.data.returnEnvases
 import com.vitrinapos.data.saveEnvaseType
 import com.vitrinapos.data.setProductEnvases

@@ -53,7 +53,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.data.Bookings
 import com.vitrinapos.data.Delivery
@@ -75,7 +74,6 @@ import com.vitrinapos.data.setShopItems
 import com.vitrinapos.data.shopBlocks
 import com.vitrinapos.data.shopMarks
 import com.vitrinapos.data.shopOrderOf
-import com.vitrinapos.data.shopPhoneBlocked
 import com.vitrinapos.data.shopCustomerHistory
 import com.vitrinapos.data.shopVersion
 import com.vitrinapos.data.toWeigh

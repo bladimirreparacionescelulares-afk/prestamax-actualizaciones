@@ -3,7 +3,6 @@
 package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -32,7 +30,6 @@ import com.vitrinapos.platform.PdfCanvas
 import com.vitrinapos.print.Ticket
 import com.vitrinapos.ui.components.AppCard
 import com.vitrinapos.ui.components.FlatFilterChip
-import com.vitrinapos.ui.components.Pill
 import com.vitrinapos.ui.components.QrCodeImage
 import com.vitrinapos.ui.components.ScreenHeader
 import com.vitrinapos.ui.components.initials

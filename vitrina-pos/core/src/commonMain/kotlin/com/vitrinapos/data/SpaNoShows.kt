@@ -36,7 +36,6 @@ object SpaNoShows {
     const val MONTHS = 6
 
     /** Lo que dice la página cuando no lo deja reservar (también si no se puede cobrar el depósito en línea). */
-    const val BLOCK_TITLE = "Esta hora no se puede reservar en línea"
     const val BLOCK_TEXT = "Esta hora no se puede reservar en línea. Escríbenos por WhatsApp o llámanos y te buscamos un espacio."
 
     fun since(now: Long): Long = Time.startOfDay(Time.local(now).date.minus(MONTHS, DateTimeUnit.MONTH))

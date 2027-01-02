@@ -20,7 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Badge
-import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Inventory2
@@ -276,7 +276,7 @@ private fun SupplierSidePanel(r: SupplierBoard.Row, sym: String, modifier: Modif
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BoardAction(Icons.Rounded.MoveToInbox, "Nueva compra", main = true, Modifier.weight(1.2f).testTag("proveedor-compra"), enabled = app.can(Permission.PURCHASES)) { app.open(Screen.StockEntry(s.id)) }
                 val number = whatsappNumber(s.phone, app.settings.whatsappCountry)
-                BoardAction(Icons.Rounded.Chat, "WhatsApp", main = false, Modifier.weight(1f), enabled = number != null) {
+                BoardAction(Icons.AutoMirrored.Rounded.Chat, "WhatsApp", main = false, Modifier.weight(1f), enabled = number != null) {
                     if (number != null && !app.platform.openUrl("https://wa.me/$number")) app.toast("No se pudo abrir WhatsApp")
                 }
                 BoardAction(Icons.Rounded.Edit, "Editar", main = false, Modifier.weight(1f)) { app.open(Screen.SupplierForm(s.id)) }

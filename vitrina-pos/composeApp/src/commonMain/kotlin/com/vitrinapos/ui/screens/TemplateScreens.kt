@@ -3,15 +3,12 @@ package com.vitrinapos.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,7 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -82,11 +78,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BakeryDining
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CardGiftcard
@@ -96,22 +89,16 @@ import androidx.compose.material.icons.rounded.Kitchen
 import androidx.compose.material.icons.rounded.Liquor
 import androidx.compose.material.icons.rounded.LocalCarWash
 import androidx.compose.material.icons.rounded.LocalGroceryStore
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.TwoWheeler
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.ui.draw.drawBehind
-import kotlinx.coroutines.Dispatchers
 import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
-import com.vitrinapos.Screen
-import com.vitrinapos.data.ImportPolicy
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.PriceChange
 import com.vitrinapos.data.ProductTemplate
 import com.vitrinapos.data.ProductTemplates
-import com.vitrinapos.data.Repository
-import com.vitrinapos.data.TemplateItem
 import com.vitrinapos.data.TemplateList
 import com.vitrinapos.db.Product
 import com.vitrinapos.net.CloudClient
@@ -157,7 +144,7 @@ internal fun tplIcon(k: ProductTemplates.Kind): Pair<ImageVector, Color> = when 
     "moto" -> Icons.Rounded.TwoWheeler
     "beauty" -> Icons.Rounded.ContentCut
     "agro" -> Icons.Rounded.Pets
-    "book" -> Icons.Rounded.MenuBook
+    "book" -> Icons.AutoMirrored.Rounded.MenuBook
     "shirt" -> Icons.Rounded.Checkroom
     "bread" -> Icons.Rounded.BakeryDining
     "appliance" -> Icons.Rounded.Kitchen

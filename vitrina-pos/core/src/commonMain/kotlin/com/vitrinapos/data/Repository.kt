@@ -167,7 +167,6 @@ data class CartLine(
 
 /** Nombre con la variante: "iPhone 13 · Azul 128 GB". */
 val Product.fullName: String get() = if (variantName.isBlank()) name else "$name · $variantName"
-val Product.isSerialized: Boolean get() = serialized == 1L
 
 @Serializable
 data class PurchaseLine(
@@ -1875,9 +1874,6 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     // ---------- Ventas por confirmar y e-NCF sin uso (2.7b) ----------
 
-    /** Venta guardada sin conexión después de un corte a mitad del cobro: falta confirmar con el principal o la nube. */
-    fun isUncertainSale(saleId: Long): Boolean = saleId < 0 && meta.value["dudosa.$saleId"] == "1"
-
     /** e-NCF firmados sin conexión que no se usaron (la venta ya tenía otro comprobante). Se anulan ante la DGII. */
     val unusedEcfs: List<Pair<String, Long>>
         get() = (meta.value["ecf.sinUso"] ?: "").split(';').filter { it.isNotBlank() }.mapNotNull { e ->
@@ -2104,15 +2100,6 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val s = currentSettings()
         if (!s.areasOn) return null
         return Areas.deviceAreas(s, deviceId).singleOrNull()
-    }
-
-    /** El área de un producto ahora mismo (dentro de una transacción). null con las áreas apagadas. */
-    private fun productAreaNow(productId: Long?, s: AppSettings = currentSettings()): Long? {
-        if (!s.areasOn) return null
-        val areas = db.areaQueries.selectAll().executeAsList()
-        if (areas.isEmpty()) return null
-        val p = productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() }
-        return Areas.of(p, db.categoryQueries.selectAll().executeAsList(), s, areas)
     }
 
     /**
@@ -7313,8 +7300,6 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         db.productQueries.selectById(id).executeAsOneOrNull()?.let { p -> atBranch(listOf(p), db.branchQueries.rowsOfProduct(id).executeAsList(), branchId).first() }
     }
 
-    suspend fun productByCode(code: String): Product? = withContext(io) { db.productQueries.selectByCode(code.trim()).executeAsOneOrNull() }
-
     /** [was]: el producto como se veía al abrir su ficha (al cambiar uno): solo se guarda lo que se cambió ([EditMerge]). */
     suspend fun saveProduct(d: ProductDraft, was: ProductDraft? = null): Long = run(Op.SaveProduct(d, userName, was?.takeIf { d.id != null })).asId()
 
@@ -8532,11 +8517,6 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     // ---------- Entrar mercancía desde la factura del suplidor (61) ----------
 
-    /** Lo que Vitrina recuerda de los artículos de los suplidores. */
-    val supplierItems: StateFlow<List<com.vitrinapos.db.SupplierItem>> = screenList {
-        db.supplierItemQueries.all().asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, emptyList())
-    }
-
     /** Lo recordado de un suplidor (por su RNC): clave del artículo a producto y unidades por empaque. */
     suspend fun ecfMemory(rnc: String): Map<String, EcfEntry.Memory> = withContext(io) {
         db.supplierItemQueries.bySupplier(com.vitrinapos.fiscal.TaxId.digits(rnc)).executeAsList()
@@ -9143,7 +9123,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 type = type(key, rnc, ""))
         }
         val salesItbis = db.saleQueries.taxBetween(from, to).executeAsOne()
-        DgiiMonth(rows.sortedBy { it.date }, salesItbis, 0)
+        DgiiMonth(rows.sortedBy { it.date }, salesItbis)
     }
 
     /** Tipo de gasto de una línea del 606 (y, para ese suplidor, desde ahora). */

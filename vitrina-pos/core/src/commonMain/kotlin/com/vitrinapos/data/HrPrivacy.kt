@@ -8,7 +8,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 
 /**
  * Nómina y cédulas en los equipos compartidos del negocio (la caja, la computadora de la tienda). Recursos Humanos ya
@@ -109,7 +108,6 @@ object HrPrivacy {
     fun isHrNote(note: String) = HR_NOTES.any { note.startsWith(it) }
 
     private fun JsonObject.str(k: String) = this[k]?.jsonPrimitive?.contentOrNull
-    private fun JsonObject.long(k: String) = this[k]?.jsonPrimitive?.longOrNull
     private fun JsonObject.with(values: Map<String, JsonElement>) = JsonObject(this + values.filterKeys { it in this })
 
     /** La fila como la ve [level] (null = no llega). [row] null (borrada) se deja igual. */

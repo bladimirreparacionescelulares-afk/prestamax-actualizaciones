@@ -84,7 +84,6 @@ object Dgii606 {
 data class DgiiMonth(
     val rows: List<Dgii606.Row>,
     val salesItbis: Long,
-    val salesNonEcf: Int,
 ) {
     val purchasesItbis get() = rows.sumOf { it.itbis }
     val itbisRetained get() = rows.sumOf { it.itbisRet }

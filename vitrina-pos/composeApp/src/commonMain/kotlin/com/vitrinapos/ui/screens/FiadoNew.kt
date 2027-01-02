@@ -75,7 +75,6 @@ import com.vitrinapos.platform.rememberImagePicker
 import com.vitrinapos.ui.components.CalendarCell
 import com.vitrinapos.ui.components.DatePickerField
 import com.vitrinapos.ui.components.DeviceThumb
-import com.vitrinapos.ui.components.FactBox
 import com.vitrinapos.ui.components.FiadoColors
 import com.vitrinapos.ui.components.FiadoPanel
 import com.vitrinapos.ui.components.LockCard

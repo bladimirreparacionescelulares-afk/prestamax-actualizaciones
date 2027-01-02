@@ -1094,9 +1094,6 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Los módulos extra que el panel le sumó al plan del negocio (null = sin nube o sin saberlo todavía). */
     fun planExtras(): List<String>? = graph.cloud?.plan?.value?.extras
 
-    /** Si la fila del módulo sale en Configuración → Módulos (solo lo del negocio; ver [com.vitrinapos.data.ModuleVisibility]). */
-    fun moduleShown(m: com.vitrinapos.data.ModuleRow, s: com.vitrinapos.data.AppSettings = settingsNow): Boolean = offers(m.feature, s)
-
     /** Unidad de los productos que se venden por peso (para el ticket: "1.250 lb x 320.00/lb"). */
     fun weightUnits(): Map<Long, String> =
         repo.products.value.filter { com.vitrinapos.data.Scale.isWeight(it.unit) }.associate { it.id to com.vitrinapos.data.Scale.norm(it.unit) }

@@ -78,7 +78,6 @@ private val G = Color(0xFF11796A)
 private val B = Color(0xFF1E63C6)
 private val W = Color(0xFFB86E00)
 private val R = Color(0xFFC0392B)
-private val M = Color(0xFF5F6B68)
 private val P = Color(0xFF7B1FA2)
 
 /** Letra y fondo de cada tono (en modo oscuro el fondo es el mismo color, suave). */

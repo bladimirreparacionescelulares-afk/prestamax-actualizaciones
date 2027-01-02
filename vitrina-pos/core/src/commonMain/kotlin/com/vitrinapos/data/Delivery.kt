@@ -129,8 +129,6 @@ object Delivery {
     /** El "equipo" de las ventas del mensajero: ninguna caja lo cuenta hasta que entrega el efectivo. */
     fun saleDevice(courierId: Long?) = "delivery:${courierId ?: 0}"
 
-    fun isSaleDevice(deviceId: String) = deviceId.startsWith("delivery:")
-
     /** Motivos comunes de "No lo recibió". */
     val returnReasons = listOf("No estaba en la casa", "No contestó", "Dirección equivocada", "No lo quiso", "No tenía con qué pagar")
 

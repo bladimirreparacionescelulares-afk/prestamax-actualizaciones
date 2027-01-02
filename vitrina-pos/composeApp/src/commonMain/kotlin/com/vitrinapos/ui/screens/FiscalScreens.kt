@@ -2,7 +2,6 @@ package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,10 +34,8 @@ import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Divider
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -84,7 +81,6 @@ import com.vitrinapos.fiscal.EcfType
 import com.vitrinapos.fiscal.TaxId
 import com.vitrinapos.platform.rememberFileExchange
 import com.vitrinapos.ui.components.AppCard
-import com.vitrinapos.ui.components.Divider
 import com.vitrinapos.ui.components.KeyValue
 import com.vitrinapos.ui.components.Pill
 import com.vitrinapos.ui.components.ScreenHeader
@@ -887,22 +883,6 @@ fun FiscalServicesScreen() {
     }
 }
 
-private fun receivedPill(status: String): Triple<String, Boolean?, Unit> = Triple(
-    when (status) { "APPROVED" -> "Aprobada"; "REJECTED" -> "Rechazada"; else -> "Por responder" },
-    when (status) { "APPROVED" -> true; "REJECTED" -> false; else -> null }, Unit,
-)
-
-@Composable
-private fun ReceivedPill(status: String) {
-    val ex = AppTheme.extra
-    val (label, ok, _) = receivedPill(status)
-    when (ok) {
-        true -> Pill(label, ex.ok, ex.okSoft)
-        false -> Pill(label, ex.danger, ex.dangerSoft)
-        null -> Pill(label, ex.warn, ex.warnSoft)
-    }
-}
-
 /** Confirmación con la DGII de una factura recibida: texto y si es un problema (null = está bien, no se muestra nada). */
 private fun receivedCheck(state: String): Pair<String, Boolean>? = when (state) {
     "PENDING" -> "Por verificar con la DGII" to false
@@ -1119,7 +1099,7 @@ fun EcfDeliveryBlock(d: com.vitrinapos.db.EcfDoc) {
             Text(text, fontSize = 13.sp, color = color)
         }
     }
-    Divider(Modifier.padding(vertical = 8.dp))
+    HorizontalDivider(Modifier.padding(vertical = 8.dp))
     Text("Entrega al cliente", fontWeight = FontWeight.SemiBold)
     line(Icons.Rounded.Check, "La DGII la aceptó", ex.ok)
     when (d.deliveryState) {

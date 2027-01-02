@@ -97,9 +97,9 @@ class ZigzagShape(private val bottom: Boolean, private val tooth: Dp = 14.dp, pr
         val p = Path()
         if (bottom) {
             p.moveTo(0f, r)
-            p.quadraticBezierTo(0f, 0f, r, 0f)
+            p.quadraticTo(0f, 0f, r, 0f)
             p.lineTo(w - r, 0f)
-            p.quadraticBezierTo(w, 0f, w, r)
+            p.quadraticTo(w, 0f, w, r)
             p.lineTo(w, h - d)
             for (i in n - 1 downTo 0) { p.lineTo(i * step + step / 2, h); p.lineTo(i * step, h - d) }
             p.close()
@@ -107,9 +107,9 @@ class ZigzagShape(private val bottom: Boolean, private val tooth: Dp = 14.dp, pr
             p.moveTo(0f, d)
             for (i in 0 until n) { p.lineTo(i * step + step / 2, 0f); p.lineTo((i + 1) * step, d) }
             p.lineTo(w, h - r)
-            p.quadraticBezierTo(w, h, w - r, h)
+            p.quadraticTo(w, h, w - r, h)
             p.lineTo(r, h)
-            p.quadraticBezierTo(0f, h, 0f, h - r)
+            p.quadraticTo(0f, h, 0f, h - r)
             p.close()
         }
         return Outline.Generic(p)
@@ -208,8 +208,8 @@ private fun DrawScope.snowflake(c: Offset, s: Float, color: Color) {
 
 private fun DrawScope.spark(c: Offset, s: Float, color: Color) {
     val p = Path().apply {
-        moveTo(c.x, c.y - s); quadraticBezierTo(c.x, c.y, c.x + s, c.y); quadraticBezierTo(c.x, c.y, c.x, c.y + s)
-        quadraticBezierTo(c.x, c.y, c.x - s, c.y); quadraticBezierTo(c.x, c.y, c.x, c.y - s); close()
+        moveTo(c.x, c.y - s); quadraticTo(c.x, c.y, c.x + s, c.y); quadraticTo(c.x, c.y, c.x, c.y + s)
+        quadraticTo(c.x, c.y, c.x - s, c.y); quadraticTo(c.x, c.y, c.x, c.y - s); close()
     }
     drawPath(p, color)
 }

@@ -46,7 +46,6 @@ import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -63,7 +62,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,7 +70,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -93,7 +90,6 @@ import com.vitrinapos.print.Ticket
 import com.vitrinapos.ui.components.AppCard
 import com.vitrinapos.ui.components.ConfirmDialog
 import com.vitrinapos.ui.components.Divider
-import com.vitrinapos.ui.components.EmptyState
 import com.vitrinapos.ui.components.KeyValue
 import com.vitrinapos.ui.components.MoneyInput
 import com.vitrinapos.ui.components.Pill
@@ -104,7 +100,6 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlin.math.roundToLong
 import com.vitrinapos.ui.components.TouchLazyRow
-import com.vitrinapos.ui.components.TouchLazyColumn
 import com.vitrinapos.ui.components.touchHorizontalScroll
 import com.vitrinapos.ui.components.touchVerticalScroll
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -781,36 +776,6 @@ private fun DayTable(perDay: List<DayTotals>) {
     }
 }
 
-@Composable
-private fun DayBars(data: List<Pair<Long, Long>>) {
-    val app = LocalAppState.current
-    val max = (data.maxOfOrNull { it.second } ?: 0).coerceAtLeast(1)
-    val bar = MaterialTheme.colorScheme.primary
-    val track = MaterialTheme.colorScheme.surfaceContainer
-    val best = data.maxByOrNull { it.second }
-    if (best != null && best.second > 0) {
-        Text("Mejor día: ${Time.weekday(best.first)} ${Time.shortDate(best.first)} · ${Money.format(best.second, app.settings.currencySymbol)}",
-            fontSize = 12.sp, color = AppTheme.extra.muted)
-        Spacer(Modifier.height(8.dp))
-    }
-    Canvas(Modifier.fillMaxWidth().height(130.dp)) {
-        val n = data.size.coerceAtLeast(1)
-        val slot = size.width / n
-        val w = (slot * 0.62f).coerceAtMost(28.dp.toPx())
-        data.forEachIndexed { i, (_, v) ->
-            val x = i * slot + (slot - w) / 2
-            drawRoundRect(track, Offset(x, 0f), Size(w, size.height), CornerRadius(6.dp.toPx()))
-            val h = size.height * v / max.toFloat()
-            if (h > 0) drawRoundRect(bar, Offset(x, size.height - h), Size(w, h), CornerRadius(6.dp.toPx()))
-        }
-    }
-    if (data.size <= 10) {
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            data.forEach { (d, _) -> Text(Time.weekday(d), Modifier.weight(1f), fontSize = 11.sp, color = AppTheme.extra.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
-        }
-    }
-}
-
 // ================= Caja =================
 
 @Composable
@@ -822,7 +787,6 @@ fun CashScreen() {
     val recent by app.repo.recentSales.collectAsState()
     var amount by remember { mutableStateOf<Long?>(null) }
     var notes by remember { mutableStateOf("") }
-    var confirmClose by remember { mutableStateOf(false) }
     var moveKind by remember { mutableStateOf<String?>(if (CashOutPreview.open) com.vitrinapos.data.CashMoveType.OUT else null) }
     var refresh by remember { mutableIntStateOf(0) }
     val debtsVersion by app.repo.debtsVersion.collectAsState()

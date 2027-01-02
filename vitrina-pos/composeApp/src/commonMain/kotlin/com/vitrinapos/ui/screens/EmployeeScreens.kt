@@ -6,7 +6,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -64,7 +63,6 @@ import com.vitrinapos.data.CommissionRow
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.Permission
 import com.vitrinapos.data.Ponchador
-import com.vitrinapos.data.Roles
 import com.vitrinapos.data.Sheets
 import com.vitrinapos.data.Therapists
 import com.vitrinapos.data.Time

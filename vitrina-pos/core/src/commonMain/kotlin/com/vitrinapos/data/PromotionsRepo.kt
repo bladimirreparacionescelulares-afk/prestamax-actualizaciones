@@ -125,8 +125,6 @@ internal fun Repository.promoListSync(): List<Promotions.Promo> {
     return db.promoQueries.selectAll().executeAsList().map { it.toPromo(uses[it.id] ?: 0) }
 }
 
-suspend fun Repository.promoById(id: Long): Promotions.Promo? = withContext(platform.io) { db.promoQueries.byId(id).executeAsOneOrNull()?.toPromo() }
-
 /** Lo que el cálculo necesita saber de los usos: los de cada promoción y los del cliente de la venta. */
 suspend fun Repository.promoUsage(clientId: Long?): Promotions.Usage = withContext(platform.io) {
     Promotions.Usage(
@@ -134,9 +132,6 @@ suspend fun Repository.promoUsage(clientId: Long?): Promotions.Usage = withConte
         clientId?.let { c -> db.promoQueries.usesOfClient(c).executeAsList().associate { it.promoId to it.n.toInt() } } ?: emptyMap(),
     )
 }
-
-/** Las promociones que usó una venta (para la ficha de la venta y los reportes). */
-suspend fun Repository.promoUsesOfSale(saleId: Long): List<com.vitrinapos.db.PromoUse> = withContext(platform.io) { db.promoQueries.usesOfSale(saleId).executeAsList() }
 
 // ---------------- Reportes → Promociones ----------------
 

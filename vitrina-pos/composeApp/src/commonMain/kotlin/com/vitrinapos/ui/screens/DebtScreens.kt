@@ -100,11 +100,9 @@ import com.vitrinapos.ui.components.touchHorizontalScroll
 import com.vitrinapos.ui.components.AppCard
 import com.vitrinapos.ui.components.Divider
 import com.vitrinapos.ui.components.DropdownField
-import com.vitrinapos.ui.components.EmptyState
 import com.vitrinapos.ui.components.MoneyInput
 import com.vitrinapos.ui.components.Pill
 import com.vitrinapos.ui.components.ScreenHeader
-import com.vitrinapos.ui.components.SelectField
 import com.vitrinapos.ui.components.SheetTitle
 import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.components.rememberSafeScope
@@ -162,15 +160,6 @@ private fun ColorNote(text: String, fg: Color, bg: Color, tag: String? = null) =
     text, Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(bg).padding(horizontal = 12.dp, vertical = 9.dp).let { m -> tag?.let { m.testTag(it) } ?: m },
     color = fg, fontSize = 12.5.sp, lineHeight = 17.sp,
 )
-
-@Composable
-private fun Line(label: String, value: String, bold: Boolean = false, color: Color = Color.Unspecified, last: Boolean = false) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), fontSize = 14.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
-        Text(value, fontSize = 14.sp, fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.SemiBold, color = color)
-    }
-    if (!last) Divider()
-}
 
 private fun dmy(d: LocalDate) = RepairDeposits.dmy(d)
 

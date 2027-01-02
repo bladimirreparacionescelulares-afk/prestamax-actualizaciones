@@ -271,7 +271,6 @@ object HrBook {
 val Repository.leavesFlow get() = db.payrollQueries.leaves().asFlow().mapToList(io)
 val Repository.payrollsFlow get() = db.payrollQueries.payrollsAll().asFlow().mapToList(io)
 fun Repository.hrEventsFlow(userId: Long) = db.hrQueries.eventsOf(userId).asFlow().mapToList(io)
-val Repository.lastRaisesFlow get() = db.hrQueries.eventsAll().asFlow().mapToList(io)
 fun Repository.docsFlow(userId: Long) = db.hrQueries.docsOf(userId).asFlow().mapToList(io)
 fun Repository.overtimeFlow(userId: Long) = db.hrQueries.overtimeOf(userId).asFlow().mapToList(io)
 

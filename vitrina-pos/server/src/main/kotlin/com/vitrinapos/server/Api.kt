@@ -16,7 +16,6 @@ import com.vitrinapos.data.Roles
 import com.vitrinapos.data.RuleException
 import com.vitrinapos.db.AppUser
 import com.vitrinapos.net.ApiResponse
-import com.vitrinapos.net.Change
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
@@ -46,7 +45,6 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
-import io.ktor.utils.io.toByteArray
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable

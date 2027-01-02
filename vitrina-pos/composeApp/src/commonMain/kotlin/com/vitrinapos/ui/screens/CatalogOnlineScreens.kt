@@ -54,7 +54,6 @@ import com.vitrinapos.data.AppSettings
 import com.vitrinapos.data.Bookings
 import com.vitrinapos.data.CatalogStats
 import com.vitrinapos.data.OnlineCatalog
-import com.vitrinapos.data.OnlineCatalogConfig
 import com.vitrinapos.data.Permission
 import com.vitrinapos.data.Shop
 import com.vitrinapos.platform.PdfCanvas

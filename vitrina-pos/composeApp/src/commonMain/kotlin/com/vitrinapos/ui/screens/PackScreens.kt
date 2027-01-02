@@ -53,8 +53,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.LocalOffer
-import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -76,8 +74,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.Pack
@@ -87,7 +83,6 @@ import com.vitrinapos.data.fullName
 import com.vitrinapos.data.parseQty
 import com.vitrinapos.db.Product
 import com.vitrinapos.ui.components.MoneyInput
-import com.vitrinapos.ui.components.ProductImage
 import com.vitrinapos.ui.components.QtyInput
 import com.vitrinapos.ui.components.SectionTitle
 import com.vitrinapos.ui.components.TextInput

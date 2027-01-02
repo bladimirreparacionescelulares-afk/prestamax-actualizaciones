@@ -5,7 +5,6 @@ import app.cash.sqldelight.coroutines.mapToOne
 import com.vitrinapos.db.Product
 import com.vitrinapos.db.ShopOrder
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -369,5 +368,3 @@ suspend fun Repository.setShopItems(ids: List<Long>, shown: Boolean) { shopOp(Op
 
 /** Para la nube y las pruebas: el pedido de la página (devuelve el id del pedido a domicilio). */
 suspend fun Repository.placeShopOrder(op: Op.PlaceShopOrder): Long = shopOp(op).jsonPrimitive.long
-
-suspend fun Repository.shopMarksAsync(): Map<Long, Boolean> = withContext(io) { shopMarks() }

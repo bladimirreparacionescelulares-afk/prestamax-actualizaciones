@@ -41,7 +41,6 @@ import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.Screen
 import com.vitrinapos.data.Bonus
-import com.vitrinapos.data.CashMoveType
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.Permission
 import com.vitrinapos.data.Sheets
