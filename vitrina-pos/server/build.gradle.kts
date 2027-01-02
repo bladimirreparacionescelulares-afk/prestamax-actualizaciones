@@ -23,7 +23,7 @@ dependencies {
     implementation("org.postgresql:postgresql:42.7.15")
     implementation("com.zaxxer:HikariCP:5.1.0")
     implementation("com.google.zxing:core:3.5.3")
-    implementation("ch.qos.logback:logback-classic:1.5.19")
+    implementation("ch.qos.logback:logback-classic:1.5.38")
     // Netty: todas sus piezas en la misma versión (la que trae Ktor es más vieja).
     implementation(platform("io.netty:netty-bom:$netty"))
 

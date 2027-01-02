@@ -56,6 +56,8 @@ kotlin {
             implementation(kotlin("test"))
             // Solo en las pruebas: PDF de reportes de inventario hechos a mano para leerlos sin librerías.
             implementation("org.apache.pdfbox:pdfbox:3.0.3")
+            // Solo en las pruebas: el mismo lector de certificados .p12 que lleva la app de Android (Android 8–11).
+            implementation("org.bouncycastle:bcprov-jdk18on:1.87")
         }
     }
 }

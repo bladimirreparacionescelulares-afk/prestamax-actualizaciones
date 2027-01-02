@@ -64,7 +64,7 @@ kotlin {
             implementation("androidx.camera:camera-view:1.3.4")
             implementation("com.google.android.gms:play-services-mlkit-barcode-scanning:18.3.1")
             // Lector de certificados .p12 modernos (AES/PBES2) que Android 8–11 no abre solo
-            implementation("org.bouncycastle:bcprov-jdk18on:1.81")
+            implementation("org.bouncycastle:bcprov-jdk18on:1.87")
             // Báscula conectada a la caja (1.69): controladores USB-serie (cable OTG).
             implementation(project(":usbserial"))
         }
@@ -87,6 +87,8 @@ kotlin {
             // Windows se imprime por la impresora instalada (el USB directo ahí pide cambiar el controlador).
             implementation("org.usb4java:usb4java:1.3.0") { exclude(group = "org.usb4java", module = "libusb4java") }
             runtimeOnly("org.usb4java:libusb4java:1.3.0:darwin-x86-64")
+            // usb4java trae commons-lang3 3.8.1, que tiene una falla conocida (alerta de Dependabot): se usa la corregida.
+            implementation("org.apache.commons:commons-lang3:3.22.0")
         }
         val desktopTest by getting {
             dependencies {
